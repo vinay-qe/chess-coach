@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
@@ -13,16 +13,24 @@ const KNIGHT_PATH =
 
 function Logo({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
       <path d={KNIGHT_PATH} />
     </svg>
   );
 }
 
 function strength(pw: string): { level: 0 | 1 | 2 | 3; label: string } {
-  if (pw.length === 0) return { level: 0, label: "Must be at least 8 characters" };
-  if (pw.length < 8) return { level: 1, label: `${8 - pw.length} more character(s) needed` };
-  if (pw.length < 11 || !/[0-9!@#$%^&*]/.test(pw)) return { level: 2, label: "Good" };
+  if (pw.length === 0)
+    return { level: 0, label: "Must be at least 8 characters" };
+  if (pw.length < 8)
+    return { level: 1, label: `${8 - pw.length} more character(s) needed` };
+  if (pw.length < 11 || !/[0-9!@#$%^&*]/.test(pw))
+    return { level: 2, label: "Good" };
   return { level: 3, label: "Strong" };
 }
 
@@ -40,6 +48,13 @@ export default function LoginPage() {
   const [banner, setBanner] = useState<Banner>(null);
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
+  // false on the server, true once React is running in the browser.
+  // If the page keeps showing "Starting…", scripts are not executing.
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const isSignUp = mode === "signup";
   const isForgot = mode === "forgot";
@@ -60,7 +75,9 @@ export default function LoginPage() {
       ? null
       : "Please enter a valid email address.";
     const pErr =
-      isForgot || password.length >= 8 ? null : "Password must be at least 8 characters long.";
+      isForgot || password.length >= 8
+        ? null
+        : "Password must be at least 8 characters long.";
     setEmailErr(eErr);
     setPwErr(pErr);
     if (eErr || pErr) return;
@@ -122,7 +139,9 @@ export default function LoginPage() {
             <Logo className="h-6 w-6 text-white" />
           </div>
           <div>
-            <span className="text-lg font-bold tracking-tight">Chess Coach</span>
+            <span className="text-lg font-bold tracking-tight">
+              Chess Coach
+            </span>
             <span className="block text-[11px] font-medium uppercase tracking-widest text-emerald-400">
               Personal training portal
             </span>
@@ -136,8 +155,9 @@ export default function LoginPage() {
               Turn your games into training.
             </h2>
             <p className="text-sm leading-relaxed text-slate-400">
-              Review your games with an engine, drill the lines from your coach&apos;s Lichess
-              studies, and practice puzzles built from your own mistakes.
+              Review your games with an engine, drill the lines from your
+              coach&apos;s Lichess studies, and practice puzzles built from your
+              own mistakes.
             </p>
           </div>
         </div>
@@ -187,7 +207,11 @@ export default function LoginPage() {
 
           <div className="mb-6">
             <h1 className="text-2xl font-bold tracking-tight">
-              {isForgot ? "Reset your password" : isSignUp ? "Create your account" : "Welcome back"}
+              {isForgot
+                ? "Reset your password"
+                : isSignUp
+                  ? "Create your account"
+                  : "Welcome back"}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
               {isForgot
@@ -214,8 +238,12 @@ export default function LoginPage() {
           <form onSubmit={submit} className="space-y-4" noValidate>
             {isSignUp && (
               <div className="space-y-1.5">
-                <label htmlFor="display-name" className="block text-sm font-medium text-slate-700">
-                  Display name <span className="font-normal text-slate-400">(optional)</span>
+                <label
+                  htmlFor="display-name"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Display name{" "}
+                  <span className="font-normal text-slate-400">(optional)</span>
                 </label>
                 <input
                   id="display-name"
@@ -230,7 +258,10 @@ export default function LoginPage() {
             )}
 
             <div className="space-y-1.5">
-              <label htmlFor="email" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="email"
+                className="block text-sm font-medium text-slate-700"
+              >
                 Email address
               </label>
               <input
@@ -243,57 +274,66 @@ export default function LoginPage() {
                 aria-invalid={!!emailErr}
                 className={`${inputClass} ${emailErr ? "border-rose-500" : ""}`}
               />
-              {emailErr && <p className="text-xs font-medium text-rose-600">{emailErr}</p>}
+              {emailErr && (
+                <p className="text-xs font-medium text-rose-600">{emailErr}</p>
+              )}
             </div>
 
             {!isForgot && (
-            <div className="space-y-1.5">
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPw ? "text" : "password"}
-                  autoComplete={isSignUp ? "new-password" : "current-password"}
-                  placeholder="Password (8+ characters)"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  aria-invalid={!!pwErr}
-                  className={`${inputClass} pr-16 ${pwErr ? "border-rose-500" : ""}`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPw((s) => !s)}
-                  aria-label={showPw ? "Hide password" : "Show password"}
-                  className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-500 hover:text-slate-800 focus:outline-none"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="password"
+                  className="block text-sm font-medium text-slate-700"
                 >
-                  {showPw ? "Hide" : "Show"}
-                </button>
-              </div>
-              {isSignUp && (
-                <div className="space-y-1 pt-1">
-                  <div className="flex h-1 gap-1">
-                    {[1, 2, 3].map((n) => (
-                      <div
-                        key={n}
-                        className={`flex-1 rounded-full transition-colors ${
-                          str.level >= n
-                            ? str.level === 1
-                              ? "bg-rose-500"
-                              : str.level === 2
-                                ? "bg-amber-400"
-                                : "bg-emerald-500"
-                            : "bg-slate-200"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-slate-500">{str.label}</p>
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPw ? "text" : "password"}
+                    autoComplete={
+                      isSignUp ? "new-password" : "current-password"
+                    }
+                    placeholder="Password (8+ characters)"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    aria-invalid={!!pwErr}
+                    className={`${inputClass} pr-16 ${pwErr ? "border-rose-500" : ""}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((s) => !s)}
+                    aria-label={showPw ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-500 hover:text-slate-800 focus:outline-none"
+                  >
+                    {showPw ? "Hide" : "Show"}
+                  </button>
                 </div>
-              )}
-              {pwErr && <p className="text-xs font-medium text-rose-600">{pwErr}</p>}
-            </div>
+                {isSignUp && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex h-1 gap-1">
+                      {[1, 2, 3].map((n) => (
+                        <div
+                          key={n}
+                          className={`flex-1 rounded-full transition-colors ${
+                            str.level >= n
+                              ? str.level === 1
+                                ? "bg-rose-500"
+                                : str.level === 2
+                                  ? "bg-amber-400"
+                                  : "bg-emerald-500"
+                              : "bg-slate-200"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-500">{str.label}</p>
+                  </div>
+                )}
+                {pwErr && (
+                  <p className="text-xs font-medium text-rose-600">{pwErr}</p>
+                )}
+              </div>
             )}
 
             <button
@@ -303,11 +343,31 @@ export default function LoginPage() {
             >
               {busy ? (
                 <>
-                  <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  <svg
+                    className="h-4 w-4 animate-spin"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                    />
                   </svg>
-                  {isForgot ? "Sending…" : isSignUp ? "Creating account…" : "Signing in…"}
+                  {isForgot
+                    ? "Sending…"
+                    : isSignUp
+                      ? "Creating account…"
+                      : "Signing in…"}
                 </>
               ) : isForgot ? (
                 "Send reset link"
@@ -330,17 +390,25 @@ export default function LoginPage() {
                   Back to sign in
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => switchMode("forgot")}
-                  className="font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600 focus:outline-none"
-                >
-                  Forgot password?
-                </button>
+                <>
+                  <span className="text-slate-500">
+                    Having trouble signing in?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => switchMode("forgot")}
+                    className="ml-1 font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600 focus:outline-none"
+                  >
+                    Forgot password?
+                  </button>
+                </>
               )}
             </p>
           )}
         </div>
+        <p className="mt-4 text-[11px] text-slate-400" aria-live="polite">
+          {hydrated ? "● Page ready" : "○ Starting…"}
+        </p>
       </main>
     </div>
   );
