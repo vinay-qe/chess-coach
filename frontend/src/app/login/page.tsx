@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
 
-type Mode = "signin" | "signup";
+type Mode = "signin" | "signup" | "forgot";
 type Banner = { kind: "error" | "success"; text: string } | null;
 
 const KNIGHT_PATH =
@@ -42,6 +42,7 @@ export default function LoginPage() {
   const [pwErr, setPwErr] = useState<string | null>(null);
 
   const isSignUp = mode === "signup";
+  const isForgot = mode === "forgot";
   const str = strength(password);
 
   function switchMode(next: Mode) {
@@ -58,13 +59,32 @@ export default function LoginPage() {
     const eErr = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
       ? null
       : "Please enter a valid email address.";
-    const pErr = password.length >= 8 ? null : "Password must be at least 8 characters long.";
+    const pErr =
+      isForgot || password.length >= 8 ? null : "Password must be at least 8 characters long.";
     setEmailErr(eErr);
     setPwErr(pErr);
     if (eErr || pErr) return;
 
     setBusy(true);
     const supabase = createClient();
+
+    if (isForgot) {
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      setBusy(false);
+      // Same message whether or not the account exists, so emails can't be probed.
+      setBanner(
+        error
+          ? { kind: "error", text: error.message }
+          : {
+              kind: "success",
+              text: "If an account exists for that email, a reset link is on its way.",
+            },
+      );
+      return;
+    }
+
     const { data, error } = isSignUp
       ? await supabase.auth.signUp({
           email: trimmed,
@@ -167,12 +187,14 @@ export default function LoginPage() {
 
           <div className="mb-6">
             <h1 className="text-2xl font-bold tracking-tight">
-              {isSignUp ? "Create your account" : "Welcome back"}
+              {isForgot ? "Reset your password" : isSignUp ? "Create your account" : "Welcome back"}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              {isSignUp
-                ? "Start reviewing games and building your training."
-                : "Sign in to access your games, studies and puzzles."}
+              {isForgot
+                ? "Enter your email and we'll send you a link to choose a new password."
+                : isSignUp
+                  ? "Start reviewing games and building your training."
+                  : "Sign in to access your games, studies and puzzles."}
             </p>
           </div>
 
@@ -224,6 +246,7 @@ export default function LoginPage() {
               {emailErr && <p className="text-xs font-medium text-rose-600">{emailErr}</p>}
             </div>
 
+            {!isForgot && (
             <div className="space-y-1.5">
               <label htmlFor="password" className="block text-sm font-medium text-slate-700">
                 Password
@@ -271,6 +294,7 @@ export default function LoginPage() {
               )}
               {pwErr && <p className="text-xs font-medium text-rose-600">{pwErr}</p>}
             </div>
+            )}
 
             <button
               type="submit"
@@ -283,8 +307,10 @@ export default function LoginPage() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  {isSignUp ? "Creating account…" : "Signing in…"}
+                  {isForgot ? "Sending…" : isSignUp ? "Creating account…" : "Signing in…"}
                 </>
+              ) : isForgot ? (
+                "Send reset link"
               ) : isSignUp ? (
                 "Create account"
               ) : (
@@ -293,16 +319,27 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-slate-600">
-            {isSignUp ? "Already have an account?" : "Need an account?"}
-            <button
-              type="button"
-              onClick={() => switchMode(isSignUp ? "signin" : "signup")}
-              className="ml-1 font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600 focus:outline-none"
-            >
-              {isSignUp ? "Sign in" : "Sign up"}
-            </button>
-          </p>
+          {!isSignUp && (
+            <p className="mt-6 text-center text-sm text-slate-600">
+              {isForgot ? (
+                <button
+                  type="button"
+                  onClick={() => switchMode("signin")}
+                  className="font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600 focus:outline-none"
+                >
+                  Back to sign in
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchMode("forgot")}
+                  className="font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600 focus:outline-none"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </p>
+          )}
         </div>
       </main>
     </div>
