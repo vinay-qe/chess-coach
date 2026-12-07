@@ -6,8 +6,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip static assets, the PWA files and Next internals.
+  // Skip API (verified by FastAPI via bearer token), static assets, PWA files and Next internals.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/).*)",
+    "/((?!api/|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/).*)",
   ],
+
 };
