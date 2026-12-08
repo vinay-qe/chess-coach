@@ -9,7 +9,7 @@ import {
   persistSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
-import { setStudioHandoff } from "@/lib/training/hub";
+import { OPENINGS_EVENT, setStudioHandoff } from "@/lib/training/hub";
 
 interface ImportScanModalProps {
   open: boolean;
@@ -26,11 +26,11 @@ export function ImportScanModal({
 }: ImportScanModalProps) {
   const router = useRouter();
   const [tab, setTab] = useState<ModalTab>("otb");
-  const [eventTitle, setEventTitle] = useState("CFC Weekend Open · Round 1");
+  const [eventTitle, setEventTitle] = useState("");
   const [federation, setFederation] = useState<"CFC" | "FIDE">("CFC");
-  const [whiteName, setWhiteName] = useState(defaultPlayerName || "NagunV");
-  const [blackName, setBlackName] = useState("Opponent");
-  const [result, setResult] = useState<"1-0" | "0-1" | "1/2-1/2" | "*">("1-0");
+  const [whiteName, setWhiteName] = useState(defaultPlayerName);
+  const [blackName, setBlackName] = useState("");
+  const [result, setResult] = useState<"1-0" | "0-1" | "1/2-1/2" | "*">("*");
   const [movesText, setMovesText] = useState("");
   const [rawPgnOrFen, setRawPgnOrFen] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,22 +42,26 @@ export function ImportScanModal({
     e.preventDefault();
     setError(null);
 
+    const resolvedWhite = whiteName.trim() || defaultPlayerName || "White";
+    const resolvedBlack = blackName.trim() || "Black";
+    const resolvedEvent = eventTitle.trim() || "OTB Tournament";
+
     const payloadText =
       tab === "otb"
-        ? `[Event "${eventTitle.trim() || "OTB Tournament"} (${federation})"]\n[Date "${new Date().toISOString().slice(0, 10).replace(/-/g, ".")}"]\n[White "${whiteName.trim() || "White"}"]\n[Black "${blackName.trim() || "Black"}"]\n[Result "${result}"]\n\n${movesText.trim()}`
+        ? `[Event "${resolvedEvent} (${federation})"]\n[Date "${new Date().toISOString().slice(0, 10).replace(/-/g, ".")}"]\n[White "${resolvedWhite}"]\n[Black "${resolvedBlack}"]\n[Result "${result}"]\n\n${movesText.trim()}`
         : rawPgnOrFen.trim();
 
     if (!payloadText || (tab === "otb" && !movesText.trim())) {
       setError(
         tab === "otb"
-          ? "Enter the SAN moves from your OTB scoresheet (e.g. 1. e4 e5 2. Nf3 Nc6 ...)."
+          ? "Enter the SAN moves from your OTB scoresheet."
           : "Paste a PGN game or a single-line FEN string.",
       );
       return;
     }
 
-    // Validate locally first for immediate feedback
     let plyCount = 0;
+    let parsedHeaders: Record<string, string> = {};
     try {
       if (!payloadText.includes("\n") && payloadText.split("/").length === 8) {
         new Chess(payloadText);
@@ -65,7 +69,8 @@ export function ImportScanModal({
         const parsed = new Chess();
         parsed.loadPgn(payloadText);
         plyCount = parsed.history().length;
-        if (plyCount === 0 && !parsed.getHeaders().FEN) {
+        parsedHeaders = parsed.getHeaders();
+        if (plyCount === 0 && !parsedHeaders.FEN) {
           throw new Error("No valid chess moves detected.");
         }
       }
@@ -84,33 +89,42 @@ export function ImportScanModal({
         body: JSON.stringify({ text: payloadText }),
       });
     } catch {
-      // Local chess.js validation already succeeded; proceed smoothly if offline
+      // Local chess.js validation already succeeded
     }
     setBusy(false);
 
-    // Save OTB / PGN game into the archive
     if (plyCount > 0) {
       const existing = loadSavedWorkbenchGames();
       const entry: SavedWorkbenchGame = {
         id: `otb-${Date.now()}`,
         title:
           tab === "otb"
-            ? `${eventTitle.trim() || "OTB Scoresheet"} (${federation})`
-            : "Imported Analysis",
-        white: tab === "otb" ? whiteName.trim() || "White" : "White",
-        black: tab === "otb" ? blackName.trim() || "Black" : "Black",
-        result: tab === "otb" ? result : "*",
+            ? `${resolvedEvent} (${federation})`
+            : parsedHeaders.Event || "Imported Game",
+        white:
+          tab === "otb"
+            ? resolvedWhite
+            : parsedHeaders.White || "White",
+        black:
+          tab === "otb"
+            ? resolvedBlack
+            : parsedHeaders.Black || "Black",
+        result:
+          tab === "otb"
+            ? result
+            : parsedHeaders.Result || "*",
         date: new Date().toISOString().slice(0, 10),
         pgn: payloadText,
         plyCount,
         savedAt: new Date().toISOString(),
       };
       persistSavedWorkbenchGames([entry, ...existing]);
+      window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     }
 
     setStudioHandoff({
       pgn: payloadText,
-      title: tab === "otb" ? eventTitle.trim() : "Imported Position",
+      title: tab === "otb" ? resolvedEvent : parsedHeaders.Event || "Imported Position",
     });
     onClose();
     router.push("/studio");
@@ -196,6 +210,7 @@ export function ImportScanModal({
                     type="text"
                     value={eventTitle}
                     onChange={(e) => setEventTitle(e.target.value)}
+                    placeholder="Event name & round"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
                   />
                 </div>
@@ -210,7 +225,7 @@ export function ImportScanModal({
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
                   >
-                    <option value="CFC">CFC (Canada)</option>
+                    <option value="CFC">CFC</option>
                     <option value="FIDE">FIDE</option>
                   </select>
                 </div>
@@ -225,6 +240,7 @@ export function ImportScanModal({
                     type="text"
                     value={whiteName}
                     onChange={(e) => setWhiteName(e.target.value)}
+                    placeholder={defaultPlayerName || "White player"}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
                   />
                 </div>
@@ -236,6 +252,7 @@ export function ImportScanModal({
                     type="text"
                     value={blackName}
                     onChange={(e) => setBlackName(e.target.value)}
+                    placeholder="Black player"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
                   />
                 </div>
@@ -255,7 +272,7 @@ export function ImportScanModal({
                     <option value="1-0">1-0</option>
                     <option value="0-1">0-1</option>
                     <option value="1/2-1/2">1/2-1/2</option>
-                    <option value="*">* (Ongoing)</option>
+                    <option value="*">*</option>
                   </select>
                 </div>
               </div>
@@ -268,7 +285,7 @@ export function ImportScanModal({
                   rows={5}
                   value={movesText}
                   onChange={(e) => setMovesText(e.target.value)}
-                  placeholder="1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 ..."
+                  placeholder="1. e4 e5 2. Nf3 Nc6 ..."
                   className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
                 />
               </div>
@@ -282,7 +299,7 @@ export function ImportScanModal({
                 rows={7}
                 value={rawPgnOrFen}
                 onChange={(e) => setRawPgnOrFen(e.target.value)}
-                placeholder={`[Event "Lichess Rapid"]\n1. d4 d5 2. c4 e6 ...`}
+                placeholder="Paste PGN game or FEN string..."
                 className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
               />
             </div>

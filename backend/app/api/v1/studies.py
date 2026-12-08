@@ -126,7 +126,7 @@ def extract_study_id(raw: str) -> str:
         return match.group(1)
     raise HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail="Enter an 8-character Lichess Study ID (e.g. JTzqfI9V) or full Lichess Study URL.",
+        detail="Enter an 8-character Lichess Study ID or full Lichess Study URL.",
     )
 
 

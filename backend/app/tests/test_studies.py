@@ -1,5 +1,7 @@
+import json
 import time
 
+import httpx
 import jwt
 import pytest
 from fastapi.testclient import TestClient
@@ -29,9 +31,9 @@ def _auth_headers() -> dict[str, str]:
 
 
 def test_extract_study_id_variants():
-    assert extract_study_id("JTzqfI9V") == "JTzqfI9V"
-    assert extract_study_id("https://lichess.org/study/JTzqfI9V") == "JTzqfI9V"
-    assert extract_study_id("https://lichess.org/study/JTzqfI9V/SaiOoYj6") == "JTzqfI9V"
+    assert extract_study_id("AbCd1234") == "AbCd1234"
+    assert extract_study_id("https://lichess.org/study/AbCd1234") == "AbCd1234"
+    assert extract_study_id("https://lichess.org/study/AbCd1234/ChAp5678") == "AbCd1234"
     assert (
         extract_study_id("https://lichess.org/broadcast/chess-super-team/round-1/jCw5Uvk8/abaoVnch")
         == "jCw5Uvk8"
@@ -39,11 +41,11 @@ def test_extract_study_id_variants():
 
 
 def test_parse_study_pgn_with_comments_evals_shapes_and_variations(client):
-    sample_pgn = """[Event "PracticeGames: PracticeGame2"]
-[StudyName "PracticeGames"]
+    sample_pgn = """[Event "Repertoire Lab: Chapter 1"]
+[StudyName "Repertoire Lab"]
 [ChapterName "Italian Canal"]
-[ChapterURL "https://lichess.org/study/JTzqfI9V/TFLvcmm4"]
-[Annotator "https://lichess.org/@/NagunV"]
+[ChapterURL "https://lichess.org/study/AbCd1234/TFLvcmm4"]
+[Annotator "https://lichess.org/@/CoachSample"]
 [Orientation "white"]
 
 1. e4 { [%eval 0.18] [%cal Ge2e4,Rg8f6] [%csl Gd4] Solid center! } 1... e5
@@ -56,8 +58,8 @@ def test_parse_study_pgn_with_comments_evals_shapes_and_variations(client):
     )
     assert r.status_code == 200
     data = r.json()
-    assert data["name"] == "PracticeGames"
-    assert data["author_username"] == "NagunV"
+    assert data["name"] == "Repertoire Lab"
+    assert data["author_username"] == "CoachSample"
     assert len(data["chapters"]) == 1
     ch = data["chapters"][0]
     assert ch["name"] == "Italian Canal"
@@ -101,19 +103,60 @@ def test_parse_empty_broadcast_chapter_succeeds(client):
     assert ch["mainline_ply_count"] == 0
 
 
-def test_live_nagunv_studies_parse(client):
-    """End-to-end check against NagunV's live Lichess studies."""
-    list_res = client.get("/api/v1/studies/lichess/user/NagunV", headers=_auth_headers())
+def test_list_and_fetch_studies_endpoints(client, monkeypatch):
+    """End-to-end check of user study listing and PGN fetch parsing with mocked Lichess HTTP."""
+    ndjson_line = json.dumps(
+        {
+            "id": "AbCd1234",
+            "name": "Club Endgame Study",
+            "createdAt": 1720000000000,
+            "updatedAt": 1730000000000,
+        }
+    )
+    study_pgn = """[Event "Club Endgame Study: Opposition"]
+[StudyName "Club Endgame Study"]
+[ChapterName "Opposition"]
+[Orientation "white"]
+
+1. e4 e5 2. Nf3 Nc6 *
+
+[Event "Club Endgame Study: Lucena"]
+[StudyName "Club Endgame Study"]
+[ChapterName "Lucena"]
+[Orientation "white"]
+
+1. d4 d5 2. c4 e6 *
+"""
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str, **kwargs):
+            req = httpx.Request("GET", url)
+            if "/api/study/by/" in url:
+                return httpx.Response(200, text=ndjson_line + "\n", request=req)
+            return httpx.Response(200, text=study_pgn, request=req)
+
+    monkeypatch.setattr("app.api.v1.studies.httpx.Client", FakeClient)
+
+    list_res = client.get("/api/v1/studies/lichess/user/ClubPlayer", headers=_auth_headers())
     assert list_res.status_code == 200
     studies = list_res.json()["studies"]
-    assert any(s["id"] == "JTzqfI9V" for s in studies)
+    assert any(s["id"] == "AbCd1234" for s in studies)
 
     fetch_res = client.post(
         "/api/v1/studies/lichess/fetch",
-        json={"study_id_or_url": "JTzqfI9V", "relation": "own"},
+        json={"study_id_or_url": "AbCd1234", "relation": "own"},
         headers=_auth_headers(),
     )
     assert fetch_res.status_code == 200
     imported = fetch_res.json()
-    assert imported["name"] == "PracticeGames"
-    assert len(imported["chapters"]) >= 2
+    assert imported["name"] == "Club Endgame Study"
+    assert len(imported["chapters"]) == 2

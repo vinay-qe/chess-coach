@@ -9,6 +9,7 @@ import {
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import {
+  OPENINGS_EVENT,
   SYNC_EVENT,
   loadCachedLichessSync,
   setStudioHandoff,
@@ -46,23 +47,31 @@ export default function GamesAndScoresheetsPage() {
 
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
-      if (detail) setSyncData(detail);
+      setSyncData(detail ?? loadCachedLichessSync());
+    }
+    function onGamesUpdated() {
+      setOtbGames(loadSavedWorkbenchGames());
     }
     window.addEventListener(SYNC_EVENT, onSync);
+    window.addEventListener(OPENINGS_EVENT, onGamesUpdated);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener(SYNC_EVENT, onSync);
+      window.removeEventListener(OPENINGS_EVENT, onGamesUpdated);
     };
   }, []);
 
+  const syncedHandle = syncData?.username?.trim() || "";
+
   function openLichessInStudio(g: SyncedLichessGame) {
+    const selfName = syncedHandle || "Player";
     setStudioHandoff({
       pgn:
         g.pgn ||
         `[Event "Lichess ${g.speed}"]\n[Site "${g.url}"]\n[White "${
-          g.user_color === "white" ? syncData?.username ?? "NagunV" : g.opponent_name
+          g.user_color === "white" ? selfName : g.opponent_name
         }"]\n[Black "${
-          g.user_color === "black" ? syncData?.username ?? "NagunV" : g.opponent_name
+          g.user_color === "black" ? selfName : g.opponent_name
         }"]\n\n*`,
       title: `${g.opening_name ?? "Lichess Game"} vs ${g.opponent_name}`,
       orientation: g.user_color,
@@ -79,6 +88,7 @@ export default function GamesAndScoresheetsPage() {
     const next = otbGames.filter((g) => g.id !== id);
     setOtbGames(next);
     persistSavedWorkbenchGames(next);
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
   }
 
   const q = query.trim().toLowerCase();
@@ -114,8 +124,10 @@ export default function GamesAndScoresheetsPage() {
               Games &amp; OTB Scoresheets
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Live-synced games from @{syncData?.username ?? "NagunV"} and recorded CFC / FIDE tournament scoresheets. Use{" "}
-              <strong>+ Import / Scan OTB</strong> in the top bar to add a new scoresheet.
+              {syncedHandle
+                ? `Live-synced games from @${syncedHandle} and recorded CFC / FIDE tournament scoresheets. `
+                : "Connect your Lichess handle in the top bar to sync online games, or record CFC / FIDE tournament scoresheets. "}
+              Use <strong>+ Import / Scan OTB</strong> in the top bar to add a new scoresheet.
             </p>
           </div>
         </div>
@@ -126,7 +138,10 @@ export default function GamesAndScoresheetsPage() {
             {(
               [
                 { id: "all", label: "All Games" },
-                { id: "lichess", label: `Lichess (@${syncData?.username ?? "NagunV"})` },
+                {
+                  id: "lichess",
+                  label: syncedHandle ? `Lichess (@${syncedHandle})` : "Lichess",
+                },
                 { id: "otb", label: `OTB & Saved (${otbGames.length})` },
               ] as const
             ).map((f) => (
@@ -229,8 +244,8 @@ export default function GamesAndScoresheetsPage() {
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {g.user_color === "white"
-                        ? `${syncData?.username ?? "NagunV"} vs. ${g.opponent_name}`
-                        : `${g.opponent_name} vs. ${syncData?.username ?? "NagunV"}`}
+                        ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
+                        : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
                     </td>
                     <td className="px-3 py-3 text-slate-600">
                       {g.eco ? `${g.eco} · ` : ""}

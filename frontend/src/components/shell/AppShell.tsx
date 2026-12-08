@@ -9,6 +9,7 @@ import { ImportScanModal } from "@/components/modals/ImportScanModal";
 import {
   MISTAKES_EVENT,
   SYNC_EVENT,
+  clearCachedLichessSync,
   getMistakeQueue,
   loadCachedLichessSync,
   runLiveLichessSync,
@@ -34,7 +35,6 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-/** Single Crowned King (♔) vector emblem — crisp across Windows, macOS, and mobile. */
 function CrownedKingEmblem({ className = "h-5 w-5" }: { className?: string }) {
   return (
     <svg
@@ -43,14 +43,12 @@ function CrownedKingEmblem({ className = "h-5 w-5" }: { className?: string }) {
       fill="none"
       aria-hidden="true"
     >
-      {/* Cross finial */}
       <path
         d="M12 2.5v3.5M10.25 4.25h3.5"
         stroke="#F59E0B"
         strokeWidth="2"
         strokeLinecap="round"
       />
-      {/* Royal crown body */}
       <path
         d="M5 14.5 3.8 8.8l4.4 2.6L12 7l3.8 4.4 4.4-2.6-1.2 5.7H5Z"
         fill="#FFFFFF"
@@ -58,7 +56,6 @@ function CrownedKingEmblem({ className = "h-5 w-5" }: { className?: string }) {
         strokeWidth="1.2"
         strokeLinejoin="round"
       />
-      {/* Base bands */}
       <path
         d="M5.5 17.2h13M4.5 20h15"
         stroke="#F59E0B"
@@ -70,8 +67,11 @@ function CrownedKingEmblem({ className = "h-5 w-5" }: { className?: string }) {
 }
 
 function formatSyncAge(iso?: string): string {
-  if (!iso) return "Ready to sync";
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (!iso) return "Not synced yet";
+  const diffSec = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(iso).getTime()) / 1000),
+  );
   if (diffSec < 60) return "Synced just now";
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `Synced ${mins}m ago`;
@@ -86,9 +86,13 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const router = useRouter();
-  const [displayName, setDisplayName] = useState("NagunV");
+  const [userId, setUserId] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState<string | null>(null);
-  const [lichessHandle, setLichessHandle] = useState("NagunV");
+  const [lichessHandle, setLichessHandle] = useState("");
+  const [handleEditorOpen, setHandleEditorOpen] = useState(false);
+  const [handleDraft, setHandleDraft] = useState("");
+
   const [backendState, setBackendState] = useState<BackendConnectionState>({
     kind: "loading",
   });
@@ -109,7 +113,6 @@ export function AppShell({
     async function bootstrap() {
       refreshMistakeBadge();
       const cached = loadCachedLichessSync();
-      if (active && cached) setSyncData(cached);
 
       apiFetch<{ id: string; email: string | null }>("/me")
         .then((me) => {
@@ -123,41 +126,64 @@ export function AppShell({
       const {
         data: { user },
       } = await supabase.auth.getUser();
+      if (!active || !user) return;
+
+      setUserId(user.id);
+      setEmail(user.email ?? null);
+      const md = user.user_metadata ?? {};
+      let resolvedName =
+        (typeof md.display_name === "string" && md.display_name.trim()) ||
+        (user.email ? user.email.split("@")[0] : "");
+      let resolvedHandle =
+        typeof md.lichess_username === "string"
+          ? md.lichess_username.trim()
+          : "";
+
+      // Also check public.profiles if the table exists
+      const { data: profileRow } = await supabase
+        .from("profiles")
+        .select("display_name, lichess_username")
+        .eq("id", user.id)
+        .maybeSingle();
+
       if (!active) return;
 
-      let handle = "NagunV";
-      if (user) {
-        setEmail(user.email ?? null);
-        const md = user.user_metadata ?? {};
-        const name =
-          (typeof md.display_name === "string" && md.display_name.trim()) ||
-          (user.email ? user.email.split("@")[0] : "NagunV");
-        handle =
-          (typeof md.lichess_username === "string" &&
-            md.lichess_username.trim()) ||
-          "NagunV";
-        setDisplayName(name);
-        setLichessHandle(handle);
+      if (profileRow?.display_name) resolvedName = profileRow.display_name;
+      if (profileRow?.lichess_username) {
+        resolvedHandle = profileRow.lichess_username;
       }
 
-      // Auto-sync on first visit or if cache is older than 15 minutes
-      const stale =
-        !cached ||
-        Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
-      if (stale) {
-        setSyncing(true);
-        try {
-          const fresh = await runLiveLichessSync(handle);
-          if (active) {
-            setSyncData(fresh);
-            setSyncError(null);
+      setDisplayName(resolvedName);
+      setLichessHandle(resolvedHandle);
+      setHandleDraft(resolvedHandle);
+
+      if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
+        setSyncData(cached);
+      } else if (cached && !resolvedHandle) {
+        clearCachedLichessSync();
+      }
+
+      if (resolvedHandle) {
+        const stale =
+          !cached ||
+          cached.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
+          Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
+        if (stale) {
+          setSyncing(true);
+          try {
+            const fresh = await runLiveLichessSync(resolvedHandle);
+            if (active) {
+              setSyncData(fresh);
+              setSyncError(null);
+              refreshMistakeBadge();
+            }
+          } catch (err) {
+            if (active) {
+              setSyncError(err instanceof Error ? err.message : "Sync failed");
+            }
+          } finally {
+            if (active) setSyncing(false);
           }
-        } catch (err) {
-          if (active) {
-            setSyncError(err instanceof Error ? err.message : "Sync failed");
-          }
-        } finally {
-          if (active) setSyncing(false);
         }
       }
     }
@@ -181,12 +207,55 @@ export function AppShell({
     };
   }, [refreshMistakeBadge]);
 
+  async function saveHandleAndSync(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = handleDraft.trim();
+    setSyncError(null);
+
+    const supabase = createClient();
+    await supabase.auth.updateUser({
+      data: { lichess_username: clean },
+    });
+    if (userId) {
+      await supabase.from("profiles").upsert({
+        id: userId,
+        display_name: displayName || null,
+        lichess_username: clean || null,
+      });
+    }
+
+    setLichessHandle(clean);
+    setHandleEditorOpen(false);
+
+    if (!clean) {
+      clearCachedLichessSync();
+      setSyncData(null);
+      return;
+    }
+
+    setSyncing(true);
+    try {
+      const fresh = await runLiveLichessSync(clean);
+      setSyncData(fresh);
+      refreshMistakeBadge();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Could not sync Lichess handle");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   async function handleManualSync() {
+    if (!lichessHandle) {
+      setHandleEditorOpen(true);
+      return;
+    }
     setSyncing(true);
     setSyncError(null);
     try {
-      const fresh = await runLiveLichessSync(lichessHandle || "NagunV");
+      const fresh = await runLiveLichessSync(lichessHandle);
       setSyncData(fresh);
+      refreshMistakeBadge();
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : "Sync error");
     } finally {
@@ -200,7 +269,7 @@ export function AppShell({
     router.refresh();
   }
 
-  const initial = (displayName || email || "N").trim().charAt(0).toUpperCase();
+  const initial = (displayName || email || "?").trim().charAt(0).toUpperCase();
 
   const navItems: {
     id: NavSection;
@@ -277,7 +346,6 @@ export function AppShell({
       {/* Desktop Left Sidebar — Royal Midnight Indigo (#0B0F1A) */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-slate-800/80 lg:bg-[#0B0F1A] lg:px-4 lg:py-6 lg:text-slate-200">
         <div className="space-y-7">
-          {/* Brand Header with Single Crowned King (♔) Emblem */}
           <Link href="/dashboard" className="flex items-center gap-3 px-2">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4338CA] shadow-md shadow-indigo-950/60 ring-1 ring-indigo-400/30">
               <CrownedKingEmblem className="h-5 w-5" />
@@ -292,7 +360,6 @@ export function AppShell({
             </div>
           </Link>
 
-          {/* Primary Navigation (Clean 5-item architecture, no internal Phase labels) */}
           <nav aria-label="Primary navigation" className="space-y-1">
             {navItems.map((item) => {
               const active = section === item.id;
@@ -330,7 +397,7 @@ export function AppShell({
           </nav>
         </div>
 
-        {/* Account Footer with Clean Sign-Out Icon Button */}
+        {/* Account Footer with Clean Sign-Out Icon */}
         <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -355,11 +422,11 @@ export function AppShell({
               </div>
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-white">
-                  {displayName}
+                  {displayName || email || "Account"}
                 </p>
-                <p className="truncate text-[11px] text-slate-400">
-                  {email ?? `@${lichessHandle}`}
-                </p>
+                {email && (
+                  <p className="truncate text-[11px] text-slate-400">{email}</p>
+                )}
               </div>
             </div>
 
@@ -392,7 +459,6 @@ export function AppShell({
 
       {/* Main Column with Sticky Top Bar */}
       <div className="flex min-h-dvh flex-1 flex-col pb-20 lg:pb-0 lg:pl-64">
-        {/* Sticky Top Bar */}
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 backdrop-blur-md">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
@@ -431,30 +497,50 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: @NagunV Live Sync Status + Sync Games + Primary '+ Import / Scan OTB' CTA */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs sm:flex">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    syncing
-                      ? "animate-pulse bg-[#F59E0B]"
+            {/* Right: Dynamic Lichess Handle + Sync Games + '+ Import / Scan OTB' CTA */}
+            <div className="relative flex items-center gap-2 sm:gap-2.5">
+              {lichessHandle ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandleDraft(lichessHandle);
+                    setHandleEditorOpen((v) => !v);
+                  }}
+                  title="Click to change connected Lichess handle"
+                  className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs transition-colors hover:border-indigo-300 sm:flex"
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      syncing
+                        ? "animate-pulse bg-[#F59E0B]"
+                        : syncError
+                          ? "bg-rose-500"
+                          : syncData
+                            ? "bg-emerald-500"
+                            : "bg-slate-400"
+                    }`}
+                  />
+                  <span className="font-semibold text-slate-800">
+                    @{syncData?.username ?? lichessHandle}
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-[11px] text-slate-500">
+                    {syncing
+                      ? "Syncing…"
                       : syncError
-                        ? "bg-rose-500"
-                        : "bg-emerald-500"
-                  }`}
-                />
-                <span className="font-semibold text-slate-800">
-                  @{syncData?.username ?? lichessHandle}
-                </span>
-                <span className="text-slate-400">·</span>
-                <span className="text-[11px] text-slate-500">
-                  {syncing
-                    ? "Syncing Lichess…"
-                    : syncError
-                      ? "Offline cache"
-                      : formatSyncAge(syncData?.synced_at)}
-                </span>
-              </div>
+                        ? "Sync error"
+                        : formatSyncAge(syncData?.synced_at)}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setHandleEditorOpen((v) => !v)}
+                  className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-3 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-50"
+                >
+                  Connect Lichess
+                </button>
+              )}
 
               <button
                 id="sync-games-btn"
@@ -501,11 +587,52 @@ export function AppShell({
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
                 </svg>
               </button>
+
+              {/* Inline Lichess Handle Config Popover */}
+              {handleEditorOpen && (
+                <form
+                  onSubmit={saveHandleAndSync}
+                  className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+                >
+                  <label
+                    htmlFor="top-lichess-handle"
+                    className="block text-xs font-bold text-slate-900"
+                  >
+                    Connected Lichess Handle
+                  </label>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Saved to your user profile to sync live ratings, games, and studies.
+                  </p>
+                  <input
+                    id="top-lichess-handle"
+                    type="text"
+                    value={handleDraft}
+                    onChange={(e) => setHandleDraft(e.target.value)}
+                    placeholder="Your Lichess username"
+                    autoFocus
+                    className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                  />
+                  <div className="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHandleEditorOpen(false)}
+                      className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                    >
+                      Save &amp; Sync
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </header>
 
-        {/* Workspace Page Body */}
         <div className="flex-1">{children}</div>
       </div>
 
@@ -537,11 +664,10 @@ export function AppShell({
         })}
       </nav>
 
-      {/* Universal Import / OTB Scoresheet Modal */}
       <ImportScanModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
-        defaultPlayerName={lichessHandle}
+        defaultPlayerName={lichessHandle || displayName}
       />
     </div>
   );

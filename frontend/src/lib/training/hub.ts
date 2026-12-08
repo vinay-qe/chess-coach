@@ -1,4 +1,13 @@
+import { Chess, DEFAULT_POSITION } from "chess.js";
 import { apiFetch } from "@/lib/api/client";
+import {
+  loadStoredStudies,
+  persistStoredStudies,
+  type ImportedStudyData,
+  type LichessUserStudiesResponse,
+  type StoredStudy,
+} from "@/lib/chess/studies";
+import { loadSavedWorkbenchGames } from "@/lib/chess/workbench";
 
 export interface PerfStat {
   games: number;
@@ -60,7 +69,7 @@ export interface LichessSyncPayload {
 export interface OtbRatingConfig {
   federation: "CFC" | "FIDE";
   rating: number | null;
-  targetRating: number;
+  targetRating: number | null;
 }
 
 export interface MistakePuzzleItem {
@@ -88,199 +97,23 @@ export interface OpeningMasteryNode {
   gate: 1 | 2 | 3;
   gateTitle: string;
   masteryPct: number;
+  drilledCount: number;
+  sourceGames: number;
   locked: boolean;
   unlockRequirement?: string;
   keyLinePgn: string;
-  studyHintId?: string;
+  studyId?: string;
 }
 
-/** Real positions extracted from @NagunV's Lichess PracticeGames study (JTzqfI9V). */
-export const NAGUNV_MISTAKE_SEEDS: Omit<MistakePuzzleItem, "solved">[] = [
-  {
-    id: "m-g2-17",
-    sourceGame: "PracticeGame2 · Nagun vs BotB",
-    opening: "Italian Game: Giuoco Pianissimo, Canal",
-    eco: "C50",
-    severity: "blunder",
-    sideToMove: "white",
-    fen: "r2q1k1r/pp3p1p/4bp2/bB1pp3/8/2PP1N1P/PP2QPP1/2KR3R w - - 1 17",
-    playedSan: "17. Qe3??",
-    playedUci: "e2e3",
-    bestSan: "17. Kb1",
-    acceptedUci: ["c1b1"],
-    coachExplanation:
-      "17. Qe3?? walks into ...a6 and ...d4 tempo gains (-1.61). 17. Kb1 steps off the c-file proactively before contesting the center.",
-    evalBeforeAfter: "+0.07 → -1.61",
-  },
-  {
-    id: "m-g1-4",
-    sourceGame: "PracticeGame1 · Bot vs Nagun",
-    opening: "Italian Game: Two Knights Defense",
-    eco: "C55",
-    severity: "mistake",
-    sideToMove: "white",
-    fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
-    playedSan: "4. Nc3?",
-    playedUci: "b1c3",
-    bestSan: "4. d3 (or 4. Ng5)",
-    acceptedUci: ["d2d3", "f3g5"],
-    coachExplanation:
-      "4. Nc3 allows Black's 4...Nxe4! Center Fork Trick (5. Nxe4 d5 regaining the piece with easy equality). Play 4. d3 or 4. Ng5.",
-    evalBeforeAfter: "+0.21 → -0.21",
-  },
-  {
-    id: "m-g1-9",
-    sourceGame: "PracticeGame1 · Bot vs Nagun",
-    opening: "Italian Game: Two Knights Defense",
-    eco: "C55",
-    severity: "inaccuracy",
-    sideToMove: "white",
-    fen: "r1bq1rk1/ppp2ppp/2nb4/4p3/4B3/5N2/PPPP1PPP/R1BQ1RK1 w - - 3 9",
-    playedSan: "9. d4?!",
-    playedUci: "d2d4",
-    bestSan: "9. Re1",
-    acceptedUci: ["f1e1"],
-    coachExplanation:
-      "9. d4?! opens the center prematurely while behind in development. 9. Re1 solidifies e4 and keeps the structure controlled.",
-    evalBeforeAfter: "-0.22 → -0.80",
-  },
-  {
-    id: "m-g2-24",
-    sourceGame: "PracticeGame2 · Nagun vs BotB",
-    opening: "Italian Game: Giuoco Pianissimo",
-    eco: "C50",
-    severity: "inaccuracy",
-    sideToMove: "white",
-    fen: "2r3qr/4kp1p/p3bp1Q/b3p3/2Pp4/1B5P/PP1N1PP1/2KR3R w - - 3 24",
-    playedSan: "24. g4?!",
-    playedUci: "g2g4",
-    bestSan: "24. Ne4",
-    acceptedUci: ["d2e4"],
-    coachExplanation:
-      "24. Ne4 activates the passive d2-knight immediately against f6 and c5 instead of loosening kingside squares with g4.",
-    evalBeforeAfter: "-2.30 → -3.04",
-  },
-  {
-    id: "m-g2-26",
-    sourceGame: "PracticeGame2 · Nagun vs BotB",
-    opening: "Italian Game: Giuoco Pianissimo",
-    eco: "C50",
-    severity: "inaccuracy",
-    sideToMove: "white",
-    fen: "2r4r/4kp2/p3bpp1/b3p3/2Pp2P1/1B5P/PP1N1P2/2KR3R w - - 0 26",
-    playedSan: "26. Kb1?!",
-    playedUci: "c1b1",
-    bestSan: "26. f3",
-    acceptedUci: ["f2f3"],
-    coachExplanation:
-      "26. f3 bolsters g4 and prepares Ne4 before Black can exchange off the d2-knight with ...Bxd2.",
-    evalBeforeAfter: "-3.12 → -4.53",
-  },
-  {
-    id: "m-g1-31",
-    sourceGame: "PracticeGame1 · Bot vs Nagun",
-    opening: "Italian Game Endgame",
-    eco: "C55",
-    severity: "inaccuracy",
-    sideToMove: "white",
-    fen: "5bk1/5p2/4b1pp/1pp5/r1Pp4/Pr1B1PP1/1B1R3P/2R3K1 w - - 0 31",
-    playedSan: "31. Rb1?!",
-    playedUci: "c1b1",
-    bestSan: "31. cxb5",
-    acceptedUci: ["c4b5"],
-    coachExplanation:
-      "31. Rb1?! drops the d3-bishop to 31...Rxd3! Capture 31. cxb5 first to relieve queenside tension.",
-    evalBeforeAfter: "-4.50 → -5.93",
-  },
-];
-
-export const DEFAULT_OPENING_TREE: OpeningMasteryNode[] = [
-  {
-    id: "op-italian-g1",
-    eco: "C50",
-    name: "Italian Game: Giuoco Pianissimo",
-    color: "white",
-    gate: 2,
-    gateTitle: "Gate 2 · Canal Pin & Queenside Castling",
-    masteryPct: 86,
-    locked: false,
-    keyLinePgn:
-      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 Nf6 5. Nc3 d6 6. Bg5 h6 7. Bxf6 Qxf6 8. Nd5 Qd8 9. c3",
-    studyHintId: "JTzqfI9V",
-  },
-  {
-    id: "op-twoknights-g2",
-    eco: "C55",
-    name: "Italian: Two Knights (Anti-Fork Trick)",
-    color: "white",
-    gate: 1,
-    gateTitle: "Gate 1 · Avoiding 4. Nc3 Nxe4! Trap",
-    masteryPct: 68,
-    locked: false,
-    keyLinePgn:
-      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 Be7 5. O-O O-O 6. Re1 d6 7. a4",
-    studyHintId: "JTzqfI9V",
-  },
-  {
-    id: "op-scandi-b01",
-    eco: "B01",
-    name: "Anti-Scandinavian: Mieses-Kotroc",
-    color: "white",
-    gate: 3,
-    gateTitle: "Gate 3 · Tournament Gold Mastery",
-    masteryPct: 92,
-    locked: false,
-    keyLinePgn:
-      "1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 c6 6. Bc4 Bf5 7. Bd2 e6",
-  },
-  {
-    id: "op-modern-b06",
-    eco: "B06",
-    name: "Modern / Pirc: Austrian & 150 Attack",
-    color: "white",
-    gate: 2,
-    gateTitle: "Gate 2 · e5 Central Break",
-    masteryPct: 75,
-    locked: false,
-    keyLinePgn:
-      "1. e4 d6 2. d4 g6 3. Nf3 Bg7 4. Nc3 a6 5. Be3 b5 6. Qd2 Nd7 7. Bh6",
-    studyHintId: "uRb1MH8x",
-  },
-  {
-    id: "op-qpawn-d00",
-    eco: "D00",
-    name: "Black vs 1. d4: Classical d5 Setup",
-    color: "black",
-    gate: 1,
-    gateTitle: "Gate 1 · Light-Square Bishop Development",
-    masteryPct: 80,
-    locked: false,
-    keyLinePgn:
-      "1. d4 d5 2. Bf4 Nf6 3. e3 c5 4. c3 Nc6 5. Nd2 Bf5 6. Ngf3 e6",
-  },
-  {
-    id: "op-evans-gate3",
-    eco: "C51",
-    name: "Italian Master Gate: c3-d4 Central Storm",
-    color: "white",
-    gate: 3,
-    gateTitle: "Gate 3 · Locked (Requires 85% on Two Knights)",
-    masteryPct: 40,
-    locked: true,
-    unlockRequirement: "Reach 85% mastery on Italian Two Knights (currently 68%)",
-    keyLinePgn:
-      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. e5 d5 7. Bb5 Ne4 8. cxd4 Bb6",
-  },
-];
-
-const SYNC_KEY = "aichess_lichess_sync_v1";
-const OTB_KEY = "aichess_otb_rating_v1";
-const SOLVED_MISTAKES_KEY = "aichess_solved_mistakes_v1";
-const OPENING_MASTERY_KEY = "aichess_opening_mastery_v1";
-const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v1";
+const SYNC_KEY = "aichess_lichess_sync_v2";
+const OTB_KEY = "aichess_otb_rating_v2";
+const SOLVED_MISTAKES_KEY = "aichess_solved_mistakes_v2";
+const OPENING_PROGRESS_KEY = "aichess_opening_progress_v2";
+const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
 
 export const SYNC_EVENT = "aichess:sync-updated";
 export const MISTAKES_EVENT = "aichess:mistakes-updated";
+export const OPENINGS_EVENT = "aichess:openings-updated";
 
 export function loadCachedLichessSync(): LichessSyncPayload | null {
   if (typeof window === "undefined") return null;
@@ -292,37 +125,102 @@ export function loadCachedLichessSync(): LichessSyncPayload | null {
   }
 }
 
+export function clearCachedLichessSync(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(SYNC_KEY);
+}
+
+/**
+ * Syncs a user's live Lichess profile & recent games, and also auto-imports up to 3
+ * of their public Lichess studies if not yet imported so mistakes & openings derive dynamically.
+ */
 export async function runLiveLichessSync(
-  username = "NagunV",
+  username: string,
 ): Promise<LichessSyncPayload> {
+  const clean = username.trim();
+  if (!clean) {
+    throw new Error("Configure your Lichess username first.");
+  }
+
   const res = await apiFetch<Omit<LichessSyncPayload, "synced_at">>(
-    `/lichess/sync/${encodeURIComponent(username.trim() || "NagunV")}?max_games=15`,
+    `/lichess/sync/${encodeURIComponent(clean)}?max_games=15`,
   );
   const payload: LichessSyncPayload = {
     ...res,
     synced_at: new Date().toISOString(),
   };
+
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(SYNC_KEY, JSON.stringify(payload));
-      window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: payload }));
     } catch {
-      // ignore quota errors
+      // ignore storage quota
     }
+  }
+
+  // Also sync public studies for this handle so annotated mistakes & repertoire lines populate dynamically.
+  try {
+    const studyList = await apiFetch<LichessUserStudiesResponse>(
+      `/studies/lichess/user/${encodeURIComponent(clean)}`,
+    );
+    const existing = loadStoredStudies();
+    const existingIds = new Set(
+      existing.map((s) => s.lichess_study_id).filter(Boolean),
+    );
+    const toFetch = studyList.studies
+      .filter((st) => !existingIds.has(st.id))
+      .slice(0, 3);
+
+    if (toFetch.length > 0) {
+      const newlyImported: StoredStudy[] = [];
+      for (const summary of toFetch) {
+        try {
+          const imported = await apiFetch<ImportedStudyData>(
+            "/studies/lichess/fetch",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                study_id_or_url: summary.id,
+                relation: "own",
+              }),
+            },
+          );
+          newlyImported.push({
+            ...imported,
+            local_id: imported.lichess_study_id || summary.id,
+            imported_at: new Date().toISOString(),
+          });
+        } catch {
+          // Skip individual study if private or empty
+        }
+      }
+      if (newlyImported.length > 0) {
+        persistStoredStudies([...newlyImported, ...existing]);
+      }
+    }
+  } catch {
+    // Study auto-fetch is best-effort
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: payload }));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
   }
   return payload;
 }
 
 export function loadOtbConfig(): OtbRatingConfig {
   if (typeof window === "undefined") {
-    return { federation: "CFC", rating: 1485, targetRating: 1650 };
+    return { federation: "CFC", rating: null, targetRating: null };
   }
   try {
     const raw = window.localStorage.getItem(OTB_KEY);
-    if (!raw) return { federation: "CFC", rating: 1485, targetRating: 1650 };
+    if (!raw) return { federation: "CFC", rating: null, targetRating: null };
     return JSON.parse(raw) as OtbRatingConfig;
   } catch {
-    return { federation: "CFC", rating: 1485, targetRating: 1650 };
+    return { federation: "CFC", rating: null, targetRating: null };
   }
 }
 
@@ -370,51 +268,307 @@ export function resetSolvedMistakes(): void {
   window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
 }
 
+/**
+ * Dynamically extracts Mistake-to-Puzzle items from the user's imported studies
+ * (any move annotated with ??, ?, ?!, or coach/engine mistake commentary).
+ */
 export function getMistakeQueue(): MistakePuzzleItem[] {
+  const studies = loadStoredStudies();
   const solved = loadSolvedMistakeIds();
-  return NAGUNV_MISTAKE_SEEDS.map((m) => ({
-    ...m,
-    solved: solved.has(m.id),
-  }));
+  const items: MistakePuzzleItem[] = [];
+
+  for (const study of studies) {
+    for (const ch of study.chapters) {
+      for (const node of Object.values(ch.nodes)) {
+        if (!node.parent_id || !node.san || !node.uci) continue;
+        const parent = ch.nodes[node.parent_id];
+        if (!parent) continue;
+
+        const commentLower = (node.comment ?? "").toLowerCase();
+        let severity: "blunder" | "mistake" | "inaccuracy" | null = null;
+        if (node.nag === "??" || commentLower.includes("blunder")) {
+          severity = "blunder";
+        } else if (node.nag === "?" || commentLower.includes("mistake")) {
+          severity = "mistake";
+        } else if (node.nag === "?!" || commentLower.includes("inaccuracy")) {
+          severity = "inaccuracy";
+        }
+        if (!severity) continue;
+
+        const chess = new Chess(parent.fen);
+        const legalVerbose = chess.moves({ verbose: true });
+        const acceptedUci: string[] = [];
+        const bestSanList: string[] = [];
+
+        // 1. Check sibling variations on the parent node (e.g. (17. Kb1))
+        for (const sibId of parent.children.slice(1)) {
+          const sib = ch.nodes[sibId];
+          if (sib?.uci && sib.san && sib.uci !== node.uci) {
+            if (!acceptedUci.includes(sib.uci)) {
+              acceptedUci.push(sib.uci);
+              bestSanList.push(sib.san);
+            }
+          }
+        }
+
+        // 2. Parse coach/engine suggested SAN moves inside the comment text
+        if (node.comment) {
+          for (const mv of legalVerbose) {
+            const uci = `${mv.from}${mv.to}${mv.promotion ?? ""}`;
+            if (uci === node.uci || acceptedUci.includes(uci)) continue;
+            const escaped = mv.san.replace(/[+#?!]/g, "\\$&");
+            const pattern = new RegExp(
+              `(?:^|[\\s.\\-$])(${escaped})(?:\\s+was\\s+best|(?=[\\s.,;\\-\\n]|$))`,
+            );
+            if (
+              pattern.test(node.comment) &&
+              (node.comment.includes(`${mv.san} was best`) ||
+                /better move|best move/i.test(node.comment))
+            ) {
+              acceptedUci.push(uci);
+              bestSanList.push(mv.san);
+            }
+          }
+        }
+
+        if (acceptedUci.length === 0) continue;
+
+        const moveNumber = Math.ceil(node.ply / 2);
+        const prefix = node.ply % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
+        const sideToMove: "white" | "black" =
+          (parent.fen.split(" ")[1] ?? "w") === "w" ? "white" : "black";
+        const evalShift =
+          parent.eval_text && node.eval_text
+            ? `${parent.eval_text} → ${node.eval_text}`
+            : (node.eval_text ?? "");
+
+        const id = `mistake-${study.local_id}-${ch.index}-${node.id}`;
+        items.push({
+          id,
+          sourceGame: `${study.name} · ${ch.name}`,
+          opening: ch.opening ?? study.name,
+          eco: ch.eco ?? "STD",
+          severity,
+          sideToMove,
+          fen: parent.fen,
+          playedSan: `${prefix} ${node.san}${node.nag ?? ""}`,
+          playedUci: node.uci,
+          bestSan: `${prefix} ${bestSanList.join(" / ")}`,
+          acceptedUci,
+          coachExplanation:
+            node.comment ?? `Play ${bestSanList[0]} instead of ${node.san}.`,
+          evalBeforeAfter: evalShift,
+          solved: solved.has(id),
+        });
+      }
+    }
+  }
+
+  // Sort blunders first, then mistakes, then inaccuracies
+  const rank = { blunder: 0, mistake: 1, inaccuracy: 2 };
+  items.sort((a, b) => rank[a.severity] - rank[b.severity]);
+  return items;
 }
 
-export function loadOpeningMastery(): OpeningMasteryNode[] {
-  if (typeof window === "undefined") return DEFAULT_OPENING_TREE;
+/** Dynamic error rate across imported study plies when Lichess game evals aren't present. */
+export function computeDynamicErrorRate(
+  syncData: LichessSyncPayload | null,
+  mistakes: MistakePuzzleItem[],
+): string | null {
+  if (
+    syncData?.blunder_rate_per_game !== null &&
+    syncData?.blunder_rate_per_game !== undefined
+  ) {
+    return `${syncData.blunder_rate_per_game.toFixed(1)} / game`;
+  }
+  const studies = loadStoredStudies();
+  const totalPlies = studies.reduce(
+    (acc, st) =>
+      acc + st.chapters.reduce((s, ch) => s + ch.mainline_ply_count, 0),
+    0,
+  );
+  if (totalPlies > 0 && mistakes.length > 0) {
+    const per100 = ((mistakes.length / totalPlies) * 100).toFixed(1);
+    return `${per100} / 100 plies`;
+  }
+  return null;
+}
+
+interface StoredOpeningProgress {
+  bestPct: number;
+  drilledCount: number;
+}
+
+function loadOpeningProgressMap(): Record<string, StoredOpeningProgress> {
+  if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(OPENING_MASTERY_KEY);
-    if (!raw) return DEFAULT_OPENING_TREE;
-    const overrides = JSON.parse(raw) as Record<string, number>;
-    const twoKnightsPct = overrides["op-twoknights-g2"] ?? 68;
-    return DEFAULT_OPENING_TREE.map((node) => {
-      const pct = overrides[node.id] ?? node.masteryPct;
-      if (node.id === "op-evans-gate3") {
-        const unlocked = twoKnightsPct >= 85;
-        return {
-          ...node,
-          masteryPct: pct,
-          locked: !unlocked,
-          gateTitle: unlocked
-            ? "Gate 3 · Unlocked Master Line"
-            : "Gate 3 · Locked (Requires 85% on Two Knights)",
-        };
-      }
-      return { ...node, masteryPct: pct };
-    });
+    const raw = window.localStorage.getItem(OPENING_PROGRESS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, StoredOpeningProgress>) : {};
   } catch {
-    return DEFAULT_OPENING_TREE;
+    return {};
   }
 }
 
-export function bumpOpeningMastery(nodeId: string, accuracyPct: number): OpeningMasteryNode[] {
-  if (typeof window === "undefined") return DEFAULT_OPENING_TREE;
+function trimPgnToPlies(rawPgn: string, maxPlies: number): string | null {
   try {
-    const raw = window.localStorage.getItem(OPENING_MASTERY_KEY);
-    const overrides = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    const base =
-      DEFAULT_OPENING_TREE.find((n) => n.id === nodeId)?.masteryPct ?? 60;
-    const prev = overrides[nodeId] ?? base;
-    overrides[nodeId] = Math.min(100, Math.max(prev, accuracyPct));
-    window.localStorage.setItem(OPENING_MASTERY_KEY, JSON.stringify(overrides));
+    const parsed = new Chess();
+    parsed.loadPgn(rawPgn);
+    if (parsed.getHeaders().FEN && parsed.getHeaders().FEN !== DEFAULT_POSITION) {
+      return null;
+    }
+    const moves = parsed.history();
+    if (moves.length < 4) return null;
+    const replay = new Chess();
+    for (const san of moves.slice(0, maxPlies)) {
+      replay.move(san);
+    }
+    return replay.pgn();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dynamically builds Gated Opening Mastery nodes from the user's own synced Lichess games,
+ * imported Lichess studies, and saved OTB scoresheets. Zero hardcoded openings or percentages!
+ */
+export function loadOpeningMastery(): OpeningMasteryNode[] {
+  const syncData = loadCachedLichessSync();
+  const studies = loadStoredStudies();
+  const otbGames = loadSavedWorkbenchGames();
+  const progressMap = loadOpeningProgressMap();
+
+  const candidates = new Map<
+    string,
+    {
+      eco: string;
+      name: string;
+      color: "white" | "black";
+      pgn: string;
+      sourceGames: number;
+      studyId?: string;
+    }
+  >();
+
+  // 1. From user's imported studies
+  for (const st of studies) {
+    for (const ch of st.chapters) {
+      if (!ch.opening && !ch.eco) continue;
+      const trimmed = trimPgnToPlies(ch.pgn, 16);
+      if (!trimmed) continue;
+      const eco = ch.eco ?? "REP";
+      const name = ch.opening ?? ch.name;
+      const key = `${eco}::${name}::${ch.orientation}`;
+      const existing = candidates.get(key);
+      if (existing) {
+        existing.sourceGames += 1;
+      } else {
+        candidates.set(key, {
+          eco,
+          name,
+          color: ch.orientation,
+          pgn: trimmed,
+          sourceGames: 1,
+          studyId: st.lichess_study_id ?? undefined,
+        });
+      }
+    }
+  }
+
+  // 2. From user's synced Lichess recent games
+  for (const g of syncData?.recent_games ?? []) {
+    if (!g.opening_name || !g.pgn) continue;
+    const trimmed = trimPgnToPlies(g.pgn, 14);
+    if (!trimmed) continue;
+    const eco = g.eco ?? "OPN";
+    const key = `${eco}::${g.opening_name}::${g.user_color}`;
+    const existing = candidates.get(key);
+    if (existing) {
+      existing.sourceGames += 1;
+    } else {
+      candidates.set(key, {
+        eco,
+        name: g.opening_name,
+        color: g.user_color,
+        pgn: trimmed,
+        sourceGames: 1,
+      });
+    }
+  }
+
+  // 3. From user's saved OTB scoresheets
+  for (const g of otbGames) {
+    const trimmed = trimPgnToPlies(g.pgn, 14);
+    if (!trimmed) continue;
+    const key = `OTB::${g.title}::white`;
+    if (!candidates.has(key)) {
+      candidates.set(key, {
+        eco: "OTB",
+        name: g.title,
+        color: "white",
+        pgn: trimmed,
+        sourceGames: 1,
+      });
+    }
+  }
+
+  const sorted = Array.from(candidates.entries()).sort(
+    (a, b) => b[1].sourceGames - a[1].sourceGames,
+  );
+
+  // Build progressive gates: first 3 lines are unlocked Gate 1/2; subsequent deeper gates unlock when earlier gates reach >=85% Gold.
+  const nodes: OpeningMasteryNode[] = [];
+  let goldCount = 0;
+
+  sorted.slice(0, 8).forEach(([key, item], idx) => {
+    const id = `op-${key.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
+    const prog = progressMap[id];
+    const masteryPct = prog?.bestPct ?? 0;
+    const drilledCount = prog?.drilledCount ?? 0;
+    if (masteryPct >= 85) goldCount += 1;
+
+    const gate: 1 | 2 | 3 = idx < 2 ? 1 : idx < 4 ? 2 : 3;
+    const requiredGolds = gate === 1 ? 0 : gate === 2 ? 0 : 1;
+    const locked = goldCount < requiredGolds;
+
+    nodes.push({
+      id,
+      eco: item.eco,
+      name: item.name,
+      color: item.color,
+      gate,
+      gateTitle: locked
+        ? `Gate ${gate} · Locked (Earn 1 Gold Gate ≥85% to unlock)`
+        : `Gate ${gate} · ${item.sourceGames} ${item.sourceGames === 1 ? "game/chapter" : "games/chapters"}`,
+      masteryPct,
+      drilledCount,
+      sourceGames: item.sourceGames,
+      locked,
+      unlockRequirement: locked
+        ? "Earn ≥85% Gold on at least one Gate 1–2 opening to unlock Gate 3."
+        : undefined,
+      keyLinePgn: item.pgn,
+      studyId: item.studyId,
+    });
+  });
+
+  return nodes;
+}
+
+export function bumpOpeningMastery(
+  nodeId: string,
+  accuracyPct: number,
+): OpeningMasteryNode[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const map = loadOpeningProgressMap();
+    const prev = map[nodeId];
+    map[nodeId] = {
+      bestPct: Math.min(100, Math.max(prev?.bestPct ?? 0, accuracyPct)),
+      drilledCount: (prev?.drilledCount ?? 0) + 1,
+    };
+    window.localStorage.setItem(OPENING_PROGRESS_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
   } catch {
     // ignore
   }

@@ -35,6 +35,13 @@ import {
   type StudyChapterData,
   type StudyNode,
 } from "@/lib/chess/studies";
+import {
+  MISTAKES_EVENT,
+  OPENINGS_EVENT,
+  SYNC_EVENT,
+  loadCachedLichessSync,
+  type LichessSyncPayload,
+} from "@/lib/training/hub";
 
 type ImportTab = "user" | "url" | "pgn";
 type TrainerMode = "learn" | "drill";
@@ -49,7 +56,7 @@ const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: s
 
 export default function StudiesPage() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [ownHandle, setOwnHandle] = useState("NagunV");
+  const [ownHandle, setOwnHandle] = useState("");
   const [coachHandle, setCoachHandle] = useState("");
 
   const [studies, setStudies] = useState<StoredStudy[]>([]);
@@ -59,7 +66,7 @@ export default function StudiesPage() {
 
   const [importerOpen, setImporterOpen] = useState(true);
   const [importTab, setImportTab] = useState<ImportTab>("user");
-  const [queryUsername, setQueryUsername] = useState("NagunV");
+  const [queryUsername, setQueryUsername] = useState("");
   const [relation, setRelation] = useState<"own" | "coach">("own");
   const [lichessToken, setLichessToken] = useState("");
   const [showTokenField, setShowTokenField] = useState(false);
@@ -114,10 +121,15 @@ export default function StudiesPage() {
     async function init() {
       const localStudies = loadStoredStudies();
       const localStats = loadDrillStatsMap();
+      const cachedSync = loadCachedLichessSync();
 
       if (active) {
         setStudies(localStudies);
         setDrillStatsMap(localStats);
+        if (cachedSync?.username) {
+          setOwnHandle(cachedSync.username);
+          setQueryUsername(cachedSync.username);
+        }
         if (localStudies.length > 0) {
           setSelectedStudyId(localStudies[0].local_id);
           setSelectedChapterIdx(0);
@@ -139,23 +151,56 @@ export default function StudiesPage() {
 
       setUserId(user.id);
       const md = user.user_metadata ?? {};
-      const lichess =
-        (typeof md.lichess_username === "string" &&
-          md.lichess_username.trim()) ||
-        "NagunV";
-      const coach =
+      let lichess =
+        typeof md.lichess_username === "string"
+          ? md.lichess_username.trim()
+          : "";
+      let coach =
         typeof md.coach_lichess_username === "string"
           ? md.coach_lichess_username.trim()
           : "";
 
-      setOwnHandle(lichess);
-      setQueryUsername(lichess);
+      if (!lichess || !coach) {
+        const { data: profileRow } = await supabase
+          .from("profiles")
+          .select("lichess_username, coach_lichess_username")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profileRow) {
+          if (!lichess && typeof profileRow.lichess_username === "string") {
+            lichess = profileRow.lichess_username.trim();
+          }
+          if (
+            !coach &&
+            typeof profileRow.coach_lichess_username === "string"
+          ) {
+            coach = profileRow.coach_lichess_username.trim();
+          }
+        }
+      }
+
+      if (!active) return;
+      const resolvedOwn = lichess || cachedSync?.username || "";
+      setOwnHandle(resolvedOwn);
+      setQueryUsername((prev) => prev || resolvedOwn);
       setCoachHandle(coach);
     }
 
+    function onSync(e: Event) {
+      const detail = (e as CustomEvent<LichessSyncPayload>).detail;
+      const uname = detail?.username?.trim() || loadCachedLichessSync()?.username || "";
+      if (uname) {
+        setOwnHandle(uname);
+        setQueryUsername((prev) => prev || uname);
+      }
+      setStudies(loadStoredStudies());
+    }
+
     void init();
+    window.addEventListener(SYNC_EVENT, onSync);
     return () => {
       active = false;
+      window.removeEventListener(SYNC_EVENT, onSync);
     };
   }, []);
 
@@ -276,6 +321,8 @@ export default function StudiesPage() {
 
       setStudies(nextList);
       persistStoredStudies(nextList);
+      window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+      window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
       selectStudyAndChapter(stored, 0);
       setImporterOpen(false);
 
@@ -330,7 +377,7 @@ export default function StudiesPage() {
     if (!uname) {
       setImportNotice({
         kind: "error",
-        text: "Enter a Lichess username (for example NagunV).",
+        text: "Enter a Lichess username first.",
       });
       return;
     }
@@ -441,6 +488,8 @@ export default function StudiesPage() {
     const next = studies.filter((s) => s.local_id !== localId);
     setStudies(next);
     persistStoredStudies(next);
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     if (selectedStudyId === localId) {
       if (next.length > 0) {
         selectStudyAndChapter(next[0], 0);
@@ -782,11 +831,17 @@ export default function StudiesPage() {
               Coaching Studies &amp; Drill
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Sync Lichess studies from{" "}
-              <span className="font-semibold text-slate-800">
-                @{ownHandle || "NagunV"}
-              </span>{" "}
-              or your coach, review margin notes, and drill lines from memory.
+              {ownHandle ? (
+                <>
+                  Sync Lichess studies from{" "}
+                  <span className="font-semibold text-slate-800">
+                    @{ownHandle}
+                  </span>{" "}
+                  or your coach, review margin notes, and drill lines from memory.
+                </>
+              ) : (
+                "Sync Lichess studies from your account or your coach, review margin notes, and drill lines from memory."
+              )}
             </p>
           </div>
 
@@ -879,7 +934,7 @@ export default function StudiesPage() {
                     type="text"
                     value={queryUsername}
                     onChange={(e) => setQueryUsername(e.target.value)}
-                    placeholder="Lichess username (e.g. NagunV)"
+                    placeholder="Enter Lichess username"
                     className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#4338CA]/15"
                   />
                   <button
@@ -894,19 +949,10 @@ export default function StudiesPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-slate-400">Quick handles:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQueryUsername("NagunV");
-                      setRelation("own");
-                      void handleListUserStudies("NagunV");
-                    }}
-                    className="rounded-xl bg-stone-100 px-3 py-1 font-semibold text-slate-700 transition-colors hover:bg-emerald-50 hover:text-[#4338CA]"
-                  >
-                    @NagunV
-                  </button>
-                  {ownHandle && ownHandle.toLowerCase() !== "nagunv" && (
+                  {(ownHandle || coachHandle) && (
+                    <span className="text-slate-400">Saved handles:</span>
+                  )}
+                  {ownHandle && (
                     <button
                       type="button"
                       onClick={() => {
@@ -914,7 +960,7 @@ export default function StudiesPage() {
                         setRelation("own");
                         void handleListUserStudies(ownHandle);
                       }}
-                      className="rounded-xl bg-stone-100 px-3 py-1 font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#4338CA]"
+                      className="rounded-xl bg-stone-100 px-3 py-1 font-semibold text-slate-700 hover:bg-indigo-50 hover:text-[#4338CA]"
                     >
                       @{ownHandle}
                     </button>
@@ -996,7 +1042,7 @@ export default function StudiesPage() {
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://lichess.org/study/JTzqfI9V or JTzqfI9V"
+                  placeholder="https://lichess.org/study/... or 8-character Study ID"
                   className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
                 />
                 <button
@@ -1096,24 +1142,43 @@ export default function StudiesPage() {
               Bring your Lichess studies into the studio
             </h2>
             <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-500">
-              Pull your chapters from{" "}
-              <span className="font-semibold text-slate-800">
-                @{queryUsername || "NagunV"}
-              </span>{" "}
-              (like <em>PracticeGames</em> and <em>Class Games</em>) to read coaching insights and drill moves playing both sides.
+              {ownHandle ? (
+                <>
+                  Pull your chapters from{" "}
+                  <span className="font-semibold text-slate-800">
+                    @{ownHandle}
+                  </span>{" "}
+                  or your coach to read coaching annotations, build your mistake queue, and drill variations playing both sides.
+                </>
+              ) : (
+                "Enter any Lichess username, study URL, or PGN above to import coaching annotations, populate your mistake queue, and drill variations from memory."
+              )}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setImporterOpen(true);
-                setImportTab("user");
-                setQueryUsername("NagunV");
-                void handleListUserStudies("NagunV");
-              }}
-              className="mt-5 rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
-            >
-              Find @NagunV&apos;s Studies
-            </button>
+            {ownHandle ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setImporterOpen(true);
+                  setImportTab("user");
+                  setQueryUsername(ownHandle);
+                  void handleListUserStudies(ownHandle);
+                }}
+                className="mt-5 rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+              >
+                Find @{ownHandle}&apos;s Studies
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setImporterOpen(true);
+                  setImportTab("user");
+                }}
+                className="mt-5 rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+              >
+                Open Study Importer
+              </button>
+            )}
           </section>
         ) : (
           <div className="space-y-6">

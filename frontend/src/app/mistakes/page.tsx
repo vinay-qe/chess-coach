@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Chess } from "chess.js";
+import Link from "next/link";
+import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import {
@@ -11,6 +12,8 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
+  MISTAKES_EVENT,
+  SYNC_EVENT,
   getMistakeQueue,
   markMistakeSolved,
   resetSolvedMistakes,
@@ -19,10 +22,8 @@ import {
 
 export default function MistakeQueuePage() {
   const [items, setItems] = useState<MistakePuzzleItem[]>([]);
-  const [activeId, setActiveId] = useState<string>("m-g2-17");
-  const [boardFen, setBoardFen] = useState<string>(
-    "r2q1k1r/pp3p1p/4bp2/bB1pp3/8/2PP1N1P/PP2QPP1/2KR3R w - - 1 17",
-  );
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [boardFen, setBoardFen] = useState<string>(DEFAULT_POSITION);
   const [status, setStatus] = useState<"prompt" | "miss" | "solved">("prompt");
   const [hintOn, setHintOn] = useState(false);
   const [syncToken, setSyncToken] = useState(0);
@@ -37,7 +38,7 @@ export default function MistakeQueuePage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    function reload() {
       const list = getMistakeQueue();
       setItems(list);
       const params = new URLSearchParams(window.location.search);
@@ -47,8 +48,16 @@ export default function MistakeQueuePage() {
         list.find((m) => !m.solved) ??
         list[0];
       if (target) selectItem(target);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    }
+
+    const timer = window.setTimeout(reload, 0);
+    window.addEventListener(SYNC_EVENT, reload);
+    window.addEventListener(MISTAKES_EVENT, reload);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(SYNC_EVENT, reload);
+      window.removeEventListener(MISTAKES_EVENT, reload);
+    };
   }, [selectItem]);
 
   const current = useMemo(
@@ -69,7 +78,6 @@ export default function MistakeQueuePage() {
   const autoShapes: DrawShape[] = useMemo(() => {
     if (!current) return [];
     const shapes: DrawShape[] = [];
-    // Show the mistake originally played in red
     if (current.playedUci.length >= 4 && status !== "solved") {
       shapes.push({
         orig: current.playedUci.slice(0, 2) as Key,
@@ -128,29 +136,46 @@ export default function MistakeQueuePage() {
               Mistake-to-Puzzle Conversion Queue
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Red arrows show the mistake played in @NagunV&apos;s game — play the stronger move on the board.
+              Red arrows indicate mistakes from your imported games &amp; studies — play the stronger continuation on the board.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-              {unresolvedCount} remaining
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                resetSolvedMistakes();
-                const fresh = getMistakeQueue();
-                setItems(fresh);
-                if (fresh[0]) selectItem(fresh[0]);
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              Reset Queue
-            </button>
-          </div>
+          {items.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                {unresolvedCount} remaining
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  resetSolvedMistakes();
+                  const fresh = getMistakeQueue();
+                  setItems(fresh);
+                  if (fresh[0]) selectItem(fresh[0]);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset Progress
+              </button>
+            </div>
+          )}
         </div>
 
-        {current && (
+        {!current ? (
+          <section className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <h2 className="text-base font-bold text-slate-900">
+              No mistakes queued yet
+            </h2>
+            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+              Sync your Lichess account in the top bar or import an annotated Lichess study to automatically extract blunders, mistakes, and inaccuracies into interactive puzzles.
+            </p>
+            <Link
+              href="/studies"
+              className="mt-4 inline-flex rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+            >
+              Import Lichess Study →
+            </Link>
+          </section>
+        ) : (
           <div className="grid items-start gap-6 lg:grid-cols-12">
             <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
               <div className="mx-auto mb-3 flex max-w-[540px] items-center justify-between">
@@ -212,7 +237,6 @@ export default function MistakeQueuePage() {
             </section>
 
             <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-5">
-              {/* Coaching Feedback Banner */}
               <div
                 role="status"
                 aria-live="polite"
@@ -229,28 +253,31 @@ export default function MistakeQueuePage() {
                     <p className="mb-1 text-sm font-bold text-emerald-900">
                       ✓ Solved — {formatFigurineSan(current.bestSan)}
                     </p>
-                    <p>{current.coachExplanation}</p>
+                    <p className="whitespace-pre-line">
+                      {current.coachExplanation}
+                    </p>
                   </>
                 ) : status === "miss" ? (
                   <p className="font-medium">
-                    Not the best continuation here — avoid the red arrow ({formatFigurineSan(current.playedSan)}) and find the stabilizing move (or click Hint).
+                    Not the best continuation here — avoid the red arrow ({formatFigurineSan(current.playedSan)}) and find the stronger move (or click Hint).
                   </p>
                 ) : (
                   <p>
-                    <strong>{current.sideToMove === "white" ? "White" : "Black"} to move:</strong>{" "}
+                    <strong>
+                      {current.sideToMove === "white" ? "White" : "Black"} to move:
+                    </strong>{" "}
                     In {current.sourceGame}, playing{" "}
                     <span className="font-semibold text-rose-700">
                       {formatFigurineSan(current.playedSan)}
                     </span>{" "}
-                    shifted the evaluation ({current.evalBeforeAfter}). Find the stronger move.
+                    was flagged. Find the stronger move.
                   </p>
                 )}
               </div>
 
-              {/* Queue List */}
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  All Queued Leaks ({items.length})
+                  Queued Leaks ({items.length})
                 </p>
                 {items.map((m) => {
                   const active = m.id === current.id;
