@@ -14,15 +14,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Chess Coach",
-  description: "Personal chess training: analysis, studies, puzzles.",
+  title: "AIChessCoach — Competitive Chess Training Hub",
+  description:
+    "OTB & Lichess Elo tracking, mistake-to-puzzle conversion, gated opening mastery, and interactive Chessground analysis studio.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Chess Coach", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "AIChessCoach", statusBarStyle: "default" },
   icons: { apple: "/icons/icon-192.png" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: "#0B0F1A",
   width: "device-width",
   initialScale: 1,
 };

@@ -1,13 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import games, health, studies
+from app.api.v1 import games, health, lichess, studies
 from app.core.config import get_settings
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Chess Coach API", version="0.1.0")
+    app = FastAPI(title="AIChessCoach API", version="0.2.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -17,6 +17,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(games.router, prefix="/api/v1")
     app.include_router(studies.router, prefix="/api/v1")
+    app.include_router(lichess.router, prefix="/api/v1")
     return app
 
 

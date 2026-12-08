@@ -3,8 +3,8 @@
 @import "@lichess-org/chessground/assets/chessground.cburnett.css";
 
 :root {
-  --background: #f5f4ef;
-  --foreground: #0f172a;
+  --background: #f4f5f8;
+  --foreground: #0b0f1a;
 }
 
 @theme inline {
@@ -21,7 +21,7 @@ body {
 }
 
 /* ==========================================================================
-   Chessground 8x8 Studio Styling, Palettes, Larger Piece Presence & Coords
+   Chessground 8x8 Studio Styling — Royal Indigo, Green & Walnut Palettes
    ========================================================================== */
 
 .cg-wrap {
@@ -29,18 +29,17 @@ body {
   height: 100%;
 }
 
-/* Give Cburnett pieces fuller presence inside each square (fixes small-piece look) */
 .cg-wrap piece {
   background-size: 105% 105%;
   background-position: center 58%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 2px 2.5px rgba(15, 23, 42, 0.22));
+  filter: drop-shadow(0 2px 2.5px rgba(11, 15, 26, 0.24));
 }
 
-/* Studio Jade (#eef2ed light / #4c7c62 dark — bespoke coaching portal palette) */
-.cg-theme-jade cg-board {
-  background-color: #eef2ed;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%234c7c62' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
+/* Royal Slate-Indigo (#eceff7 light / #55628a dark) */
+.cg-theme-indigo cg-board {
+  background-color: #eceff7;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%2355628a' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
 }
 
 /* Tournament Green (#ebecd0 light / #739552 dark) */
@@ -55,22 +54,21 @@ body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23a67856' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
 }
 
-/* Interactive move destinations, highlights & check indicator */
 cg-board square.move-dest {
-  background: radial-gradient(rgba(15, 23, 42, 0.26) 20%, transparent 21%);
+  background: radial-gradient(rgba(11, 15, 26, 0.28) 20%, transparent 21%);
 }
 cg-board square.oc.move-dest {
-  background: radial-gradient(transparent 0%, transparent 77%, rgba(15, 23, 42, 0.32) 78%);
+  background: radial-gradient(transparent 0%, transparent 77%, rgba(11, 15, 26, 0.34) 78%);
 }
 cg-board square.move-dest:hover,
 cg-board square.move-dest.hover {
-  background: rgba(16, 185, 129, 0.34);
+  background: rgba(67, 56, 202, 0.32);
 }
 cg-board square.last-move {
-  background-color: rgba(250, 204, 21, 0.42);
+  background-color: rgba(245, 158, 11, 0.38);
 }
 cg-board square.selected {
-  background-color: rgba(16, 185, 129, 0.48);
+  background-color: rgba(67, 56, 202, 0.45);
 }
 cg-board square.check {
   background: radial-gradient(
@@ -81,7 +79,6 @@ cg-board square.check {
   );
 }
 
-/* Crisp in-square coordinates (never clipped at board edges) */
 .cg-wrap coords {
   opacity: 0.92;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
@@ -117,18 +114,17 @@ cg-board square.check {
   padding-right: 4px;
 }
 
-/* Coordinate contrast on dark vs light squares */
-.cg-theme-jade .orientation-white .ranks :nth-child(odd),
-.cg-theme-jade .orientation-white .files :nth-child(odd),
-.cg-theme-jade .orientation-black .ranks :nth-child(even),
-.cg-theme-jade .orientation-black .files :nth-child(even) {
-  color: #eef2ed;
+.cg-theme-indigo .orientation-white .ranks :nth-child(odd),
+.cg-theme-indigo .orientation-white .files :nth-child(odd),
+.cg-theme-indigo .orientation-black .ranks :nth-child(even),
+.cg-theme-indigo .orientation-black .files :nth-child(even) {
+  color: #eceff7;
 }
-.cg-theme-jade .orientation-white .ranks :nth-child(even),
-.cg-theme-jade .orientation-white .files :nth-child(even),
-.cg-theme-jade .orientation-black .ranks :nth-child(odd),
-.cg-theme-jade .orientation-black .files :nth-child(odd) {
-  color: #3a634d;
+.cg-theme-indigo .orientation-white .ranks :nth-child(even),
+.cg-theme-indigo .orientation-white .files :nth-child(even),
+.cg-theme-indigo .orientation-black .ranks :nth-child(odd),
+.cg-theme-indigo .orientation-black .files :nth-child(odd) {
+  color: #414d72;
 }
 
 .cg-theme-green .orientation-white .ranks :nth-child(odd),

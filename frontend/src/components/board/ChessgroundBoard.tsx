@@ -7,7 +7,7 @@ import type { Config } from "@lichess-org/chessground/config";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 
-export type BoardTheme = "jade" | "green" | "brown";
+export type BoardTheme = "indigo" | "green" | "brown";
 
 export interface ChessgroundBoardProps {
   fen: string;
@@ -25,7 +25,7 @@ export interface ChessgroundBoardProps {
 }
 
 const THEME_CLASS: Record<BoardTheme, string> = {
-  jade: "cg-theme-jade",
+  indigo: "cg-theme-indigo",
   green: "cg-theme-green",
   brown: "cg-theme-brown",
 };
@@ -37,7 +37,7 @@ export function ChessgroundBoard({
   dests,
   lastMove,
   inCheck,
-  theme = "jade",
+  theme = "indigo",
   frameless = false,
   autoShapes = [],
   clearShapesToken = 0,
@@ -140,7 +140,7 @@ export function ChessgroundBoard({
   if (frameless) return innerBoard;
 
   return (
-    <div className="rounded-2xl bg-[#18201d] p-2 shadow-[0_18px_38px_-16px_rgba(12,18,16,0.42)] sm:p-2.5">
+    <div className="rounded-2xl bg-[#0B0F1A] p-2 shadow-[0_18px_38px_-16px_rgba(11,15,26,0.45)] sm:p-2.5">
       {innerBoard}
     </div>
   );

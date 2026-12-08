@@ -1,9 +1,26 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api/client";
+import { createClient } from "@/lib/supabase/client";
+import { ImportScanModal } from "@/components/modals/ImportScanModal";
+import {
+  MISTAKES_EVENT,
+  SYNC_EVENT,
+  getMistakeQueue,
+  loadCachedLichessSync,
+  runLiveLichessSync,
+  type LichessSyncPayload,
+} from "@/lib/training/hub";
 
-export type ActivePanel = "moves" | "import" | "saved" | "profile";
+export type NavSection =
+  | "dashboard"
+  | "mistakes"
+  | "openings"
+  | "studio"
+  | "games";
 
 export type BackendConnectionState =
   | { kind: "loading" }
@@ -11,191 +28,299 @@ export type BackendConnectionState =
   | { kind: "error"; message: string };
 
 interface AppShellProps {
-  displayName: string;
-  email: string | null;
-  backendState: BackendConnectionState;
-  currentSection?: "dashboard" | "studies";
-  activePanel?: ActivePanel;
-  savedCount?: number;
-  studiesCount?: number;
-  onSelectPanel?: (panel: ActivePanel) => void;
-  onSignOut: () => void;
+  section: NavSection;
+  breadcrumb: string;
+  subBreadcrumb?: string;
   children: ReactNode;
 }
 
-const KNIGHT_PATH =
-  "M19 22H5v-2h14v2M17.16 8.26A4.96 4.96 0 0 0 15 5.19V3h-3v2.26c-1.16.32-2.22.97-3.04 1.88L6.5 9.83c-.64.7-.99 1.61-.99 2.56V14h3.5l1.5-2h2.5l-1.5 4.5H7v2h11v-2h-1.88l1.64-4.92c.38-1.14.12-2.4-.6-3.32Z";
+/** Single Crowned King (♔) vector emblem — crisp across Windows, macOS, and mobile. */
+function CrownedKingEmblem({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Cross finial */}
+      <path
+        d="M12 2.5v3.5M10.25 4.25h3.5"
+        stroke="#F59E0B"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      {/* Royal crown body */}
+      <path
+        d="M5 14.5 3.8 8.8l4.4 2.6L12 7l3.8 4.4 4.4-2.6-1.2 5.7H5Z"
+        fill="#FFFFFF"
+        stroke="#FFFFFF"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Base bands */}
+      <path
+        d="M5.5 17.2h13M4.5 20h15"
+        stroke="#F59E0B"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
-const UPCOMING_MODULES = [
-  { id: "engine", label: "Stockfish Review", tag: "Phase 2" },
-  { id: "scan", label: "Score Sheet Scan", tag: "Phase 3" },
-  { id: "puzzles", label: "Blunder Puzzles", tag: "Phase 4" },
-];
+function formatSyncAge(iso?: string): string {
+  if (!iso) return "Ready to sync";
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "Synced just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `Synced ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `Synced ${hrs}h ago`;
+}
 
 export function AppShell({
-  displayName,
-  email,
-  backendState,
-  currentSection = "dashboard",
-  activePanel = "moves",
-  savedCount = 0,
-  studiesCount = 0,
-  onSelectPanel,
-  onSignOut,
+  section,
+  breadcrumb,
+  subBreadcrumb,
   children,
 }: AppShellProps) {
-  const initial = (displayName || email || "C").trim().charAt(0).toUpperCase();
+  const router = useRouter();
+  const [displayName, setDisplayName] = useState("NagunV");
+  const [email, setEmail] = useState<string | null>(null);
+  const [lichessHandle, setLichessHandle] = useState("NagunV");
+  const [backendState, setBackendState] = useState<BackendConnectionState>({
+    kind: "loading",
+  });
+  const [mistakeCount, setMistakeCount] = useState(0);
+  const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
-  const dashboardPanels: {
-    id: ActivePanel;
+  const refreshMistakeBadge = useCallback(() => {
+    const unresolved = getMistakeQueue().filter((m) => !m.solved).length;
+    setMistakeCount(unresolved);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function bootstrap() {
+      refreshMistakeBadge();
+      const cached = loadCachedLichessSync();
+      if (active && cached) setSyncData(cached);
+
+      apiFetch<{ id: string; email: string | null }>("/me")
+        .then((me) => {
+          if (active) setBackendState({ kind: "ok", ...me });
+        })
+        .catch((e: Error) => {
+          if (active) setBackendState({ kind: "error", message: e.message });
+        });
+
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!active) return;
+
+      let handle = "NagunV";
+      if (user) {
+        setEmail(user.email ?? null);
+        const md = user.user_metadata ?? {};
+        const name =
+          (typeof md.display_name === "string" && md.display_name.trim()) ||
+          (user.email ? user.email.split("@")[0] : "NagunV");
+        handle =
+          (typeof md.lichess_username === "string" &&
+            md.lichess_username.trim()) ||
+          "NagunV";
+        setDisplayName(name);
+        setLichessHandle(handle);
+      }
+
+      // Auto-sync on first visit or if cache is older than 15 minutes
+      const stale =
+        !cached ||
+        Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
+      if (stale) {
+        setSyncing(true);
+        try {
+          const fresh = await runLiveLichessSync(handle);
+          if (active) {
+            setSyncData(fresh);
+            setSyncError(null);
+          }
+        } catch (err) {
+          if (active) {
+            setSyncError(err instanceof Error ? err.message : "Sync failed");
+          }
+        } finally {
+          if (active) setSyncing(false);
+        }
+      }
+    }
+
+    void bootstrap();
+
+    function onSyncEvent(e: Event) {
+      const detail = (e as CustomEvent<LichessSyncPayload>).detail;
+      if (detail) setSyncData(detail);
+    }
+    function onMistakesEvent() {
+      refreshMistakeBadge();
+    }
+
+    window.addEventListener(SYNC_EVENT, onSyncEvent);
+    window.addEventListener(MISTAKES_EVENT, onMistakesEvent);
+    return () => {
+      active = false;
+      window.removeEventListener(SYNC_EVENT, onSyncEvent);
+      window.removeEventListener(MISTAKES_EVENT, onMistakesEvent);
+    };
+  }, [refreshMistakeBadge]);
+
+  async function handleManualSync() {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      const fresh = await runLiveLichessSync(lichessHandle || "NagunV");
+      setSyncData(fresh);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Sync error");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleSignOut() {
+    await createClient().auth.signOut();
+    router.replace("/login");
+    router.refresh();
+  }
+
+  const initial = (displayName || email || "N").trim().charAt(0).toUpperCase();
+
+  const navItems: {
+    id: NavSection;
+    href: string;
     label: string;
     shortLabel: string;
     badge?: number;
     icon: ReactNode;
   }[] = [
     {
-      id: "moves",
+      id: "dashboard",
+      href: "/dashboard",
+      label: "Dashboard",
+      shortLabel: "Home",
+      icon: (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
+        </svg>
+      ),
+    },
+    {
+      id: "mistakes",
+      href: "/mistakes",
+      label: "Mistake Queue",
+      shortLabel: "Mistakes",
+      badge: mistakeCount > 0 ? mistakeCount : undefined,
+      icon: (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+        </svg>
+      ),
+    },
+    {
+      id: "openings",
+      href: "/openings",
+      label: "Opening Tree",
+      shortLabel: "Openings",
+      icon: (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
+        </svg>
+      ),
+    },
+    {
+      id: "studio",
+      href: "/studio",
       label: "Analysis Studio",
       shortLabel: "Studio",
       icon: (
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <rect x="3" y="3" width="18" height="18" rx="2.5" />
           <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
         </svg>
       ),
     },
     {
-      id: "import",
-      label: "Import Game",
-      shortLabel: "Import",
+      id: "games",
+      href: "/games",
+      label: "Games & Scoresheets",
+      shortLabel: "Games",
       icon: (
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
-        </svg>
-      ),
-    },
-    {
-      id: "saved",
-      label: "Notebook",
-      shortLabel: "Saved",
-      badge: savedCount > 0 ? savedCount : undefined,
-      icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-3.5L5 21V5Z" />
-        </svg>
-      ),
-    },
-    {
-      id: "profile",
-      label: "Coach & Handles",
-      shortLabel: "Profile",
-      icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 14a7 7 0 0 0-7 7h14a7 7 0 0 0-7-7Z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
         </svg>
       ),
     },
   ];
 
-  const studiesIcon = (
-    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-    </svg>
-  );
-
-  const isStudiesActive = currentSection === "studies";
-
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f5f4ef] text-slate-900 lg:flex-row">
-      {/* Desktop Deep Obsidian-Forest Sidebar */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col lg:justify-between lg:bg-[#0e1412] lg:px-4 lg:py-6 lg:text-stone-200">
-        <div className="space-y-8">
-          {/* Brand */}
+    <div className="flex min-h-dvh flex-col bg-[#F4F5F8] text-[#0B0F1A] lg:flex-row">
+      {/* Desktop Left Sidebar — Royal Midnight Indigo (#0B0F1A) */}
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-slate-800/80 lg:bg-[#0B0F1A] lg:px-4 lg:py-6 lg:text-slate-200">
+        <div className="space-y-7">
+          {/* Brand Header with Single Crowned King (♔) Emblem */}
           <Link href="/dashboard" className="flex items-center gap-3 px-2">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-md shadow-black/30">
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d={KNIGHT_PATH} />
-              </svg>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4338CA] shadow-md shadow-indigo-950/60 ring-1 ring-indigo-400/30">
+              <CrownedKingEmblem className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold tracking-tight text-white">Chess Coach</p>
-              <p className="truncate text-[11px] font-medium tracking-wide text-emerald-400/90">
-                Personal Studio
+              <p className="truncate text-[15px] font-bold tracking-tight text-white">
+                AIChessCoach
+              </p>
+              <p className="truncate text-[11px] font-medium text-[#F59E0B]">
+                Competitive Training
               </p>
             </div>
           </Link>
 
-          {/* Active Workspace Nav */}
-          <nav aria-label="Primary workspace navigation" className="space-y-1">
-            <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-stone-500">
-              Training
-            </p>
-
-            {/* Lichess Studies & Drill Route */}
-            <Link
-              id="nav-studies"
-              href="/studies"
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-all ${
-                isStudiesActive
-                  ? "bg-emerald-500/16 text-emerald-300"
-                  : "text-stone-300 hover:bg-white/5 hover:text-white"
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <span className={isStudiesActive ? "text-emerald-400" : "text-stone-400"}>
-                  {studiesIcon}
-                </span>
-                Studies &amp; Drill
-              </span>
-              {studiesCount > 0 && (
-                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] text-stone-200">
-                  {studiesCount}
-                </span>
-              )}
-            </Link>
-
-            {dashboardPanels.map((item) => {
-              const active = currentSection === "dashboard" && activePanel === item.id;
-              if (currentSection === "dashboard" && onSelectPanel) {
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-${item.id}`}
-                    type="button"
-                    onClick={() => onSelectPanel(item.id)}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-all ${
-                      active
-                        ? "bg-emerald-500/16 text-emerald-300"
-                        : "text-stone-300 hover:bg-white/5 hover:text-white"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className={active ? "text-emerald-400" : "text-stone-400"}>
-                        {item.icon}
-                      </span>
-                      {item.label}
-                    </span>
-                    {item.badge !== undefined && (
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] text-stone-200">
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              }
+          {/* Primary Navigation (Clean 5-item architecture, no internal Phase labels) */}
+          <nav aria-label="Primary navigation" className="space-y-1">
+            {navItems.map((item) => {
+              const active = section === item.id;
               return (
                 <Link
                   key={item.id}
                   id={`nav-${item.id}`}
-                  href={`/dashboard?panel=${item.id}`}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-stone-300 transition-all hover:bg-white/5 hover:text-white"
+                  href={item.href}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all ${
+                    active
+                      ? "bg-[#4338CA] text-white shadow-sm shadow-indigo-950/50"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <span className="text-stone-400">{item.icon}</span>
+                    <span className={active ? "text-white" : "text-slate-400"}>
+                      {item.icon}
+                    </span>
                     {item.label}
                   </span>
                   {item.badge !== undefined && (
-                    <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] text-stone-200">
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
+                        active
+                          ? "bg-[#F59E0B] text-[#0B0F1A]"
+                          : "bg-[#F59E0B]/20 text-[#F59E0B]"
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -203,139 +328,221 @@ export function AppShell({
               );
             })}
           </nav>
-
-          {/* Upcoming Phase Modules */}
-          <div className="space-y-1">
-            <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-stone-500">
-              Coming Next
-            </p>
-            {UPCOMING_MODULES.map((mod) => (
-              <div
-                key={mod.id}
-                className="flex items-center justify-between rounded-xl px-3 py-2 text-xs text-stone-500"
-              >
-                <span>{mod.label}</span>
-                <span className="rounded-md bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
-                  {mod.tag}
-                </span>
-              </div>
-            ))}
-          </div>
         </div>
 
-        {/* Account & Cloud Status Footer */}
-        <div className="rounded-2xl bg-white/[0.04] p-3">
+        {/* Account Footer with Clean Sign-Out Icon Button */}
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-bold text-emerald-300">
+              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4338CA]/35 text-xs font-bold text-indigo-200 ring-1 ring-indigo-400/30">
                 {initial}
                 <span
                   title={
                     backendState.kind === "ok"
-                      ? "Coach API connected"
+                      ? "FastAPI connected"
                       : backendState.kind === "loading"
                         ? "Connecting to API…"
                         : `API error: ${backendState.message}`
                   }
-                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0e1412] ${
+                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B0F1A] ${
                     backendState.kind === "ok"
                       ? "bg-emerald-400"
                       : backendState.kind === "loading"
-                        ? "bg-amber-400"
+                        ? "bg-[#F59E0B]"
                         : "bg-rose-400"
                   }`}
                 />
               </div>
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-white">
-                  {displayName || "Player"}
+                  {displayName}
                 </p>
-                {email && <p className="truncate text-[11px] text-stone-400">{email}</p>}
+                <p className="truncate text-[11px] text-slate-400">
+                  {email ?? `@${lichessHandle}`}
+                </p>
               </div>
             </div>
+
             <button
               id="sign-out-btn"
               type="button"
-              onClick={onSignOut}
+              onClick={handleSignOut}
               title="Sign out"
-              className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 transition-colors hover:bg-white/10 hover:text-white"
+              aria-label="Sign out"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
             >
-              Out
+              <svg
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+                />
+              </svg>
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Mobile Top Bar */}
-      <header className="sticky top-0 z-20 flex items-center justify-between bg-[#0e1412] px-4 py-3 text-white lg:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d={KNIGHT_PATH} />
-            </svg>
-          </div>
-          <span className="text-sm font-bold tracking-tight">Chess Coach</span>
-        </div>
-        <button
-          id="mobile-sign-out-btn"
-          type="button"
-          onClick={onSignOut}
-          className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-medium text-stone-200 hover:text-white"
-        >
-          Sign out
-        </button>
-      </header>
+      {/* Main Column with Sticky Top Bar */}
+      <div className="flex min-h-dvh flex-1 flex-col pb-20 lg:pb-0 lg:pl-64">
+        {/* Sticky Top Bar */}
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 backdrop-blur-md">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+            {/* Left: Mobile Brand + Breadcrumbs */}
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/dashboard"
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
+                aria-label="AIChessCoach Home"
+              >
+                <CrownedKingEmblem className="h-4 w-4" />
+              </Link>
 
-      {/* Main Studio Area */}
-      <div className="flex-1 pb-20 lg:pb-0 lg:pl-64">{children}</div>
+              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs sm:text-sm">
+                <Link
+                  href="/dashboard"
+                  className="font-medium text-slate-400 transition-colors hover:text-slate-700"
+                >
+                  AIChessCoach
+                </Link>
+                <span className="text-slate-300" aria-hidden="true">
+                  /
+                </span>
+                <span className="font-semibold text-[#0B0F1A]">
+                  {breadcrumb}
+                </span>
+                {subBreadcrumb && (
+                  <>
+                    <span className="text-slate-300" aria-hidden="true">
+                      /
+                    </span>
+                    <span className="max-w-[160px] truncate text-xs font-medium text-slate-500 sm:max-w-xs">
+                      {subBreadcrumb}
+                    </span>
+                  </>
+                )}
+              </nav>
+            </div>
+
+            {/* Right: @NagunV Live Sync Status + Sync Games + Primary '+ Import / Scan OTB' CTA */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs sm:flex">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    syncing
+                      ? "animate-pulse bg-[#F59E0B]"
+                      : syncError
+                        ? "bg-rose-500"
+                        : "bg-emerald-500"
+                  }`}
+                />
+                <span className="font-semibold text-slate-800">
+                  @{syncData?.username ?? lichessHandle}
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="text-[11px] text-slate-500">
+                  {syncing
+                    ? "Syncing Lichess…"
+                    : syncError
+                      ? "Offline cache"
+                      : formatSyncAge(syncData?.synced_at)}
+                </span>
+              </div>
+
+              <button
+                id="sync-games-btn"
+                type="button"
+                disabled={syncing}
+                onClick={handleManualSync}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-60"
+              >
+                <svg
+                  className={`h-3.5 w-3.5 text-slate-500 ${syncing ? "animate-spin" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-15.357-2m15.357 2H15"
+                  />
+                </svg>
+                <span>Sync Games</span>
+              </button>
+
+              <button
+                id="import-scan-cta-btn"
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+              >
+                <span>+ Import / Scan OTB</span>
+              </button>
+
+              <button
+                id="mobile-sign-out-btn"
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 lg:hidden"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Workspace Page Body */}
+        <div className="flex-1">{children}</div>
+      </div>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        aria-label="Mobile workspace navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1.5 py-1.5 backdrop-blur-md lg:hidden"
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1.5 py-1.5 backdrop-blur-md lg:hidden"
       >
-        <Link
-          id="mobile-nav-studies"
-          href="/studies"
-          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition-colors ${
-            isStudiesActive ? "text-emerald-700" : "text-slate-500 hover:text-slate-900"
-          }`}
-        >
-          {studiesIcon}
-          <span>Studies</span>
-        </Link>
-
-        {dashboardPanels.map((item) => {
-          const active = currentSection === "dashboard" && activePanel === item.id;
-          if (currentSection === "dashboard" && onSelectPanel) {
-            return (
-              <button
-                key={item.id}
-                id={`mobile-nav-${item.id}`}
-                type="button"
-                onClick={() => onSelectPanel(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition-colors ${
-                  active ? "text-emerald-700" : "text-slate-500 hover:text-slate-900"
-                }`}
-              >
-                {item.icon}
-                <span>{item.shortLabel}</span>
-              </button>
-            );
-          }
+        {navItems.map((item) => {
+          const active = section === item.id;
           return (
             <Link
               key={item.id}
               id={`mobile-nav-${item.id}`}
-              href={`/dashboard?panel=${item.id}`}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-500 transition-colors hover:text-slate-900"
+              href={item.href}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition-colors ${
+                active ? "text-[#4338CA]" : "text-slate-500 hover:text-slate-900"
+              }`}
             >
               {item.icon}
               <span>{item.shortLabel}</span>
+              {item.badge !== undefined && (
+                <span className="absolute right-2.5 top-0.5 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0B0F1A]">
+                  {item.badge}
+                </span>
+              )}
             </Link>
           );
         })}
       </nav>
+
+      {/* Universal Import / OTB Scoresheet Modal */}
+      <ImportScanModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        defaultPlayerName={lichessHandle}
+      />
     </div>
   );
 }

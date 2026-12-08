@@ -17,7 +17,7 @@ interface BoardDockProps {
 }
 
 const SWATCHES: { id: BoardTheme; label: string; colorClass: string }[] = [
-  { id: "jade", label: "Studio Jade", colorClass: "bg-[#4c7c62]" },
+  { id: "indigo", label: "Royal Slate", colorClass: "bg-[#55628a]" },
   { id: "green", label: "Tournament Green", colorClass: "bg-[#739552]" },
   { id: "brown", label: "Warm Walnut", colorClass: "bg-[#a67856]" },
 ];
