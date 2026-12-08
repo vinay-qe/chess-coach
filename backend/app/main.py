@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import games, health, lichess, studies
+from app.api.v1 import games, health, lichess, ratings, studies
 from app.core.config import get_settings
 
 
@@ -18,6 +18,7 @@ def create_app() -> FastAPI:
     app.include_router(games.router, prefix="/api/v1")
     app.include_router(studies.router, prefix="/api/v1")
     app.include_router(lichess.router, prefix="/api/v1")
+    app.include_router(ratings.router, prefix="/api/v1")
     return app
 
 

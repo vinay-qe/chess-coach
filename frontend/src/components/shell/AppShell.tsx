@@ -430,36 +430,39 @@ export function AppShell({
       {/* Main Column with Sticky Top Bar */}
       <div className="flex min-h-dvh flex-1 flex-col pb-20 lg:pb-0 lg:pl-64">
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <Link
                 href="/dashboard"
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
                 aria-label="AIChessCoach Home"
               >
                 <CrownedKingEmblem className="h-4 w-4" />
               </Link>
 
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs sm:text-sm">
+              <nav
+                aria-label="Breadcrumb"
+                className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm"
+              >
                 <Link
                   href="/dashboard"
-                  className="font-medium text-slate-400 transition-colors hover:text-slate-700"
+                  className="hidden shrink-0 font-medium text-slate-400 transition-colors hover:text-slate-700 sm:inline"
                 >
                   AIChessCoach
                 </Link>
-                <span className="text-slate-300" aria-hidden="true">
+                <span className="hidden shrink-0 text-slate-300 sm:inline" aria-hidden="true">
                   /
                 </span>
-                <span className="font-semibold text-[#0B0F1A]">
+                <span className="shrink-0 font-semibold text-[#0B0F1A]">
                   {breadcrumb}
                 </span>
                 {subBreadcrumb && (
                   <>
-                    <span className="text-slate-300" aria-hidden="true">
+                    <span className="shrink-0 text-slate-300" aria-hidden="true">
                       /
                     </span>
-                    <span className="max-w-[160px] truncate text-xs font-medium text-slate-500 sm:max-w-xs">
+                    <span className="min-w-0 truncate text-xs font-medium text-slate-500">
                       {subBreadcrumb}
                     </span>
                   </>
@@ -467,41 +470,68 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Dynamic Lichess Handle + Sync Games + '+ Import / Scan OTB' CTA */}
-            <div className="relative flex items-center gap-2 sm:gap-2.5">
+            {/* Right: Dynamic Lichess Handle + Sync Icon + '+ Import / Scan OTB' CTA */}
+            <div className="relative flex shrink-0 items-center gap-2 sm:gap-2.5">
               {lichessHandle ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHandleDraft(lichessHandle);
-                    setHandleEditorOpen((v) => !v);
-                  }}
-                  title="Click to change connected Lichess handle"
-                  className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs transition-colors hover:border-indigo-300 sm:flex"
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      syncing
-                        ? "animate-pulse bg-[#F59E0B]"
+                <div className="flex items-center rounded-full border border-slate-200 bg-slate-50/90 text-xs transition-colors hover:border-indigo-300">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHandleDraft(lichessHandle);
+                      setHandleEditorOpen((v) => !v);
+                    }}
+                    title="Change connected Lichess handle"
+                    className="flex items-center gap-2 rounded-l-full py-1.5 pl-3 pr-2"
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        syncing
+                          ? "animate-pulse bg-[#F59E0B]"
+                          : syncError
+                            ? "bg-rose-500"
+                            : syncData
+                              ? "bg-emerald-500"
+                              : "bg-slate-400"
+                      }`}
+                    />
+                    <span className="max-w-[9rem] truncate font-semibold text-slate-800">
+                      @{syncData?.username ?? lichessHandle}
+                    </span>
+                    <span className="hidden text-slate-400 sm:inline">·</span>
+                    <span className="hidden text-[11px] text-slate-500 sm:inline">
+                      {syncing
+                        ? "Syncing…"
                         : syncError
-                          ? "bg-rose-500"
-                          : syncData
-                            ? "bg-emerald-500"
-                            : "bg-slate-400"
-                    }`}
-                  />
-                  <span className="font-semibold text-slate-800">
-                    @{syncData?.username ?? lichessHandle}
-                  </span>
-                  <span className="text-slate-400">·</span>
-                  <span className="text-[11px] text-slate-500">
-                    {syncing
-                      ? "Syncing…"
-                      : syncError
-                        ? "Sync error"
-                        : formatSyncAge(syncData?.synced_at)}
-                  </span>
-                </button>
+                          ? "Sync error"
+                          : formatSyncAge(syncData?.synced_at)}
+                    </span>
+                  </button>
+                  <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
+                  <button
+                    id="sync-games-btn"
+                    type="button"
+                    disabled={syncing}
+                    onClick={handleManualSync}
+                    title="Sync Games"
+                    aria-label="Sync Games"
+                    className="mr-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-indigo-50 hover:text-[#4338CA] disabled:opacity-60"
+                  >
+                    <svg
+                      className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-15.357-2m15.357 2H15"
+                      />
+                    </svg>
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -511,30 +541,6 @@ export function AppShell({
                   Connect Lichess
                 </button>
               )}
-
-              <button
-                id="sync-games-btn"
-                type="button"
-                disabled={syncing}
-                onClick={handleManualSync}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-60"
-              >
-                <svg
-                  className={`h-3.5 w-3.5 text-slate-500 ${syncing ? "animate-spin" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 0 0 4.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 0 1-15.357-2m15.357 2H15"
-                  />
-                </svg>
-                <span>Sync Games</span>
-              </button>
 
               <button
                 id="import-scan-cta-btn"

@@ -68,6 +68,8 @@ export interface LichessSyncPayload {
 
 export interface OtbRatingConfig {
   federation: "CFC" | "FIDE";
+  playerId?: string;
+  playerName?: string;
   rating: number | null;
   targetRating: number | null;
 }

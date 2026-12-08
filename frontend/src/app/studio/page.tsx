@@ -9,6 +9,7 @@ import {
   type BoardTheme,
 } from "@/components/board/ChessgroundBoard";
 import { BoardDock } from "@/components/board/BoardDock";
+import { EvalBar, type EvalScore } from "@/components/board/EvalBar";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   SAMPLE_GAMES,
@@ -27,6 +28,44 @@ interface PlySnapshot {
   san?: string;
   from?: Key;
   to?: Key;
+  evalScore?: EvalScore;
+}
+
+const cloudEvalCache = new Map<string, EvalScore | null>();
+
+function parsePgnEvalComment(comment?: string): EvalScore | undefined {
+  if (!comment) return undefined;
+  const m = comment.match(/\[%eval\s+(#?[+-]?\d+(?:\.\d+)?)\]/);
+  if (!m) return undefined;
+  const raw = m[1];
+  if (raw.startsWith("#")) {
+    const mate = Number.parseInt(raw.slice(1), 10);
+    if (Number.isFinite(mate) && mate !== 0) {
+      return { mate, source: "pgn" };
+    }
+    return undefined;
+  }
+  const pawns = Number.parseFloat(raw);
+  if (!Number.isFinite(pawns)) return undefined;
+  return { cp: Math.round(pawns * 100), source: "pgn" };
+}
+
+function estimateFenEval(fen: string): EvalScore {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isCheckmate()) {
+      return { mate: chess.turn() === "w" ? -1 : 1, source: "estimate" };
+    }
+    if (chess.isDraw()) {
+      return { cp: 0, source: "estimate" };
+    }
+    // Material + slight tempo/center bonus
+    const matCp = getMaterialDiff(fen) * 100;
+    const tempo = chess.turn() === "w" ? 12 : -12;
+    return { cp: matCp + tempo, source: "estimate" };
+  } catch {
+    return { cp: 0, source: "estimate" };
+  }
 }
 
 interface GameMeta {
@@ -98,18 +137,29 @@ function parseTextToTimeline(rawText: string): {
   const parsed = new Chess();
   parsed.loadPgn(trimmed);
   const headers = parsed.getHeaders();
+  const commentByFen = new Map<string, string>();
+  for (const entry of parsed.getComments()) {
+    commentByFen.set(entry.fen, entry.comment);
+  }
   const startFen = headers.FEN || DEFAULT_POSITION;
   const replay = new Chess(startFen);
   const verboseMoves = parsed.history({ verbose: true });
 
-  const timeline: PlySnapshot[] = [{ fen: replay.fen() }];
+  const timeline: PlySnapshot[] = [
+    {
+      fen: replay.fen(),
+      evalScore: parsePgnEvalComment(commentByFen.get(replay.fen())),
+    },
+  ];
   for (const m of verboseMoves) {
     replay.move({ from: m.from, to: m.to, promotion: m.promotion });
+    const afterFen = replay.fen();
     timeline.push({
-      fen: replay.fen(),
+      fen: afterFen,
       san: m.san,
       from: m.from as Key,
       to: m.to as Key,
+      evalScore: parsePgnEvalComment(commentByFen.get(afterFen)),
     });
   }
 
@@ -222,6 +272,58 @@ export default function StudioPage() {
   }, [timeline.length]);
 
   const currentSnap = timeline[currentPly] ?? timeline[0];
+  const [cloudEvalMap, setCloudEvalMap] = useState<
+    Record<string, EvalScore | null>
+  >({});
+
+  useEffect(() => {
+    if (currentSnap.evalScore) return;
+    const fen = currentSnap.fen;
+    if (cloudEvalCache.has(fen)) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) {
+          cloudEvalCache.set(fen, null);
+          return;
+        }
+        const data = (await res.json()) as {
+          pvs?: { cp?: number; mate?: number }[];
+        };
+        const pv = data.pvs?.[0];
+        const parsed: EvalScore | null =
+          pv && typeof pv.mate === "number"
+            ? { mate: pv.mate, source: "cloud" }
+            : pv && typeof pv.cp === "number"
+              ? { cp: pv.cp, source: "cloud" }
+              : null;
+        cloudEvalCache.set(fen, parsed);
+        if (parsed) {
+          setCloudEvalMap((prev) => ({ ...prev, [fen]: parsed }));
+        }
+      } catch {
+        // aborted or offline — fallback estimate remains active
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [currentSnap.evalScore, currentSnap.fen]);
+
+  const activeEval: EvalScore = useMemo(() => {
+    if (currentSnap.evalScore) return currentSnap.evalScore;
+    const cached =
+      cloudEvalMap[currentSnap.fen] ?? cloudEvalCache.get(currentSnap.fen);
+    if (cached) return cached;
+    return estimateFenEval(currentSnap.fen);
+  }, [cloudEvalMap, currentSnap.evalScore, currentSnap.fen]);
 
   const boardDerived = useMemo(() => {
     const chess = new Chess(currentSnap.fen);
@@ -433,7 +535,7 @@ export default function StudioPage() {
         <div className="grid items-start gap-6 lg:grid-cols-12">
           {/* Interactive Chessground Stage */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
-            <div className="mx-auto mb-3 flex max-w-[560px] items-center justify-between">
+            <div className="mx-auto mb-3 flex max-w-[596px] items-center justify-between pl-9">
               <div className="flex items-center gap-2.5">
                 <span
                   className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold ${
@@ -455,54 +557,57 @@ export default function StudioPage() {
               </div>
             </div>
 
-            <div className="relative mx-auto w-full max-w-[560px]">
-              <ChessgroundBoard
-                fen={currentSnap.fen}
-                orientation={orientation}
-                turnColor={boardDerived.turnColor}
-                dests={boardDerived.dests}
-                lastMove={lastMove}
-                inCheck={boardDerived.inCheck}
-                theme={boardTheme}
-                clearShapesToken={clearShapesToken}
-                onMove={handleBoardMove}
-              />
+            <div className="mx-auto flex w-full max-w-[596px] items-stretch gap-2.5">
+              <EvalBar score={activeEval} orientation={orientation} />
+              <div className="relative min-w-0 flex-1">
+                <ChessgroundBoard
+                  fen={currentSnap.fen}
+                  orientation={orientation}
+                  turnColor={boardDerived.turnColor}
+                  dests={boardDerived.dests}
+                  lastMove={lastMove}
+                  inCheck={boardDerived.inCheck}
+                  theme={boardTheme}
+                  clearShapesToken={clearShapesToken}
+                  onMove={handleBoardMove}
+                />
 
-              {pendingPromotion && (
-                <div
-                  role="dialog"
-                  aria-label="Choose promotion piece"
-                  className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
-                >
-                  <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
-                    <p className="mb-3 text-center text-sm font-bold text-slate-900">
-                      Promote pawn
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {PROMOTION_CHOICES.map((choice) => (
-                        <button
-                          key={choice.piece}
-                          type="button"
-                          onClick={() =>
-                            applyMove(
-                              pendingPromotion.orig,
-                              pendingPromotion.dest,
-                              choice.piece,
-                            )
-                          }
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-indigo-50 hover:text-[#4338CA] hover:ring-[#4338CA]"
-                        >
-                          <span>{choice.glyph}</span>
-                          {choice.label}
-                        </button>
-                      ))}
+                {pendingPromotion && (
+                  <div
+                    role="dialog"
+                    aria-label="Choose promotion piece"
+                    className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
+                  >
+                    <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
+                      <p className="mb-3 text-center text-sm font-bold text-slate-900">
+                        Promote pawn
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {PROMOTION_CHOICES.map((choice) => (
+                          <button
+                            key={choice.piece}
+                            type="button"
+                            onClick={() =>
+                              applyMove(
+                                pendingPromotion.orig,
+                                pendingPromotion.dest,
+                                choice.piece,
+                              )
+                            }
+                            className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-indigo-50 hover:text-[#4338CA] hover:ring-[#4338CA]"
+                          >
+                            <span>{choice.glyph}</span>
+                            {choice.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
-            <div className="mx-auto mt-3 flex max-w-[560px] items-center justify-between">
+            <div className="mx-auto mt-3 flex max-w-[596px] items-center justify-between pl-9">
               <div className="flex items-center gap-2.5">
                 <span
                   className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold ${
@@ -534,7 +639,7 @@ export default function StudioPage() {
               </span>
             </div>
 
-            <div className="mx-auto max-w-[560px]">
+            <div className="mx-auto max-w-[596px] pl-9">
               <BoardDock
                 canBack={currentPly > 0}
                 canForward={currentPly < timeline.length - 1}
@@ -581,7 +686,7 @@ export default function StudioPage() {
             </div>
 
             {tab === "moves" && (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="truncate text-base font-bold text-slate-900">
@@ -603,7 +708,7 @@ export default function StudioPage() {
                         "PGN",
                       )
                     }
-                    className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200/80"
+                    className="shrink-0 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200/80"
                   >
                     Copy PGN
                   </button>
@@ -619,52 +724,65 @@ export default function StudioPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="max-h-[420px] overflow-y-auto rounded-2xl bg-slate-50 p-3.5 ring-1 ring-slate-200/75">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="max-h-[460px] overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span className="pr-2 text-right">#</span>
+                      <span className="px-2">White</span>
+                      <span className="px-2">Black</span>
+                    </div>
+                    <div className="divide-y divide-slate-100">
                       {movePairs.map((pair) => (
                         <div
                           key={pair.moveNumber}
-                          className="inline-flex items-center gap-1 rounded-xl bg-white px-2 py-1 ring-1 ring-slate-200/70"
+                          className="grid grid-cols-[2.75rem_1fr_1fr] items-center px-2 py-0.5 odd:bg-white even:bg-slate-50/55"
                         >
-                          <span className="font-mono text-[11px] text-slate-400">
+                          <span className="pr-2 text-right font-mono text-[11px] font-medium text-slate-400">
                             {pair.moveNumber}.
                           </span>
-                          {pair.white && (
-                            <button
-                              ref={
-                                currentPly === pair.white.ply
-                                  ? activeMoveBtnRef
-                                  : null
-                              }
-                              type="button"
-                              onClick={() => setCurrentPly(pair.white!.ply)}
-                              className={`rounded-lg px-2 py-0.5 text-[13px] font-semibold transition-all ${
-                                currentPly === pair.white.ply
-                                  ? "bg-[#4338CA] text-white"
-                                  : "text-slate-800 hover:bg-slate-100"
-                              }`}
-                            >
-                              {formatFigurineSan(pair.white.san)}
-                            </button>
-                          )}
-                          {pair.black && (
-                            <button
-                              ref={
-                                currentPly === pair.black.ply
-                                  ? activeMoveBtnRef
-                                  : null
-                              }
-                              type="button"
-                              onClick={() => setCurrentPly(pair.black!.ply)}
-                              className={`rounded-lg px-2 py-0.5 text-[13px] font-semibold transition-all ${
-                                currentPly === pair.black.ply
-                                  ? "bg-[#4338CA] text-white"
-                                  : "text-slate-800 hover:bg-slate-100"
-                              }`}
-                            >
-                              {formatFigurineSan(pair.black.san)}
-                            </button>
-                          )}
+                          <div>
+                            {pair.white ? (
+                              <button
+                                ref={
+                                  currentPly === pair.white.ply
+                                    ? activeMoveBtnRef
+                                    : null
+                                }
+                                type="button"
+                                onClick={() => setCurrentPly(pair.white!.ply)}
+                                className={`w-full rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                  currentPly === pair.white.ply
+                                    ? "bg-[#4338CA] text-white"
+                                    : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
+                                }`}
+                              >
+                                {formatFigurineSan(pair.white.san)}
+                              </button>
+                            ) : (
+                              <span className="block px-2 py-1 font-mono text-xs text-slate-300">
+                                …
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            {pair.black && (
+                              <button
+                                ref={
+                                  currentPly === pair.black.ply
+                                    ? activeMoveBtnRef
+                                    : null
+                                }
+                                type="button"
+                                onClick={() => setCurrentPly(pair.black!.ply)}
+                                className={`w-full rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                  currentPly === pair.black.ply
+                                    ? "bg-[#4338CA] text-white"
+                                    : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
+                                }`}
+                              >
+                                {formatFigurineSan(pair.black.san)}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>

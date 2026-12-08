@@ -117,10 +117,8 @@ export function ChessgroundBoard({
           after: (orig, dest) => onMoveRef.current(orig, dest),
         },
       },
-      drawable: {
-        autoShapes,
-      },
     });
+    api.setAutoShapes(autoShapes);
   }, [fen, orientation, turnColor, dests, lastMove, inCheck, autoShapes, syncToken]);
 
   useEffect(() => {

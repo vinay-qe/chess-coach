@@ -35,24 +35,27 @@ export function BoardDock({
   theme,
   onSelectTheme,
 }: BoardDockProps) {
+  const navBtn =
+    "inline-flex h-9 w-10 items-center justify-center text-slate-700 transition-colors hover:bg-indigo-50 hover:text-[#4338CA] active:bg-indigo-100 disabled:pointer-events-none disabled:opacity-30";
   const iconBtn =
-    "inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-stone-200/70 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-30";
+    "inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-200/70 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-100/90 px-2.5 py-1.5">
-      {/* Geometric Transport Controls */}
-      <div className="flex items-center gap-0.5">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+      {/* Segmented Transport Controls */}
+      <div className="inline-flex items-center divide-x divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
         <button
           id="ply-first-btn"
           type="button"
           disabled={!canBack}
           onClick={onFirst}
-          title="Start (Home)"
+          title="First move (Home)"
           aria-label="Start of line"
-          className={iconBtn}
+          className={navBtn}
         >
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 6v12M18 6l-8 6 8 6V6Z" />
+          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="5" width="2.4" height="14" rx="1" />
+            <path d="M18.5 5.8a1 1 0 0 0-1.58-.81l-8.4 6.2a1 1 0 0 0 0 1.62l8.4 6.2a1 1 0 0 0 1.58-.81V5.8Z" />
           </svg>
         </button>
         <button
@@ -62,10 +65,10 @@ export function BoardDock({
           onClick={onPrev}
           title="Previous move (←)"
           aria-label="Previous move"
-          className={iconBtn}
+          className={navBtn}
         >
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="m15 18-6-6 6-6" />
+          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16.2 5.7a1 1 0 0 0-1.6-.8l-8 6.3a1 1 0 0 0 0 1.6l8 6.3a1 1 0 0 0 1.6-.8V5.7Z" />
           </svg>
         </button>
         <button
@@ -75,10 +78,10 @@ export function BoardDock({
           onClick={onNext}
           title="Next move (→)"
           aria-label="Next move"
-          className={iconBtn}
+          className={navBtn}
         >
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
+          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7.8 5.7a1 1 0 0 1 1.6-.8l8 6.3a1 1 0 0 1 0 1.6l-8 6.3a1 1 0 0 1-1.6-.8V5.7Z" />
           </svg>
         </button>
         <button
@@ -86,12 +89,13 @@ export function BoardDock({
           type="button"
           disabled={!canForward}
           onClick={onLast}
-          title="End (End)"
+          title="Last move (End)"
           aria-label="End of line"
-          className={iconBtn}
+          className={navBtn}
         >
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M18 6v12M6 6l8 6-8 6V6Z" />
+          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="16.6" y="5" width="2.4" height="14" rx="1" />
+            <path d="M5.5 5.8a1 1 0 0 1 1.58-.81l8.4 6.2a1 1 0 0 1 0 1.62l-8.4 6.2a1 1 0 0 1-1.58-.81V5.8Z" />
           </svg>
         </button>
       </div>

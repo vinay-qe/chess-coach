@@ -50,9 +50,13 @@ export default function OpeningTreePage() {
   const [stepIdx, setStepIdx] = useState(0);
   const [firstTryHits, setFirstTryHits] = useState(0);
   const [stepMissed, setStepMissed] = useState(false);
-  const [hintSquare, setHintSquare] = useState<Key | null>(null);
+  const [hintMove, setHintMove] = useState<{
+    orig: Key;
+    dest: Key;
+    san: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<string>(
-    "Play both sides of the repertoire line on the board to raise your mastery toward 85% Gold.",
+    "Play your repertoire moves on the board — the opponent replies automatically.",
   );
   const [syncToken, setSyncToken] = useState(0);
 
@@ -62,9 +66,11 @@ export default function OpeningTreePage() {
     setStepIdx(0);
     setFirstTryHits(0);
     setStepMissed(false);
-    setHintSquare(null);
+    setHintMove(null);
     setFeedback(
-      `Drilling ${node.eco} ${node.name} — play move 1 on the board.`,
+      node.color === "white"
+        ? `Drilling ${node.eco} ${node.name} as White — play move 1.`
+        : `Drilling ${node.eco} ${node.name} as Black — opponent moves first…`,
     );
     setSyncToken((t) => t + 1);
   }, []);
@@ -117,29 +123,87 @@ export default function OpeningTreePage() {
     [activeNode],
   );
 
+  const userColor: Color = activeNode?.color ?? "white";
+
+  const userStepCount = useMemo(() => {
+    if (!steps.length) return 0;
+    return steps.filter((_, i) =>
+      userColor === "white" ? i % 2 === 0 : i % 2 === 1,
+    ).length;
+  }, [steps, userColor]);
+
   const isCompleted = steps.length > 0 && stepIdx >= steps.length;
   const currentFen = isCompleted
     ? steps[steps.length - 1].fenAfter
     : (steps[stepIdx]?.fenBefore ?? DEFAULT_POSITION);
 
+  const lastMove: [Key, Key] | undefined = useMemo(() => {
+    if (stepIdx <= 0) return undefined;
+    const prev = steps[stepIdx - 1];
+    if (!prev) return undefined;
+    return [prev.uci.slice(0, 2) as Key, prev.uci.slice(2, 4) as Key];
+  }, [stepIdx, steps]);
+
   const derived = useMemo(() => {
     const chess = new Chess(currentFen);
     const turnColor: Color = chess.turn() === "w" ? "white" : "black";
+    const isUsersTurn = !isCompleted && turnColor === userColor;
     return {
       turnColor,
+      isUsersTurn,
       inCheck: chess.inCheck(),
-      dests: isCompleted ? new Map<Key, Key[]>() : toDests(chess),
+      dests: isUsersTurn ? toDests(chess) : new Map<Key, Key[]>(),
     };
-  }, [currentFen, isCompleted]);
+  }, [currentFen, isCompleted, userColor]);
+
+  // Auto-play opponent's book replies
+  useEffect(() => {
+    if (!activeNode || isCompleted || derived.isUsersTurn) return;
+    const oppStep = steps[stepIdx];
+    if (!oppStep) return;
+
+    const timer = window.setTimeout(() => {
+      const nextStep = stepIdx + 1;
+      setStepIdx(nextStep);
+      setHintMove(null);
+
+      if (nextStep >= steps.length) {
+        const pct = Math.round(
+          (firstTryHits / Math.max(1, userStepCount)) * 100,
+        );
+        const updated = bumpOpeningMastery(activeNode.id, pct);
+        setNodes(updated);
+        setFeedback(
+          pct >= 85
+            ? `★ ${pct}% Gold Mastery achieved! Gate progress updated.`
+            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold.`,
+        );
+      } else {
+        setFeedback(
+          `Opponent played ${formatFigurineSan(oppStep.san)} — your move.`,
+        );
+      }
+    }, 320);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeNode,
+    derived.isUsersTurn,
+    firstTryHits,
+    isCompleted,
+    stepIdx,
+    steps,
+    userStepCount,
+  ]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
-    if (!hintSquare || isCompleted) return [];
-    return [{ orig: hintSquare, brush: "blue" }];
-  }, [hintSquare, isCompleted]);
+    if (!hintMove || isCompleted) return [];
+    return [{ orig: hintMove.orig, dest: hintMove.dest, brush: "green" }];
+  }, [hintMove, isCompleted]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
-      if (!activeNode || isCompleted) return;
+      if (!activeNode || isCompleted || !derived.isUsersTurn) return;
       const expected = steps[stepIdx];
       if (!expected) return;
 
@@ -149,11 +213,13 @@ export default function OpeningTreePage() {
         const nextStep = stepIdx + 1;
         setFirstTryHits(nextHits);
         setStepMissed(false);
-        setHintSquare(null);
+        setHintMove(null);
         setStepIdx(nextStep);
 
         if (nextStep >= steps.length) {
-          const pct = Math.round((nextHits / Math.max(1, steps.length)) * 100);
+          const pct = Math.round(
+            (nextHits / Math.max(1, userStepCount)) * 100,
+          );
           const updated = bumpOpeningMastery(activeNode.id, pct);
           setNodes(updated);
           setFeedback(
@@ -162,9 +228,7 @@ export default function OpeningTreePage() {
               : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold.`,
           );
         } else {
-          setFeedback(
-            `✓ ${formatFigurineSan(expected.san)} — play ply ${nextStep + 1} of ${steps.length}.`,
-          );
+          setFeedback(`✓ ${formatFigurineSan(expected.san)} — opponent replying…`);
         }
         return;
       }
@@ -173,7 +237,16 @@ export default function OpeningTreePage() {
       setSyncToken((t) => t + 1);
       setFeedback("Off-repertoire move — try again or click Hint.");
     },
-    [activeNode, firstTryHits, isCompleted, stepIdx, stepMissed, steps],
+    [
+      activeNode,
+      derived.isUsersTurn,
+      firstTryHits,
+      isCompleted,
+      stepIdx,
+      stepMissed,
+      steps,
+      userStepCount,
+    ],
   );
 
   const progressPct =
@@ -318,6 +391,7 @@ export default function OpeningTreePage() {
                       orientation={activeNode.color}
                       turnColor={derived.turnColor}
                       dests={derived.dests}
+                      lastMove={lastMove}
                       inCheck={derived.inCheck}
                       theme="indigo"
                       autoShapes={autoShapes}
@@ -335,12 +409,17 @@ export default function OpeningTreePage() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={isCompleted}
+                          disabled={isCompleted || !derived.isUsersTurn}
                           onClick={() => {
                             const exp = steps[stepIdx];
                             if (exp) {
-                              setHintSquare(exp.uci.slice(0, 2) as Key);
+                              const orig = exp.uci.slice(0, 2) as Key;
+                              const dest = exp.uci.slice(2, 4) as Key;
+                              setHintMove({ orig, dest, san: exp.san });
                               setStepMissed(true);
+                              setFeedback(
+                                `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
+                              );
                             }
                           }}
                           className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"

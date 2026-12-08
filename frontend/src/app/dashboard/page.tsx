@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api/client";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   formatFigurineSan,
@@ -27,6 +28,15 @@ import {
   type SyncedLichessGame,
 } from "@/lib/training/hub";
 
+interface OtbLookupResponse {
+  federation: "CFC" | "FIDE";
+  player_id: string;
+  name: string;
+  standard_rating: number | null;
+  quick_rating: number | null;
+  fide_id: string | null;
+}
+
 function formatShortDate(epochMs: number): string {
   if (!epochMs) return "—";
   try {
@@ -49,8 +59,12 @@ export default function DashboardPage() {
   });
   const [editingOtb, setEditingOtb] = useState(false);
   const [otbDraftFed, setOtbDraftFed] = useState<"CFC" | "FIDE">("CFC");
+  const [otbDraftId, setOtbDraftId] = useState("");
+  const [otbDraftName, setOtbDraftName] = useState("");
   const [otbDraftRating, setOtbDraftRating] = useState("");
   const [otbDraftTarget, setOtbDraftTarget] = useState("");
+  const [otbLookupBusy, setOtbLookupBusy] = useState(false);
+  const [otbLookupError, setOtbLookupError] = useState<string | null>(null);
 
   const [mistakes, setMistakes] = useState<MistakePuzzleItem[]>([]);
   const [openings, setOpenings] = useState<OpeningMasteryNode[]>([]);
@@ -63,6 +77,8 @@ export default function DashboardPage() {
       const cfg = loadOtbConfig();
       setOtb(cfg);
       setOtbDraftFed(cfg.federation);
+      setOtbDraftId(cfg.playerId ?? "");
+      setOtbDraftName(cfg.playerName ?? "");
       setOtbDraftRating(cfg.rating !== null ? String(cfg.rating) : "");
       setOtbDraftTarget(
         cfg.targetRating !== null ? String(cfg.targetRating) : "",
@@ -99,12 +115,60 @@ export default function DashboardPage() {
     };
   }, []);
 
+  async function fetchOtbById() {
+    const cleanId = otbDraftId.trim();
+    if (!cleanId) {
+      setOtbLookupError(`Enter your ${otbDraftFed} ID first.`);
+      return;
+    }
+    setOtbLookupBusy(true);
+    setOtbLookupError(null);
+    try {
+      const data = await apiFetch<OtbLookupResponse>(
+        `/ratings/lookup?federation=${encodeURIComponent(otbDraftFed)}&player_id=${encodeURIComponent(cleanId)}`,
+      );
+      const bestRating = data.standard_rating ?? data.quick_rating;
+      setOtbDraftName(data.name);
+      if (bestRating !== null) {
+        setOtbDraftRating(String(bestRating));
+        const parsedTarget = Number.parseInt(otbDraftTarget, 10);
+        const next: OtbRatingConfig = {
+          federation: data.federation,
+          playerId: data.player_id,
+          playerName: data.name,
+          rating: bestRating,
+          targetRating:
+            Number.isFinite(parsedTarget) &&
+            parsedTarget >= 100 &&
+            parsedTarget <= 3500
+              ? parsedTarget
+              : otb.targetRating,
+        };
+        setOtb(next);
+        saveOtbConfig(next);
+        setEditingOtb(false);
+      } else {
+        setOtbLookupError(
+          `Found ${data.name}, but no published ${data.federation} rating yet — enter manually.`,
+        );
+      }
+    } catch (err) {
+      setOtbLookupError(
+        err instanceof Error ? err.message : `Could not fetch ${otbDraftFed} ID.`,
+      );
+    } finally {
+      setOtbLookupBusy(false);
+    }
+  }
+
   function saveOtbInline(e: React.FormEvent) {
     e.preventDefault();
     const parsedRating = Number.parseInt(otbDraftRating, 10);
     const parsedTarget = Number.parseInt(otbDraftTarget, 10);
     const next: OtbRatingConfig = {
       federation: otbDraftFed,
+      playerId: otbDraftId.trim() || undefined,
+      playerName: otbDraftName.trim() || undefined,
       rating:
         Number.isFinite(parsedRating) &&
         parsedRating >= 100 &&
@@ -120,6 +184,7 @@ export default function DashboardPage() {
     };
     setOtb(next);
     saveOtbConfig(next);
+    setOtbLookupError(null);
     setEditingOtb(false);
   }
 
@@ -173,78 +238,123 @@ export default function DashboardPage() {
       ? Math.max(0, otb.targetRating - otb.rating)
       : null;
 
+  type RecentRow =
+    | { kind: "otb"; key: string; sortAt: number; game: SavedWorkbenchGame }
+    | { kind: "lichess"; key: string; sortAt: number; game: SyncedLichessGame };
+
+  const recentRows: RecentRow[] = [
+    ...otbGames.map(
+      (g): RecentRow => ({
+        kind: "otb",
+        key: `otb-${g.id}`,
+        sortAt: Date.parse(g.savedAt) || 0,
+        game: g,
+      }),
+    ),
+    ...(syncData?.recent_games ?? []).map(
+      (g): RecentRow => ({
+        kind: "lichess",
+        key: `li-${g.id}`,
+        sortAt: g.created_at || 0,
+        game: g,
+      }),
+    ),
+  ]
+    .sort((a, b) => b.sortAt - a.sortAt)
+    .slice(0, 5);
+
+  const queueMistakes = mistakes.slice(0, 4);
+  const firstActionableId =
+    queueMistakes.find((m) => !m.solved)?.id ??
+    (nextOpeningToDrill ? `drill-${nextOpeningToDrill.id}` : null);
+
+  const kpiCell = "min-w-0 px-5 py-3.5 border-slate-200";
+  const kpiLabel =
+    "text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+  const kpiValue = "font-mono text-2xl font-bold tracking-tight text-[#0B0F1A]";
+  const kpiSub = "mt-0.5 truncate text-[11px] text-slate-500";
+
   return (
     <AppShell section="dashboard" breadcrumb="Dashboard">
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        {/* Top Heading Row */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Header: single primary action */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
               Competitive Training Hub
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Unified OTB &amp; Lichess performance, mistake-to-puzzle conversion queue, and gated repertoire mastery.
+              Ratings, today&apos;s drills, and repertoire progress at a glance.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/studio"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
-            >
-              Open Analysis Studio
-            </Link>
-            <Link
-              href={unresolvedMistakes.length > 0 ? "/mistakes" : "/studies"}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
-            >
-              {unresolvedMistakes.length > 0
-                ? `Start Daily Queue (${unresolvedMistakes.length}) →`
-                : "Import Lichess Studies →"}
-            </Link>
-          </div>
+          <Link
+            href={unresolvedMistakes.length > 0 ? "/mistakes" : "/studies"}
+            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl bg-[#4338CA] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3] sm:self-auto"
+          >
+            {unresolvedMistakes.length > 0
+              ? `Start Daily Queue (${unresolvedMistakes.length}) →`
+              : "Import Lichess Studies →"}
+          </Link>
         </div>
 
-        {/* (a) UNIFIED ELO & TPR KPI CARDS */}
+        {/* (a) Unified KPI bar */}
         <section
           aria-label="Unified Elo and Performance KPIs"
-          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs xl:grid-cols-4"
         >
-          {/* KPI 1: OTB Rating (CFC / FIDE) */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                OTB Rating ({otb.federation})
-              </span>
+          {/* OTB */}
+          <div className={kpiCell}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={kpiLabel}>OTB Rating ({otb.federation})</span>
               <button
                 type="button"
                 onClick={() => setEditingOtb((v) => !v)}
-                className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#4338CA] hover:bg-indigo-50"
+                className="rounded px-1.5 text-[11px] font-semibold text-[#4338CA] hover:bg-indigo-50"
               >
                 {editingOtb ? "Close" : otb.rating !== null ? "Edit" : "Set"}
               </button>
             </div>
-
             {editingOtb ? (
-              <form onSubmit={saveOtbInline} className="mt-3 space-y-2">
-                <div className="grid grid-cols-3 gap-1.5">
+              <form onSubmit={saveOtbInline} className="mt-1.5 space-y-1.5">
+                <div className="flex gap-1">
                   <select
                     aria-label="Federation"
                     value={otbDraftFed}
-                    onChange={(e) =>
-                      setOtbDraftFed(e.target.value as "CFC" | "FIDE")
-                    }
-                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold"
+                    onChange={(e) => {
+                      setOtbDraftFed(e.target.value as "CFC" | "FIDE");
+                      setOtbLookupError(null);
+                    }}
+                    className="rounded-md border border-slate-300 px-1 py-0.5 text-xs font-semibold"
                   >
                     <option value="CFC">CFC</option>
                     <option value="FIDE">FIDE</option>
                   </select>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label={`${otbDraftFed} player ID`}
+                    value={otbDraftId}
+                    onChange={(e) => setOtbDraftId(e.target.value)}
+                    placeholder={`${otbDraftFed} ID`}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={otbLookupBusy}
+                    onClick={() => void fetchOtbById()}
+                    className="shrink-0 rounded-md bg-[#4338CA] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#3730A3] disabled:opacity-60"
+                  >
+                    {otbLookupBusy ? "…" : "Fetch"}
+                  </button>
+                </div>
+                <div className="flex gap-1">
                   <input
                     type="number"
                     aria-label="Current OTB rating"
                     value={otbDraftRating}
                     onChange={(e) => setOtbDraftRating(e.target.value)}
                     placeholder="Rating"
-                    className="rounded-lg border border-slate-300 px-2 py-1 font-mono text-xs"
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
                   />
                   <input
                     type="number"
@@ -252,148 +362,117 @@ export default function DashboardPage() {
                     value={otbDraftTarget}
                     onChange={(e) => setOtbDraftTarget(e.target.value)}
                     placeholder="Goal"
-                    className="rounded-lg border border-slate-300 px-2 py-1 font-mono text-xs"
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
                   />
+                  <button
+                    type="submit"
+                    className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Save
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full rounded-lg bg-[#4338CA] py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
-                >
-                  Save OTB Rating
-                </button>
+                {otbLookupError && (
+                  <p className="text-[11px] leading-snug text-rose-600">
+                    {otbLookupError}
+                  </p>
+                )}
               </form>
             ) : (
               <>
-                <div className="mt-2 flex items-baseline gap-2.5">
-                  <span className="font-mono text-3xl font-bold tracking-tight text-[#0B0F1A]">
-                    {otb.rating ?? "—"}
-                  </span>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className={kpiValue}>{otb.rating ?? "—"}</span>
                   {otb.targetRating !== null && (
-                    <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-[#F59E0B]/40">
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-[#F59E0B]/40">
                       Goal {otb.targetRating}
                     </span>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className={kpiSub}>
                   {otb.rating === null
-                    ? "Click Set to add your official CFC or FIDE rating"
+                    ? "Click Set to fetch by CFC / FIDE ID"
                     : otbGap !== null && otbGap > 0
                       ? `${otbGap} pts to ${otb.federation} goal`
-                      : `${otb.federation} rating active`}
+                      : otb.playerId
+                        ? `${otb.federation} #${otb.playerId}${otb.playerName ? ` · ${otb.playerName}` : ""}`
+                        : `${otb.federation} rating active`}
                 </p>
               </>
             )}
           </div>
 
-          {/* KPI 2: Lichess Rating (Dynamic) */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Lichess Live
-              </span>
+          {/* Lichess */}
+          <div className={`${kpiCell} border-l`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={kpiLabel}>Lichess Live</span>
               {syncData?.username && (
-                <span className="font-mono text-[11px] font-semibold text-slate-400">
+                <span className="truncate font-mono text-[11px] text-slate-400">
                   @{syncData.username}
                 </span>
               )}
             </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
-              <span className="font-mono text-3xl font-bold tracking-tight text-[#0B0F1A]">
-                {lichessPrimary ?? "—"}
-              </span>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className={kpiValue}>{lichessPrimary ?? "—"}</span>
               {lichessPrimary !== null && lichessProg !== 0 && (
                 <span
-                  className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    lichessProg > 0
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-rose-50 text-rose-700"
+                  className={`font-mono text-[11px] font-bold ${
+                    lichessProg > 0 ? "text-emerald-600" : "text-rose-600"
                   }`}
                 >
                   {lichessProg > 0 ? `+${lichessProg}` : lichessProg}
                 </span>
               )}
             </div>
-            <p className="mt-2 text-xs text-slate-500">
-              {syncData ? (
-                <>
-                  Classical{" "}
-                  <strong className="text-slate-700">
-                    {syncData.classical.rating ?? "—"}
-                  </strong>{" "}
-                  · Tactics{" "}
-                  <strong className="text-slate-700">
-                    {syncData.puzzle.rating ?? "—"}
-                  </strong>
-                </>
-              ) : (
-                "Connect your Lichess handle in the top bar"
-              )}
+            <p className={kpiSub}>
+              {syncData
+                ? `Classical ${syncData.classical.rating ?? "—"} · Tactics ${syncData.puzzle.rating ?? "—"}`
+                : "Connect your Lichess handle in the top bar"}
             </p>
           </div>
 
-          {/* KPI 3: Internal TPR */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Internal TPR
-              </span>
-              <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-[#4338CA]">
-                Performance
-              </span>
+          {/* TPR */}
+          <div className={`${kpiCell} border-t xl:border-l xl:border-t-0`}>
+            <span className={kpiLabel}>Internal TPR</span>
+            <div className="mt-1">
+              <span className={kpiValue}>{internalTpr ?? "—"}</span>
             </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
-              <span className="font-mono text-3xl font-bold tracking-tight text-[#0B0F1A]">
-                {internalTpr ?? "—"}
-              </span>
-            </div>
-            <p className="mt-2 text-xs text-slate-500">
+            <p className={kpiSub}>
               {syncData
                 ? `${syncData.wins}W · ${syncData.draws}D · ${syncData.losses}L (${syncData.total_games} games)`
                 : "Sync Lichess games to calculate TPR"}
             </p>
           </div>
 
-          {/* KPI 4: Blunder & Error Rate */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Blunder &amp; Error Rate
-              </span>
+          {/* Error rate */}
+          <div className={`${kpiCell} border-l border-t xl:border-t-0`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={kpiLabel}>Blunder &amp; Error Rate</span>
               {unresolvedMistakes.length > 0 && (
-                <span className="rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-800 ring-1 ring-[#F59E0B]/40">
+                <span className="font-mono text-[10px] font-bold text-amber-700">
                   {unresolvedMistakes.length} queued
                 </span>
               )}
             </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
-              <span className="font-mono text-2xl font-bold tracking-tight text-[#0B0F1A]">
-                {errorRateText ?? "—"}
-              </span>
+            <div className="mt-1">
+              <span className={kpiValue}>{errorRateText ?? "—"}</span>
             </div>
-            <p className="mt-2 text-xs text-slate-500">
+            <p className={kpiSub}>
               {mistakes.length > 0
-                ? `${solvedCount} of ${mistakes.length} annotated errors resolved`
+                ? `${solvedCount} of ${mistakes.length} errors resolved`
                 : "Import annotated studies or analyzed games"}
             </p>
           </div>
         </section>
 
-        {/* MIDDLE 2-COLUMN HUB: (b) MISTAKE-TO-PUZZLE & DRILL QUEUE + (c) GATED OPENING MASTERY */}
-        <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* (b) Today's Mistake-to-Puzzle & Opening Drill Queue */}
+        <div className="grid items-start gap-5 lg:grid-cols-12">
+          {/* (b) Queue */}
           <section
             aria-label="Today's Mistake-to-Puzzle and Opening Drill Queue"
-            className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-7"
+            className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-7"
           >
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold tracking-tight text-[#0B0F1A]">
-                  Today&apos;s Mistake-to-Puzzle &amp; Drill Queue
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Dynamically extracted from your annotated Lichess studies and repertoire lines.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
+              <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
+                Today&apos;s Mistake-to-Puzzle &amp; Drill Queue
+              </h2>
               {mistakes.length > 0 && (
                 <Link
                   href="/mistakes"
@@ -405,117 +484,120 @@ export default function DashboardPage() {
             </div>
 
             {mistakes.length === 0 && !nextOpeningToDrill ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-5 py-9 text-center">
+              <div className="border-t border-slate-100 px-5 py-8 text-center">
                 <p className="text-sm font-semibold text-slate-800">
                   Your training queue is empty
                 </p>
                 <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-                  Connect your Lichess handle and click <strong>Sync Games</strong> in the top bar (or import an annotated Lichess study) to automatically convert blunders and openings into daily drills.
+                  Connect your Lichess handle and sync from the top bar, or
+                  import an annotated study, to turn mistakes into daily drills.
                 </p>
                 <Link
                   href="/studies"
-                  className="mt-4 inline-flex rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                  className="mt-3 inline-flex text-xs font-semibold text-[#4338CA] hover:underline"
                 >
                   Import Lichess Studies →
                 </Link>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {mistakes.slice(0, 4).map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 transition-colors hover:border-indigo-300 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                            item.solved
-                              ? "bg-emerald-100 text-emerald-800"
-                              : item.severity === "blunder"
-                                ? "bg-rose-100 text-rose-800"
-                                : item.severity === "mistake"
-                                  ? "bg-amber-100 text-amber-900"
-                                  : "bg-indigo-100 text-[#4338CA]"
-                          }`}
-                        >
-                          {item.solved ? "Resolved" : item.severity}
-                        </span>
-                        <span className="font-mono text-[11px] font-semibold text-slate-500">
-                          {item.eco}
-                        </span>
-                        <span className="truncate text-xs font-bold text-slate-900">
-                          {item.opening}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600">
-                        Played{" "}
-                        <span className="font-mono font-semibold text-rose-700">
-                          {formatFigurineSan(item.playedSan)}
-                        </span>{" "}
-                        {item.evalBeforeAfter ? `(${item.evalBeforeAfter}) · ` : "· "}
-                        <span className="text-slate-500">{item.sourceGame}</span>
-                      </p>
-                    </div>
-
-                    <Link
-                      href={`/mistakes?id=${encodeURIComponent(item.id)}`}
-                      className={`shrink-0 rounded-xl px-3.5 py-2 text-center text-xs font-semibold transition-colors ${
-                        item.solved
-                          ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                          : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
-                      }`}
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                {queueMistakes.map((item) => {
+                  const primary = item.id === firstActionableId;
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50"
                     >
-                      {item.solved ? "Review" : "Solve Puzzle →"}
-                    </Link>
-                  </div>
-                ))}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${
+                              item.solved
+                                ? "bg-emerald-50 text-emerald-700"
+                                : item.severity === "blunder"
+                                  ? "bg-rose-50 text-rose-700"
+                                  : item.severity === "mistake"
+                                    ? "bg-amber-50 text-amber-800"
+                                    : "bg-indigo-50 text-[#4338CA]"
+                            }`}
+                          >
+                            {item.solved ? "Resolved" : item.severity}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {item.eco}
+                          </span>
+                          <span className="truncate text-xs font-semibold text-slate-900">
+                            {item.opening}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                          Played{" "}
+                          <span className="font-mono font-semibold text-rose-700">
+                            {formatFigurineSan(item.playedSan)}
+                          </span>
+                          {item.evalBeforeAfter ? ` (${item.evalBeforeAfter})` : ""}
+                          {" · "}
+                          {item.sourceGame}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/mistakes?id=${encodeURIComponent(item.id)}`}
+                        className={
+                          primary
+                            ? "shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
+                            : "shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
+                        }
+                      >
+                        {item.solved ? "Review →" : "Solve →"}
+                      </Link>
+                    </li>
+                  );
+                })}
 
                 {nextOpeningToDrill && (
-                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/45 p-3.5 sm:flex-row sm:items-center">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-[#F59E0B]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                  <li className="flex items-center justify-between gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 rounded bg-amber-50 px-1.5 py-px text-[10px] font-bold uppercase tracking-wider text-amber-800">
                           Opening Drill
                         </span>
-                        <span className="font-mono text-[11px] font-semibold text-slate-500">
+                        <span className="font-mono text-[11px] text-slate-400">
                           {nextOpeningToDrill.eco}
                         </span>
-                        <span className="truncate text-xs font-bold text-slate-900">
+                        <span className="truncate text-xs font-semibold text-slate-900">
                           {nextOpeningToDrill.name}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600">
-                        Current mastery: {nextOpeningToDrill.masteryPct}% — reach 85% to earn Tournament Gold and unlock Gate 3 branches.
+                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                        Mastery {nextOpeningToDrill.masteryPct}% · reach 85% to
+                        unlock the next gate
                       </p>
                     </div>
-
                     <Link
                       href={`/openings?node=${encodeURIComponent(nextOpeningToDrill.id)}`}
-                      className="shrink-0 rounded-xl bg-[#4338CA] px-3.5 py-2 text-center text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
+                      className={
+                        firstActionableId === `drill-${nextOpeningToDrill.id}`
+                          ? "shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
+                          : "shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
+                      }
                     >
-                      Drill Line →
+                      Drill →
                     </Link>
-                  </div>
+                  </li>
                 )}
-              </div>
+              </ul>
             )}
           </section>
 
-          {/* (c) Gated Opening Mastery Progress Bars */}
+          {/* (c) Gated Opening Mastery */}
           <section
             aria-label="Gated Opening Mastery"
-            className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-5"
+            className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-5"
           >
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold tracking-tight text-[#0B0F1A]">
-                  Gated Opening Mastery
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Built from your synced games &amp; studies. 85%+ earns Gold.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
+              <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
+                Gated Opening Mastery
+              </h2>
               <Link
                 href="/openings"
                 className="shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
@@ -525,50 +607,50 @@ export default function DashboardPage() {
             </div>
 
             {openings.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-9 text-center">
+              <div className="border-t border-slate-100 px-5 py-8 text-center">
                 <p className="text-xs font-semibold text-slate-700">
                   No opening lines indexed yet
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Sync your Lichess games or import a study/OTB game to populate your repertoire gates.
+                  Sync games or import a study/OTB game to build your gates.
                 </p>
               </div>
             ) : (
-              <div className="space-y-4">
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
                 {openings.slice(0, 6).map((node) => {
                   const isGold = !node.locked && node.masteryPct >= 85;
-                  return (
-                    <div key={node.id} className="space-y-1.5">
+                  const row = (
+                    <>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                          <span className="font-mono text-[10px] font-bold text-slate-400">
                             {node.eco}
                           </span>
                           <span
-                            className={`truncate text-xs font-bold ${
+                            className={`truncate text-xs font-semibold ${
                               node.locked ? "text-slate-400" : "text-slate-900"
                             }`}
                           >
                             {node.name}
                           </span>
                         </div>
-
-                        {node.locked ? (
-                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
-                            Locked · Gate {node.gate}
-                          </span>
-                        ) : isGold ? (
-                          <span className="shrink-0 rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50">
-                            ★ {node.masteryPct}% Gold
-                          </span>
-                        ) : (
-                          <span className="shrink-0 font-mono text-xs font-bold text-[#4338CA]">
-                            {node.masteryPct}%
-                          </span>
-                        )}
+                        <span
+                          className={`shrink-0 font-mono text-[11px] font-bold ${
+                            node.locked
+                              ? "text-slate-400"
+                              : isGold
+                                ? "text-amber-600"
+                                : "text-[#4338CA]"
+                          }`}
+                        >
+                          {node.locked
+                            ? `🔒 Gate ${node.gate}`
+                            : isGold
+                              ? `★ ${node.masteryPct}%`
+                              : `${node.masteryPct}%`}
+                        </span>
                       </div>
-
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-100">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
                             node.locked
@@ -577,165 +659,166 @@ export default function DashboardPage() {
                                 ? "bg-[#F59E0B]"
                                 : "bg-[#4338CA]"
                           }`}
-                          style={{ width: `${Math.max(node.masteryPct, node.locked ? 0 : 4)}%` }}
+                          style={{
+                            width: `${Math.max(node.masteryPct, node.locked ? 0 : 3)}%`,
+                          }}
                         />
                       </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-slate-500">
-                        <span className="truncate">{node.gateTitle}</span>
-                        {!node.locked && (
-                          <Link
-                            href={`/openings?node=${encodeURIComponent(node.id)}`}
-                            className="shrink-0 font-semibold text-[#4338CA] hover:underline"
-                          >
-                            Drill
-                          </Link>
-                        )}
-                      </div>
-                    </div>
+                    </>
+                  );
+                  return (
+                    <li key={node.id}>
+                      {node.locked ? (
+                        <div className="px-5 py-2.5" title={node.gateTitle}>
+                          {row}
+                        </div>
+                      ) : (
+                        <Link
+                          href={`/openings?node=${encodeURIComponent(node.id)}`}
+                          title={node.gateTitle}
+                          className="block px-5 py-2.5 transition-colors hover:bg-slate-50"
+                        >
+                          {row}
+                        </Link>
+                      )}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
           </section>
         </div>
 
-        {/* (d) RECENT GAMES LIST */}
+        {/* (d) Recent Games — 5 most recent */}
         <section
           aria-label="Recent Games"
-          className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6"
+          className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs"
         >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold tracking-tight text-[#0B0F1A]">
-                Recent Games
-                {syncData?.username ? ` (@${syncData.username})` : ""}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Open any synced Lichess game or recorded OTB scoresheet on the Chessground board in Analysis Studio.
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
+            <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
+              Recent Games
+            </h2>
             <Link
               href="/games"
               className="text-xs font-semibold text-[#4338CA] hover:underline"
             >
-              All Games &amp; Scoresheets →
+              View all →
             </Link>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-2.5 pr-3">Result</th>
-                  <th className="px-3 py-2.5">Opponent</th>
-                  <th className="px-3 py-2.5">Opening</th>
-                  <th className="px-3 py-2.5">Format</th>
-                  <th className="px-3 py-2.5">Date</th>
-                  <th className="py-2.5 pl-3 text-right">Action</th>
+                <tr className="border-y border-slate-100 bg-slate-50/60 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pl-5 pr-3">Result</th>
+                  <th className="px-3 py-2">Opponent</th>
+                  <th className="px-3 py-2">Opening</th>
+                  <th className="px-3 py-2">Format</th>
+                  <th className="px-3 py-2">Date</th>
+                  <th className="py-2 pl-3 pr-5 text-right">
+                    <span className="sr-only">Action</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {otbGames.slice(0, 3).map((g) => (
-                  <tr key={g.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pr-3">
-                      <span className="inline-flex rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-                        {g.result}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">
-                      {g.white} vs. {g.black}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600">{g.title}</td>
-                    <td className="px-3 py-3">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                        OTB / Archive
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-slate-500">{g.date}</td>
-                    <td className="py-3 pl-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openOtbGameInStudio(g)}
-                        className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
-                      >
-                        Open in Studio →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {(syncData?.recent_games ?? []).slice(0, 8).map((g) => (
-                  <tr key={g.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pr-3">
-                      <span
-                        className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${
-                          g.result_for_user === "win"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : g.result_for_user === "loss"
-                              ? "bg-rose-50 text-rose-700"
-                              : "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {g.result_for_user}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center gap-2">
-                        <span
-                          title={`Played as ${g.user_color}`}
-                          className={`h-3 w-3 shrink-0 rounded-xs border ${
-                            g.user_color === "white"
-                              ? "border-slate-300 bg-white"
-                              : "border-slate-900 bg-slate-900"
-                          }`}
-                        />
-                        <span className="font-semibold text-slate-900">
-                          {g.opponent_name}
+                {recentRows.map((row) =>
+                  row.kind === "otb" ? (
+                    <tr key={row.key} className="hover:bg-slate-50">
+                      <td className="py-2.5 pl-5 pr-3">
+                        <span className="font-mono text-[11px] font-bold text-amber-700">
+                          {row.game.result}
                         </span>
-                        {g.opponent_rating && (
-                          <span className="font-mono text-[11px] text-slate-400">
-                            ({g.opponent_rating})
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-slate-600">
-                      {g.eco && (
-                        <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                          {g.eco}
-                        </span>
-                      )}
-                      <span>{g.opening_name ?? "Standard Chess"}</span>
-                    </td>
-                    <td className="px-3 py-3 capitalize text-slate-600">
-                      Lichess {g.speed}
-                    </td>
-                    <td className="px-3 py-3 text-slate-500">
-                      {formatShortDate(g.created_at)}
-                    </td>
-                    <td className="py-3 pl-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openLichessGameInStudio(g)}
-                        className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
-                      >
-                        Open in Studio →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {(!syncData || syncData.recent_games.length === 0) &&
-                  otbGames.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        No games synced yet. Connect your Lichess handle and click{" "}
-                        <strong>Sync Games</strong> in the top bar, or add an OTB scoresheet via{" "}
-                        <strong>+ Import / Scan OTB</strong>.
+                      </td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-900">
+                        {row.game.white} vs. {row.game.black}
+                      </td>
+                      <td className="max-w-[16rem] truncate px-3 py-2.5 text-slate-600">
+                        {row.game.title}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-500">OTB</td>
+                      <td className="px-3 py-2.5 text-slate-500">
+                        {row.game.date}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openOtbGameInStudio(row.game)}
+                          className="font-semibold text-[#4338CA] hover:underline"
+                        >
+                          Review ↗
+                        </button>
                       </td>
                     </tr>
-                  )}
+                  ) : (
+                    <tr key={row.key} className="hover:bg-slate-50">
+                      <td className="py-2.5 pl-5 pr-3">
+                        <span
+                          className={`text-[11px] font-bold uppercase ${
+                            row.game.result_for_user === "win"
+                              ? "text-emerald-600"
+                              : row.game.result_for_user === "loss"
+                                ? "text-rose-600"
+                                : "text-slate-500"
+                          }`}
+                        >
+                          {row.game.result_for_user}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span
+                            title={`Played as ${row.game.user_color}`}
+                            className={`h-2.5 w-2.5 shrink-0 rounded-xs border ${
+                              row.game.user_color === "white"
+                                ? "border-slate-300 bg-white"
+                                : "border-slate-900 bg-slate-900"
+                            }`}
+                          />
+                          <span className="font-semibold text-slate-900">
+                            {row.game.opponent_name}
+                          </span>
+                          {row.game.opponent_rating && (
+                            <span className="font-mono text-[11px] text-slate-400">
+                              {row.game.opponent_rating}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="max-w-[16rem] truncate px-3 py-2.5 text-slate-600">
+                        {row.game.eco && (
+                          <span className="mr-1.5 font-mono text-[10px] font-bold text-slate-400">
+                            {row.game.eco}
+                          </span>
+                        )}
+                        {row.game.opening_name ?? "Standard Chess"}
+                      </td>
+                      <td className="px-3 py-2.5 capitalize text-slate-500">
+                        {row.game.speed}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-500">
+                        {formatShortDate(row.game.created_at)}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openLichessGameInStudio(row.game)}
+                          className="font-semibold text-[#4338CA] hover:underline"
+                        >
+                          Review ↗
+                        </button>
+                      </td>
+                    </tr>
+                  ),
+                )}
+
+                {recentRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
+                      No games yet. Sync Lichess from the top bar or add an OTB
+                      scoresheet via <strong>+ Import / Scan OTB</strong>.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
