@@ -51,15 +51,15 @@ export function MiniPuzzle() {
   }
 
   return (
-    <div className="rounded-2xl border border-slate-800/90 bg-slate-900/85 p-5 shadow-2xl backdrop-blur-md">
+    <div className="rounded-2xl border border-white/10 bg-midnight-2/90 p-5 shadow-2xl backdrop-blur-md">
       <div className="mb-3.5 flex items-center justify-between">
-        <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+        <span className="rounded-lg bg-gold/15 px-2.5 py-1 text-xs font-semibold text-gold-light">
           Warm-up Tactic · White to move
         </span>
         <button
           type="button"
           onClick={reset}
-          className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+          className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
         >
           Reset
         </button>
@@ -74,7 +74,7 @@ export function MiniPuzzle() {
           dests={derived.dests}
           lastMove={solved ? ["b5", "c7"] : undefined}
           inCheck={derived.inCheck}
-          theme="green"
+          theme="indigo"
           frameless
           autoShapes={solved ? SOLVED_SHAPES : []}
           syncToken={syncToken}
@@ -83,12 +83,12 @@ export function MiniPuzzle() {
       </div>
 
       <div
-        className="mt-4 rounded-xl bg-slate-950/75 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300"
+        className="mt-4 rounded-xl bg-midnight/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300"
         aria-live="polite"
       >
         {solved ? (
           <p>
-            <span className="font-semibold text-emerald-400">1. Nc7+ Royal Fork!</span> Checks the
+            <span className="font-semibold text-gold-light">1. Nc7+ Royal Fork!</span> Checks the
             Black King on e8 and wins the Rook on a8.
           </p>
         ) : miss ? (
@@ -98,7 +98,7 @@ export function MiniPuzzle() {
           </p>
         ) : (
           <p>
-            Drag or click the <span className="font-semibold text-emerald-400">knight on b5</span>{" "}
+            Drag or click the <span className="font-semibold text-gold-light">knight on b5</span>{" "}
             to play the royal fork.
           </p>
         )}

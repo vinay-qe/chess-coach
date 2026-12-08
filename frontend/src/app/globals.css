@@ -3,13 +3,29 @@
 @import "@lichess-org/chessground/assets/chessground.cburnett.css";
 
 :root {
-  --background: #f4f5f8;
-  --foreground: #0b0f1a;
+  /* AIChessCoach brand tokens */
+  --midnight: #0b0f1a;
+  --midnight-2: #131b2e;
+  --royal: #4338ca;
+  --royal-hover: #3730a3;
+  --gold: #f59e0b;
+  --gold-light: #fbbf24;
+  --alabaster: #fafaf9;
+
+  --background: var(--alabaster);
+  --foreground: var(--midnight);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-midnight: var(--midnight);
+  --color-midnight-2: var(--midnight-2);
+  --color-royal: var(--royal);
+  --color-royal-hover: var(--royal-hover);
+  --color-gold: var(--gold);
+  --color-gold-light: var(--gold-light);
+  --color-alabaster: var(--alabaster);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

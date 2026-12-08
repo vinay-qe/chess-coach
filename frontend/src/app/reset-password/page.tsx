@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 type Status = "checking" | "ready" | "invalid" | "done";
 
 const inputClass =
-  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition-all focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-600/10";
+  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition-all focus:border-royal focus:outline-none focus:ring-4 focus:ring-royal/15";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -54,7 +54,7 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-8 text-slate-900">
+    <main className="flex min-h-dvh items-center justify-center bg-alabaster px-4 py-8 text-slate-900">
       <div className="w-full max-w-[420px] rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-slate-200/70 sm:p-8">
         <h1 className="text-2xl font-bold tracking-tight">Set a new password</h1>
 
@@ -72,9 +72,9 @@ export default function ResetPasswordPage() {
             </p>
             <Link
               href="/login"
-              className="font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-600"
+              className="font-semibold text-royal underline underline-offset-4 hover:text-royal-hover"
             >
-              Back to sign in
+              Back to Sign in
             </Link>
           </div>
         )}
@@ -116,7 +116,7 @@ export default function ResetPasswordPage() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/25 disabled:cursor-not-allowed disabled:opacity-70"
+              className="w-full rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-royal/25 transition-all hover:bg-royal-hover focus:outline-none focus:ring-4 focus:ring-royal/25 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {busy ? "Saving…" : "Update password"}
             </button>
@@ -124,7 +124,7 @@ export default function ResetPasswordPage() {
         )}
 
         {status === "done" && (
-          <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900">
+          <p className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-3.5 text-sm text-indigo-950">
             Password updated. Taking you to your dashboard…
           </p>
         )}
