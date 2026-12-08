@@ -138,8 +138,12 @@ export function ChessgroundBoard({
   if (frameless) return innerBoard;
 
   return (
-    <div className="rounded-2xl bg-[#0B0F1A] p-2 shadow-[0_18px_38px_-16px_rgba(11,15,26,0.45)] sm:p-2.5">
-      {innerBoard}
+    <div className="overflow-hidden rounded-2xl border-[6px] border-[#0B0F1A] bg-[#0B0F1A] shadow-[0_18px_38px_-16px_rgba(11,15,26,0.45)]">
+      <div
+        className={`relative aspect-square w-full overflow-hidden rounded-lg ${THEME_CLASS[theme]}`}
+      >
+        <div ref={hostRef} className="cg-wrap h-full w-full" />
+      </div>
     </div>
   );
 }

@@ -45,6 +45,11 @@ body {
   height: 100%;
 }
 
+.cg-wrap cg-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .cg-wrap piece {
   background-size: 105% 105%;
   background-position: center 58%;

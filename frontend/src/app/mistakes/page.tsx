@@ -21,6 +21,7 @@ import {
 } from "@/lib/training/hub";
 
 export default function MistakeQueuePage() {
+  const [onlyMine, setOnlyMine] = useState(true);
   const [items, setItems] = useState<MistakePuzzleItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [boardFen, setBoardFen] = useState<string>(DEFAULT_POSITION);
@@ -32,14 +33,14 @@ export default function MistakeQueuePage() {
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
     setBoardFen(item.fen);
-    setStatus("prompt");
+    setStatus(item.solved ? "solved" : "prompt");
     setHintOn(false);
     setSyncToken((t) => t + 1);
   }, []);
 
   useEffect(() => {
     function reload() {
-      const list = getMistakeQueue();
+      const list = getMistakeQueue({ onlyMine });
       setItems(list);
       const params = new URLSearchParams(window.location.search);
       const requestedId = params.get("id");
@@ -47,7 +48,11 @@ export default function MistakeQueuePage() {
         list.find((m) => m.id === requestedId) ??
         list.find((m) => !m.solved) ??
         list[0];
-      if (target) selectItem(target);
+      if (target) {
+        selectItem(target);
+      } else {
+        setActiveId(null);
+      }
     }
 
     const timer = window.setTimeout(reload, 0);
@@ -58,7 +63,7 @@ export default function MistakeQueuePage() {
       window.removeEventListener(SYNC_EVENT, reload);
       window.removeEventListener(MISTAKES_EVENT, reload);
     };
-  }, [selectItem]);
+  }, [onlyMine, selectItem]);
 
   const current = useMemo(
     () => items.find((m) => m.id === activeId) ?? items[0] ?? null,
@@ -85,13 +90,14 @@ export default function MistakeQueuePage() {
         brush: "red",
       });
     }
-    if (hintOn && status !== "solved" && current.acceptedUci[0]) {
+    if (hintOn && status !== "solved" && current.acceptedUci[0]?.length >= 4) {
       shapes.push({
         orig: current.acceptedUci[0].slice(0, 2) as Key,
+        dest: current.acceptedUci[0].slice(2, 4) as Key,
         brush: "blue",
       });
     }
-    if (status === "solved" && current.acceptedUci[0]) {
+    if (status === "solved" && current.acceptedUci[0]?.length >= 4) {
       shapes.push({
         orig: current.acceptedUci[0].slice(0, 2) as Key,
         dest: current.acceptedUci[0].slice(2, 4) as Key,
@@ -105,21 +111,47 @@ export default function MistakeQueuePage() {
     (orig: Key, dest: Key) => {
       if (!current) return;
       const uci = `${orig}${dest}`;
-      if (current.acceptedUci.includes(uci)) {
+      if (current.acceptedUci.some((a) => a.startsWith(uci))) {
         const chess = new Chess(current.fen);
-        chess.move({ from: orig, to: dest });
+        const promo = current.acceptedUci
+          .find((a) => a.startsWith(uci))
+          ?.slice(4, 5) as "q" | "r" | "b" | "n" | undefined;
+        chess.move({ from: orig, to: dest, promotion: promo || "q" });
         setBoardFen(chess.fen());
         setStatus("solved");
         setHintOn(false);
         markMistakeSolved(current.id);
-        setItems(getMistakeQueue());
+        setItems(getMistakeQueue({ onlyMine }));
         return;
       }
       setStatus("miss");
       setSyncToken((t) => t + 1);
     },
-    [current],
+    [current, onlyMine],
   );
+
+  const revealSolution = useCallback(() => {
+    if (!current) return;
+    const bestUci = current.acceptedUci[0];
+    if (bestUci && bestUci.length >= 4) {
+      try {
+        const chess = new Chess(current.fen);
+        const promo = bestUci.slice(4, 5) as "q" | "r" | "b" | "n" | undefined;
+        chess.move({
+          from: bestUci.slice(0, 2),
+          to: bestUci.slice(2, 4),
+          promotion: promo || "q",
+        });
+        setBoardFen(chess.fen());
+      } catch {
+        // keep current fen if move parse fails
+      }
+    }
+    setStatus("solved");
+    setHintOn(false);
+    markMistakeSolved(current.id);
+    setItems(getMistakeQueue({ onlyMine }));
+  }, [current, onlyMine]);
 
   const unresolvedCount = items.filter((m) => !m.solved).length;
 
@@ -136,28 +168,54 @@ export default function MistakeQueuePage() {
               Mistake-to-Puzzle Conversion Queue
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Red arrows indicate mistakes from your imported games &amp; studies — play the stronger continuation on the board.
+              Red arrows show mistakes from your games &amp; studies — play the better move or reveal the solution to resolve.
             </p>
           </div>
-          {items.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-                {unresolvedCount} remaining
-              </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => {
-                  resetSolvedMistakes();
-                  const fresh = getMistakeQueue();
-                  setItems(fresh);
-                  if (fresh[0]) selectItem(fresh[0]);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                onClick={() => setOnlyMine(true)}
+                className={`rounded-lg px-2.5 py-1 transition-colors ${
+                  onlyMine
+                    ? "bg-[#4338CA] text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
               >
-                Reset Progress
+                My Mistakes
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyMine(false)}
+                className={`rounded-lg px-2.5 py-1 transition-colors ${
+                  !onlyMine
+                    ? "bg-[#4338CA] text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                All Players
               </button>
             </div>
-          )}
+            {items.length > 0 && (
+              <>
+                <span className="rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                  {unresolvedCount} remaining
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetSolvedMistakes();
+                    const fresh = getMistakeQueue({ onlyMine });
+                    setItems(fresh);
+                    if (fresh[0]) selectItem(fresh[0]);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Reset Progress
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {!current ? (
@@ -178,11 +236,11 @@ export default function MistakeQueuePage() {
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-12">
             <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
-              <div className="mx-auto mb-3 flex max-w-[540px] items-center justify-between">
-                <span className="text-xs font-bold text-slate-800">
+              <div className="mx-auto mb-3 flex max-w-[540px] items-center justify-between gap-2">
+                <span className="truncate text-xs font-bold text-slate-800">
                   {current.sourceGame}
                 </span>
-                <span className="rounded-md bg-rose-50 px-2.5 py-1 font-mono text-xs font-semibold text-rose-700">
+                <span className="shrink-0 rounded-md bg-rose-50 px-2.5 py-1 font-mono text-xs font-semibold text-rose-700">
                   Avoid {formatFigurineSan(current.playedSan)}
                 </span>
               </div>
@@ -202,7 +260,7 @@ export default function MistakeQueuePage() {
               </div>
 
               <div className="mx-auto mt-4 flex max-w-[540px] flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={status === "solved"}
@@ -213,10 +271,23 @@ export default function MistakeQueuePage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => selectItem(current)}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    disabled={status === "solved"}
+                    onClick={revealSolution}
+                    className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#4338CA] hover:bg-indigo-100 disabled:opacity-40"
                   >
-                    Retry Position
+                    Show Solution &amp; Resolve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBoardFen(current.fen);
+                      setStatus("prompt");
+                      setHintOn(false);
+                      setSyncToken((t) => t + 1);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Retry
                   </button>
                 </div>
 
@@ -251,15 +322,23 @@ export default function MistakeQueuePage() {
                 {status === "solved" ? (
                   <>
                     <p className="mb-1 text-sm font-bold text-emerald-900">
-                      ✓ Solved — {formatFigurineSan(current.bestSan)}
+                      ✓ Resolved — Best: {formatFigurineSan(current.bestSan)}
                     </p>
                     <p className="whitespace-pre-line">
                       {current.coachExplanation}
                     </p>
                   </>
+                ) : hintOn ? (
+                  <p className="font-medium">
+                    <strong>Hint:</strong> Follow the blue arrow — play{" "}
+                    <span className="font-mono font-bold text-[#4338CA]">
+                      {formatFigurineSan(current.bestSan)}
+                    </span>{" "}
+                    instead of {formatFigurineSan(current.playedSan)}.
+                  </p>
                 ) : status === "miss" ? (
                   <p className="font-medium">
-                    Not the best continuation here — avoid the red arrow ({formatFigurineSan(current.playedSan)}) and find the stronger move (or click Hint).
+                    Not the best continuation here — avoid the red arrow ({formatFigurineSan(current.playedSan)}) and try again, or click <strong>Hint</strong> / <strong>Show Solution &amp; Resolve</strong>.
                   </p>
                 ) : (
                   <p>
@@ -270,7 +349,7 @@ export default function MistakeQueuePage() {
                     <span className="font-semibold text-rose-700">
                       {formatFigurineSan(current.playedSan)}
                     </span>{" "}
-                    was flagged. Find the stronger move.
+                    was flagged. Play the stronger move on the board to resolve.
                   </p>
                 )}
               </div>

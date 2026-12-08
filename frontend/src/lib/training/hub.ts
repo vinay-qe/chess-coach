@@ -270,21 +270,85 @@ export function resetSolvedMistakes(): void {
   window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
 }
 
+function buildHandleTokens(handle?: string | null): string[] {
+  if (!handle) return [];
+  const lower = handle.trim().toLowerCase();
+  if (!lower) return [];
+  const tokens = new Set<string>([lower]);
+  // Strip common suffixes like "chess" or trailing digits so "NagunVChess" also matches "NagunV" / "Nagun"
+  const withoutChess = lower.replace(/chess$/i, "").replace(/[_\-\d]+$/, "");
+  if (withoutChess.length >= 4) tokens.add(withoutChess);
+  const coreAlpha = withoutChess.replace(/[a-z]$/, "");
+  if (coreAlpha.length >= 4 && withoutChess.length <= 7) tokens.add(coreAlpha);
+  return Array.from(tokens);
+}
+
+function detectUserSideInChapter(
+  chPgn: string,
+  chName: string,
+  chOrientation: "white" | "black",
+  tokens: string[],
+): "white" | "black" | null {
+  if (tokens.length === 0) return null;
+  const whiteHdr = chPgn.match(/\[White\s+"([^"]+)"\]/i)?.[1] ?? "";
+  const blackHdr = chPgn.match(/\[Black\s+"([^"]+)"\]/i)?.[1] ?? "";
+  const matches = (name: string) => {
+    const n = name.trim().toLowerCase();
+    if (!n || n === "?" || n === "white" || n === "black") return false;
+    return tokens.some((t) => n.includes(t) || (n.length >= 4 && t.includes(n)));
+  };
+  const wMatch = matches(whiteHdr);
+  const bMatch = matches(blackHdr);
+  if (wMatch && !bMatch) return "white";
+  if (bMatch && !wMatch) return "black";
+
+  // Fallback: parse "PlayerA vs PlayerB" from chapter name
+  const vs = chName.match(/(.+?)\s+vs\.?\s+(.+)/i);
+  if (vs) {
+    const leftMatch = matches(vs[1]);
+    const rightMatch = matches(vs[2]);
+    if (leftMatch && !rightMatch) return "white";
+    if (rightMatch && !leftMatch) return "black";
+  }
+
+  return chOrientation;
+}
+
 /**
  * Dynamically extracts Mistake-to-Puzzle items from the user's imported studies
  * (any move annotated with ??, ?, ?!, or coach/engine mistake commentary).
+ * When `onlyMine` is true (default), filters to the connected player's own side.
  */
-export function getMistakeQueue(): MistakePuzzleItem[] {
+export function getMistakeQueue(options?: {
+  onlyMine?: boolean;
+}): MistakePuzzleItem[] {
+  const onlyMine = options?.onlyMine ?? true;
   const studies = loadStoredStudies();
   const solved = loadSolvedMistakeIds();
+  const syncData = loadCachedLichessSync();
+  const handleTokens = buildHandleTokens(syncData?.username);
   const items: MistakePuzzleItem[] = [];
 
   for (const study of studies) {
     for (const ch of study.chapters) {
+      const userSide = detectUserSideInChapter(
+        ch.pgn,
+        ch.name,
+        ch.orientation,
+        handleTokens,
+      );
+
       for (const node of Object.values(ch.nodes)) {
         if (!node.parent_id || !node.san || !node.uci) continue;
         const parent = ch.nodes[node.parent_id];
         if (!parent) continue;
+
+        const sideToMove: "white" | "black" =
+          (parent.fen.split(" ")[1] ?? "w") === "w" ? "white" : "black";
+
+        if (onlyMine && userSide && sideToMove !== userSide) {
+          continue;
+        }
 
         const commentLower = (node.comment ?? "").toLowerCase();
         let severity: "blunder" | "mistake" | "inaccuracy" | null = null;
@@ -337,8 +401,6 @@ export function getMistakeQueue(): MistakePuzzleItem[] {
 
         const moveNumber = Math.ceil(node.ply / 2);
         const prefix = node.ply % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
-        const sideToMove: "white" | "black" =
-          (parent.fen.split(" ")[1] ?? "w") === "w" ? "white" : "black";
         const evalShift =
           parent.eval_text && node.eval_text
             ? `${parent.eval_text} → ${node.eval_text}`

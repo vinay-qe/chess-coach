@@ -429,10 +429,37 @@ export default function OpeningTreePage() {
                         <button
                           type="button"
                           onClick={() => selectOpeningNode(activeNode)}
-                          className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                          className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                            isCompleted
+                              ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
+                          }`}
                         >
                           Restart Gate Drill
                         </button>
+                        {(() => {
+                          const unlocked = nodes.filter((n) => !n.locked);
+                          if (unlocked.length <= 1) return null;
+                          const curIdx = unlocked.findIndex(
+                            (n) => n.id === activeNode.id,
+                          );
+                          const nextNode =
+                            unlocked[(curIdx + 1) % unlocked.length];
+                          if (!nextNode) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => selectOpeningNode(nextNode)}
+                              className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                                isCompleted
+                                  ? "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
+                                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              Next Opening →
+                            </button>
+                          );
+                        })()}
                       </div>
 
                       {activeNode.studyId && (

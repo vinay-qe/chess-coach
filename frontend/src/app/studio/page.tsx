@@ -23,12 +23,17 @@ import {
 } from "@/lib/chess/workbench";
 import { consumeStudioHandoff } from "@/lib/training/hub";
 
+type MoveQuality = "blunder" | "mistake" | "inaccuracy";
+
 interface PlySnapshot {
   fen: string;
   san?: string;
   from?: Key;
   to?: Key;
   evalScore?: EvalScore;
+  comment?: string;
+  quality?: MoveQuality;
+  cpLoss?: number;
 }
 
 const cloudEvalCache = new Map<string, EvalScore | null>();
@@ -50,6 +55,59 @@ function parsePgnEvalComment(comment?: string): EvalScore | undefined {
   return { cp: Math.round(pawns * 100), source: "pgn" };
 }
 
+function cleanPgnComment(comment?: string): string | undefined {
+  if (!comment) return undefined;
+  const stripped = comment
+    .replace(/\[%(?:eval|clk|cal|csl)[^\]]*\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped || undefined;
+}
+
+function evalToWhiteWinPct(score: EvalScore): number {
+  if (typeof score.mate === "number") {
+    return score.mate > 0 ? 100 : 0;
+  }
+  const cp = score.cp ?? 0;
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}
+
+function evalToCappedCp(score: EvalScore): number {
+  if (typeof score.mate === "number") {
+    return score.mate > 0 ? 1000 : -1000;
+  }
+  return Math.max(-1000, Math.min(1000, score.cp ?? 0));
+}
+
+function classifyMoveFromCommentsAndEval(
+  before: EvalScore | undefined,
+  after: EvalScore | undefined,
+  moverIsWhite: boolean,
+  comment?: string,
+): { quality?: MoveQuality; cpLoss?: number } {
+  const lower = (comment ?? "").toLowerCase();
+  let cpLoss: number | undefined;
+  let quality: MoveQuality | undefined;
+
+  if (before && after) {
+    const bCp = evalToCappedCp(before);
+    const aCp = evalToCappedCp(after);
+    const loss = moverIsWhite ? bCp - aCp : aCp - bCp;
+    cpLoss = Math.max(0, Math.round(loss));
+    if (cpLoss >= 200) quality = "blunder";
+    else if (cpLoss >= 100) quality = "mistake";
+    else if (cpLoss >= 50) quality = "inaccuracy";
+  }
+
+  if (!quality) {
+    if (lower.includes("blunder")) quality = "blunder";
+    else if (lower.includes("mistake")) quality = "mistake";
+    else if (lower.includes("inaccuracy")) quality = "inaccuracy";
+  }
+
+  return { quality, cpLoss };
+}
+
 function estimateFenEval(fen: string): EvalScore {
   try {
     const chess = new Chess(fen);
@@ -59,7 +117,6 @@ function estimateFenEval(fen: string): EvalScore {
     if (chess.isDraw()) {
       return { cp: 0, source: "estimate" };
     }
-    // Material + slight tempo/center bonus
     const matCp = getMaterialDiff(fen) * 100;
     const tempo = chess.turn() === "w" ? 12 : -12;
     return { cp: matCp + tempo, source: "estimate" };
@@ -145,21 +202,36 @@ function parseTextToTimeline(rawText: string): {
   const replay = new Chess(startFen);
   const verboseMoves = parsed.history({ verbose: true });
 
+  const rootComment = commentByFen.get(replay.fen());
   const timeline: PlySnapshot[] = [
     {
       fen: replay.fen(),
-      evalScore: parsePgnEvalComment(commentByFen.get(replay.fen())),
+      evalScore: parsePgnEvalComment(rootComment),
+      comment: cleanPgnComment(rootComment),
     },
   ];
   for (const m of verboseMoves) {
+    const prevEval = timeline[timeline.length - 1]?.evalScore;
+    const moverIsWhite = replay.turn() === "w";
     replay.move({ from: m.from, to: m.to, promotion: m.promotion });
     const afterFen = replay.fen();
+    const rawComment = commentByFen.get(afterFen);
+    const evalScore = parsePgnEvalComment(rawComment);
+    const { quality, cpLoss } = classifyMoveFromCommentsAndEval(
+      prevEval,
+      evalScore,
+      moverIsWhite,
+      rawComment,
+    );
     timeline.push({
       fen: afterFen,
       san: m.san,
       from: m.from as Key,
       to: m.to as Key,
-      evalScore: parsePgnEvalComment(commentByFen.get(afterFen)),
+      evalScore,
+      comment: cleanPgnComment(rawComment),
+      quality,
+      cpLoss,
     });
   }
 
@@ -455,28 +527,92 @@ export default function StudioPage() {
   const movePairs = useMemo(() => {
     const pairs: {
       moveNumber: number;
-      white?: { ply: number; san: string };
-      black?: { ply: number; san: string };
+      white?: { ply: number; san: string; quality?: MoveQuality };
+      black?: { ply: number; san: string; quality?: MoveQuality };
     }[] = [];
     const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
 
     let rowIdx = 0;
     for (let ply = 1; ply < timeline.length; ply++) {
-      const san = timeline[ply].san ?? "";
+      const snap = timeline[ply];
+      const san = snap.san ?? "";
       const isWhiteMove = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
       if (ply === 1 && startTurnIsBlack) {
-        pairs.push({ moveNumber: 1, black: { ply, san } });
+        pairs.push({
+          moveNumber: 1,
+          black: { ply, san, quality: snap.quality },
+        });
         rowIdx = 0;
       } else if (isWhiteMove) {
-        pairs.push({ moveNumber: pairs.length + 1, white: { ply, san } });
+        pairs.push({
+          moveNumber: pairs.length + 1,
+          white: { ply, san, quality: snap.quality },
+        });
         rowIdx = pairs.length - 1;
       } else if (!pairs[rowIdx]) {
-        pairs.push({ moveNumber: 1, black: { ply, san } });
+        pairs.push({
+          moveNumber: 1,
+          black: { ply, san, quality: snap.quality },
+        });
       } else {
-        pairs[rowIdx].black = { ply, san };
+        pairs[rowIdx].black = { ply, san, quality: snap.quality };
       }
     }
     return pairs;
+  }, [timeline]);
+
+  const gameSummary = useMemo(() => {
+    const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    const stats = {
+      white: { accSum: 0, accCount: 0, blunders: 0, mistakes: 0, inaccuracies: 0 },
+      black: { accSum: 0, accCount: 0, blunders: 0, mistakes: 0, inaccuracies: 0 },
+      errorPlies: [] as number[],
+    };
+
+    for (let ply = 1; ply < timeline.length; ply++) {
+      const snap = timeline[ply];
+      const prev = timeline[ply - 1];
+      const isWhite = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
+      const bucket = isWhite ? stats.white : stats.black;
+
+      if (snap.quality === "blunder") {
+        bucket.blunders += 1;
+        stats.errorPlies.push(ply);
+      } else if (snap.quality === "mistake") {
+        bucket.mistakes += 1;
+        stats.errorPlies.push(ply);
+      } else if (snap.quality === "inaccuracy") {
+        bucket.inaccuracies += 1;
+        stats.errorPlies.push(ply);
+      }
+
+      if (prev?.evalScore && snap.evalScore) {
+        const beforeWin = evalToWhiteWinPct(prev.evalScore);
+        const afterWin = evalToWhiteWinPct(snap.evalScore);
+        const loss = Math.max(0, isWhite ? beforeWin - afterWin : afterWin - beforeWin);
+        const moveAcc = Math.max(
+          0,
+          Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669),
+        );
+        bucket.accSum += moveAcc;
+        bucket.accCount += 1;
+      }
+    }
+
+    return {
+      whiteAcc:
+        stats.white.accCount > 0
+          ? Math.round(stats.white.accSum / stats.white.accCount)
+          : null,
+      blackAcc:
+        stats.black.accCount > 0
+          ? Math.round(stats.black.accSum / stats.black.accCount)
+          : null,
+      white: stats.white,
+      black: stats.black,
+      errorPlies: stats.errorPlies,
+      hasEvals: stats.white.accCount + stats.black.accCount > 0,
+    };
   }, [timeline]);
 
   const topColor: Color = orientation === "white" ? "black" : "white";
@@ -724,69 +860,208 @@ export default function StudioPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="max-h-[460px] overflow-y-auto rounded-xl border border-slate-200 bg-white">
-                    <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      <span className="pr-2 text-right">#</span>
-                      <span className="px-2">White</span>
-                      <span className="px-2">Black</span>
-                    </div>
-                    <div className="divide-y divide-slate-100">
-                      {movePairs.map((pair) => (
-                        <div
-                          key={pair.moveNumber}
-                          className="grid grid-cols-[2.75rem_1fr_1fr] items-center px-2 py-0.5 odd:bg-white even:bg-slate-50/55"
-                        >
-                          <span className="pr-2 text-right font-mono text-[11px] font-medium text-slate-400">
-                            {pair.moveNumber}.
-                          </span>
+                  <>
+                    {/* Accuracy & Blunder/Mistake Summary */}
+                    {gameSummary.hasEvals || gameSummary.errorPlies.length > 0 ? (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                        <div className="grid grid-cols-2 gap-3">
                           <div>
-                            {pair.white ? (
-                              <button
-                                ref={
-                                  currentPly === pair.white.ply
-                                    ? activeMoveBtnRef
-                                    : null
-                                }
-                                type="button"
-                                onClick={() => setCurrentPly(pair.white!.ply)}
-                                className={`w-full rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
-                                  currentPly === pair.white.ply
-                                    ? "bg-[#4338CA] text-white"
-                                    : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
-                                }`}
-                              >
-                                {formatFigurineSan(pair.white.san)}
-                              </button>
-                            ) : (
-                              <span className="block px-2 py-1 font-mono text-xs text-slate-300">
-                                …
+                            <div className="flex items-baseline justify-between">
+                              <span className="truncate font-semibold text-slate-700">
+                                ♔ {meta.white}
                               </span>
-                            )}
+                              <span className="font-mono text-sm font-bold text-[#0B0F1A]">
+                                {gameSummary.whiteAcc !== null
+                                  ? `${gameSummary.whiteAcc}%`
+                                  : "—"}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
+                              <span className="text-rose-700">
+                                {gameSummary.white.blunders} ??
+                              </span>
+                              <span className="text-amber-700">
+                                {gameSummary.white.mistakes} ?
+                              </span>
+                              <span className="text-indigo-700">
+                                {gameSummary.white.inaccuracies} ?!
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            {pair.black && (
-                              <button
-                                ref={
-                                  currentPly === pair.black.ply
-                                    ? activeMoveBtnRef
-                                    : null
-                                }
-                                type="button"
-                                onClick={() => setCurrentPly(pair.black!.ply)}
-                                className={`w-full rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
-                                  currentPly === pair.black.ply
-                                    ? "bg-[#4338CA] text-white"
-                                    : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
-                                }`}
-                              >
-                                {formatFigurineSan(pair.black.san)}
-                              </button>
-                            )}
+                          <div className="border-l border-slate-200 pl-3">
+                            <div className="flex items-baseline justify-between">
+                              <span className="truncate font-semibold text-slate-700">
+                                ♚ {meta.black}
+                              </span>
+                              <span className="font-mono text-sm font-bold text-[#0B0F1A]">
+                                {gameSummary.blackAcc !== null
+                                  ? `${gameSummary.blackAcc}%`
+                                  : "—"}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
+                              <span className="text-rose-700">
+                                {gameSummary.black.blunders} ??
+                              </span>
+                              <span className="text-amber-700">
+                                {gameSummary.black.mistakes} ?
+                              </span>
+                              <span className="text-indigo-700">
+                                {gameSummary.black.inaccuracies} ?!
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      ))}
+
+                        {gameSummary.errorPlies.length > 0 && (
+                          <div className="mt-2.5 flex items-center justify-between border-t border-slate-200/80 pt-2">
+                            <span className="text-[11px] text-slate-500">
+                              {gameSummary.errorPlies.length} flagged{" "}
+                              {gameSummary.errorPlies.length === 1
+                                ? "move"
+                                : "moves"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextErr =
+                                  gameSummary.errorPlies.find(
+                                    (p) => p > currentPly,
+                                  ) ?? gameSummary.errorPlies[0];
+                                if (nextErr !== undefined) {
+                                  setCurrentPly(nextErr);
+                                }
+                              }}
+                              className="font-semibold text-[#4338CA] hover:underline"
+                            >
+                              Jump to next error →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3 py-2 text-[11px] text-slate-500">
+                        No engine <code className="font-mono">[%eval]</code>{" "}
+                        tags in this PGN yet — request computer analysis on
+                        Lichess or open an annotated study for full accuracy &amp;
+                        blunder breakdown.
+                      </p>
+                    )}
+
+                    <div className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                      <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <span className="pr-2 text-right">#</span>
+                        <span className="px-2">White</span>
+                        <span className="px-2">Black</span>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {movePairs.map((pair) => {
+                          const badge = (q?: MoveQuality) =>
+                            q === "blunder" ? (
+                              <span className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">
+                                ??
+                              </span>
+                            ) : q === "mistake" ? (
+                              <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800">
+                                ?
+                              </span>
+                            ) : q === "inaccuracy" ? (
+                              <span className="ml-1 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700">
+                                ?!
+                              </span>
+                            ) : null;
+                          return (
+                            <div
+                              key={pair.moveNumber}
+                              className="grid grid-cols-[2.75rem_1fr_1fr] items-center px-2 py-0.5 odd:bg-white even:bg-slate-50/55"
+                            >
+                              <span className="pr-2 text-right font-mono text-[11px] font-medium text-slate-400">
+                                {pair.moveNumber}.
+                              </span>
+                              <div>
+                                {pair.white ? (
+                                  <button
+                                    ref={
+                                      currentPly === pair.white.ply
+                                        ? activeMoveBtnRef
+                                        : null
+                                    }
+                                    type="button"
+                                    onClick={() =>
+                                      setCurrentPly(pair.white!.ply)
+                                    }
+                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                      currentPly === pair.white.ply
+                                        ? "bg-[#4338CA] text-white"
+                                        : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
+                                    }`}
+                                  >
+                                    <span>
+                                      {formatFigurineSan(pair.white.san)}
+                                    </span>
+                                    {badge(pair.white.quality)}
+                                  </button>
+                                ) : (
+                                  <span className="block px-2 py-1 font-mono text-xs text-slate-300">
+                                    …
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                {pair.black && (
+                                  <button
+                                    ref={
+                                      currentPly === pair.black.ply
+                                        ? activeMoveBtnRef
+                                        : null
+                                    }
+                                    type="button"
+                                    onClick={() =>
+                                      setCurrentPly(pair.black!.ply)
+                                    }
+                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                      currentPly === pair.black.ply
+                                        ? "bg-[#4338CA] text-white"
+                                        : "text-slate-800 hover:bg-indigo-50 hover:text-[#4338CA]"
+                                    }`}
+                                  >
+                                    <span>
+                                      {formatFigurineSan(pair.black.san)}
+                                    </span>
+                                    {badge(pair.black.quality)}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+
+                    {(currentSnap.comment || currentSnap.quality) && (
+                      <div
+                        className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                          currentSnap.quality === "blunder"
+                            ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
+                            : currentSnap.quality === "mistake"
+                              ? "bg-amber-50 text-amber-950 ring-1 ring-amber-200"
+                              : "bg-indigo-50/70 text-slate-800 ring-1 ring-indigo-200/70"
+                        }`}
+                      >
+                        {currentSnap.quality && (
+                          <span className="mr-1.5 font-bold uppercase">
+                            {currentSnap.quality}
+                            {currentSnap.cpLoss !== undefined
+                              ? ` (−${(currentSnap.cpLoss / 100).toFixed(1)})`
+                              : ""}
+                            :
+                          </span>
+                        )}
+                        {currentSnap.comment ??
+                          "Significant evaluation drop on this move."}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
