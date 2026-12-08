@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
@@ -48,13 +48,6 @@ export default function LoginPage() {
   const [banner, setBanner] = useState<Banner>(null);
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
-  // false on the server, true once React is running in the browser.
-  // If the page keeps showing "Starting…", scripts are not executing.
-  const hydrated = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
 
   const isSignUp = mode === "signup";
   const isForgot = mode === "forgot";
@@ -406,9 +399,6 @@ export default function LoginPage() {
             </p>
           )}
         </div>
-        <p className="mt-4 text-[11px] text-slate-400" aria-live="polite">
-          {hydrated ? "● Page ready" : "○ Starting…"}
-        </p>
       </main>
     </div>
   );
