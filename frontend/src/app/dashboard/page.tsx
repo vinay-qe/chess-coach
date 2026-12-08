@@ -11,6 +11,7 @@ import {
   ChessgroundBoard,
   type BoardTheme,
 } from "@/components/board/ChessgroundBoard";
+import { BoardDock } from "@/components/board/BoardDock";
 import {
   AppShell,
   type ActivePanel,
@@ -18,6 +19,7 @@ import {
 } from "@/components/shell/AppShell";
 import {
   SAMPLE_GAMES,
+  formatFigurineSan,
   getMaterialDiff,
   isPromotionMove,
   loadSavedWorkbenchGames,
@@ -51,18 +53,10 @@ interface ValidateApiResponse {
   ply_count: number;
   san_moves: string[];
   normalized_pgn: string;
-  headers: {
-    event?: string | null;
-    date?: string | null;
-    white?: string | null;
-    black?: string | null;
-    result?: string | null;
-    eco?: string | null;
-  };
 }
 
 const DEFAULT_META: GameMeta = {
-  title: "Analysis Scratchpad",
+  title: "Free Analysis",
   white: "White",
   black: "Black",
   result: "*",
@@ -70,17 +64,17 @@ const DEFAULT_META: GameMeta = {
   eco: "",
 };
 
-const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string }[] = [
-  { piece: "q", label: "Queen" },
-  { piece: "r", label: "Rook" },
-  { piece: "b", label: "Bishop" },
-  { piece: "n", label: "Knight" },
+const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: string }[] = [
+  { piece: "q", label: "Queen", glyph: "♕" },
+  { piece: "r", label: "Rook", glyph: "♖" },
+  { piece: "b", label: "Bishop", glyph: "♗" },
+  { piece: "n", label: "Knight", glyph: "♘" },
 ];
 
 function buildPgnFromTimeline(timeline: PlySnapshot[], meta: GameMeta): string {
   const initialFen = timeline[0]?.fen ?? DEFAULT_POSITION;
   const chess = new Chess(initialFen);
-  chess.setHeader("Event", meta.title || "Analysis Scratchpad");
+  chess.setHeader("Event", meta.title || "Free Analysis");
   chess.setHeader("White", meta.white || "White");
   chess.setHeader("Black", meta.black || "Black");
   if (meta.result) chess.setHeader("Result", meta.result);
@@ -92,9 +86,7 @@ function buildPgnFromTimeline(timeline: PlySnapshot[], meta: GameMeta): string {
   }
   for (let i = 1; i < timeline.length; i++) {
     const snap = timeline[i];
-    if (snap.san) {
-      chess.move(snap.san);
-    }
+    if (snap.san) chess.move(snap.san);
   }
   return chess.pgn();
 }
@@ -105,19 +97,13 @@ function parseTextToTimeline(rawText: string): {
   startAtPly: number;
 } {
   const trimmed = rawText.trim();
-  if (!trimmed) {
-    throw new Error("Paste a PGN game or a FEN position first.");
-  }
+  if (!trimmed) throw new Error("Paste a PGN game or a FEN position first.");
 
-  // Single-line FEN detection (8 ranks separated by 7 slashes)
   if (!trimmed.includes("\n") && trimmed.split("/").length === 8) {
     const chess = new Chess(trimmed);
     return {
       timeline: [{ fen: chess.fen() }],
-      meta: {
-        ...DEFAULT_META,
-        title: "Custom FEN Position",
-      },
+      meta: { ...DEFAULT_META, title: "Custom Position" },
       startAtPly: 0,
     };
   }
@@ -165,7 +151,6 @@ function parseTextToTimeline(rawText: string): {
 export default function DashboardPage() {
   const router = useRouter();
 
-  // Shell & Account State
   const [activePanel, setActivePanel] = useState<ActivePanel>("moves");
   const [backendState, setBackendState] = useState<BackendConnectionState>({
     kind: "loading",
@@ -173,9 +158,8 @@ export default function DashboardPage() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
 
-  // Profile / Coach Settings
   const [displayName, setDisplayName] = useState("");
-  const [lichessUsername, setLichessUsername] = useState("");
+  const [lichessUsername, setLichessUsername] = useState("NagunV");
   const [coachLichessUsername, setCoachLichessUsername] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
   const [profilesTableReady, setProfilesTableReady] = useState<boolean | null>(null);
@@ -184,21 +168,19 @@ export default function DashboardPage() {
     text: string;
   } | null>(null);
 
-  // Chessground Workbench State
   const [timeline, setTimeline] = useState<PlySnapshot[]>([
     { fen: DEFAULT_POSITION },
   ]);
   const [currentPly, setCurrentPly] = useState(0);
   const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
   const [orientation, setOrientation] = useState<Color>("white");
-  const [boardTheme, setBoardTheme] = useState<BoardTheme>("green");
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("jade");
   const [clearShapesToken, setClearShapesToken] = useState(0);
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
     dest: Key;
   } | null>(null);
 
-  // Import & Saved Games State
   const [importInput, setImportInput] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importNotice, setImportNotice] = useState<{
@@ -218,7 +200,6 @@ export default function DashboardPage() {
     }, 2400);
   }, []);
 
-  // Load auth user, backend /me check, profile handles, and saved workbench games.
   useEffect(() => {
     let active = true;
 
@@ -276,7 +257,6 @@ export default function DashboardPage() {
       setLichessUsername(fallbackLichess);
       setCoachLichessUsername(fallbackCoach);
 
-      // Try reading public.profiles if the migration has been applied.
       const { data: profileRow, error: profileErr } = await supabase
         .from("profiles")
         .select("display_name, lichess_username, coach_lichess_username")
@@ -286,7 +266,6 @@ export default function DashboardPage() {
       if (!active) return;
 
       if (profileErr) {
-        // PGRST205 means public.profiles hasn't been created in SQL Editor yet.
         setProfilesTableReady(false);
       } else {
         setProfilesTableReady(true);
@@ -306,12 +285,10 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // Keep active move visible in the scrollable move sheet.
   useEffect(() => {
     activeMoveBtnRef.current?.scrollIntoView({ block: "nearest" });
   }, [currentPly]);
 
-  // Keyboard navigation (← / → / Home / End / F to flip)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -408,7 +385,7 @@ export default function DashboardPage() {
     setMeta(DEFAULT_META);
     setPendingPromotion(null);
     setClearShapesToken((t) => t + 1);
-    showToast("Reset to starting position");
+    showToast("New starting board");
   }
 
   async function handleImportText(rawText: string) {
@@ -430,7 +407,6 @@ export default function DashboardPage() {
     setPendingPromotion(null);
     setClearShapesToken((t) => t + 1);
 
-    // Also verify against FastAPI python-chess when backend is reachable.
     setImportBusy(true);
     try {
       const verified = await apiFetch<ValidateApiResponse>("/games/validate", {
@@ -439,21 +415,19 @@ export default function DashboardPage() {
         body: JSON.stringify({ text: rawText }),
       });
       setImportBusy(false);
-      const label =
-        verified.kind === "fen"
-          ? "FEN position verified by python-chess."
-          : `Loaded ${verified.ply_count} plies (verified by python-chess).`;
-      setImportNotice({ kind: "ok", text: label });
-      setActivePanel("moves");
-      showToast("Loaded onto board");
-    } catch {
-      setImportBusy(false);
       setImportNotice({
         kind: "ok",
-        text: `Loaded ${Math.max(0, localParsed.timeline.length - 1)} plies on board.`,
+        text:
+          verified.kind === "fen"
+            ? "Position verified."
+            : `Loaded ${verified.ply_count} plies.`,
       });
       setActivePanel("moves");
-      showToast("Loaded onto board");
+      showToast("Game loaded");
+    } catch {
+      setImportBusy(false);
+      setActivePanel("moves");
+      showToast("Game loaded");
     }
   }
 
@@ -461,7 +435,7 @@ export default function DashboardPage() {
     const pgn = buildPgnFromTimeline(timeline, meta);
     const entry: SavedWorkbenchGame = {
       id: `${Date.now()}`,
-      title: meta.title || "Analysis Scratchpad",
+      title: meta.title || "Free Analysis",
       white: meta.white || "White",
       black: meta.black || "Black",
       result: meta.result || "*",
@@ -473,7 +447,7 @@ export default function DashboardPage() {
     const next = [entry, ...savedGames];
     setSavedGames(next);
     persistSavedWorkbenchGames(next);
-    showToast("Saved to workbench");
+    showToast("Saved to notebook");
   }
 
   function openSavedGame(game: SavedWorkbenchGame) {
@@ -540,11 +514,8 @@ export default function DashboardPage() {
     }
 
     setProfileSaving(false);
-    setProfileNotice({
-      kind: "ok",
-      text: "Profile and Lichess handles saved.",
-    });
-    showToast("Profile updated");
+    setProfileNotice({ kind: "ok", text: "Handles updated." });
+    showToast("Handles saved");
   }
 
   async function signOut() {
@@ -553,9 +524,8 @@ export default function DashboardPage() {
     router.refresh();
   }
 
-  // Group plies into full-move rows: [{ moveNumber: 1, white: { ply: 1, san }, black: { ply: 2, san } }, ...]
-  const moveRows = useMemo(() => {
-    const rows: {
+  const movePairs = useMemo(() => {
+    const pairs: {
       moveNumber: number;
       white?: { ply: number; san: string };
       black?: { ply: number; san: string };
@@ -567,20 +537,18 @@ export default function DashboardPage() {
       const san = timeline[ply].san ?? "";
       const isWhiteMove = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
       if (ply === 1 && startTurnIsBlack) {
-        rows.push({ moveNumber: 1, black: { ply, san } });
+        pairs.push({ moveNumber: 1, black: { ply, san } });
         rowIdx = 0;
       } else if (isWhiteMove) {
-        rows.push({ moveNumber: rows.length + 1, white: { ply, san } });
-        rowIdx = rows.length - 1;
+        pairs.push({ moveNumber: pairs.length + 1, white: { ply, san } });
+        rowIdx = pairs.length - 1;
+      } else if (!pairs[rowIdx]) {
+        pairs.push({ moveNumber: 1, black: { ply, san } });
       } else {
-        if (!rows[rowIdx]) {
-          rows.push({ moveNumber: 1, black: { ply, san } });
-        } else {
-          rows[rowIdx].black = { ply, san };
-        }
+        pairs[rowIdx].black = { ply, san };
       }
     }
-    return rows;
+    return pairs;
   }, [timeline]);
 
   const topColor: Color = orientation === "white" ? "black" : "white";
@@ -591,6 +559,8 @@ export default function DashboardPage() {
     topColor === "white" ? boardDerived.materialDiff : -boardDerived.materialDiff;
   const bottomAdv =
     bottomColor === "white" ? boardDerived.materialDiff : -boardDerived.materialDiff;
+  const isTopTurn = boardDerived.turnColor === topColor;
+  const isBottomTurn = boardDerived.turnColor === bottomColor;
 
   const lastMove: [Key, Key] | undefined =
     currentSnap.from && currentSnap.to
@@ -609,15 +579,15 @@ export default function DashboardPage() {
       onSelectPanel={setActivePanel}
       onSignOut={signOut}
     >
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-        {/* Top Workspace Header */}
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        {/* Studio Header */}
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-              {displayName ? `Welcome, ${displayName}` : "Training Workbench"}
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">
+              {displayName ? `Good to see you, ${displayName}` : "Training Studio"}
             </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Play legal moves on the 8×8 board, step through imported PGNs, or import your Lichess studies.
+            <p className="mt-1 text-sm text-slate-500">
+              Explore positions on your board, or jump straight into your Lichess coaching studies.
             </p>
           </div>
 
@@ -626,94 +596,126 @@ export default function DashboardPage() {
               id="new-board-btn"
               type="button"
               onClick={resetToStartingBoard}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-100"
+              className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs ring-1 ring-stone-200/90 transition-colors hover:bg-stone-50"
             >
-              Reset board
-            </button>
-            <button
-              id="flip-board-btn"
-              type="button"
-              onClick={() =>
-                setOrientation((o) => (o === "white" ? "black" : "white"))
-              }
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-100"
-            >
-              Flip ({orientation === "white" ? "White" : "Black"} bottom)
-            </button>
-            <button
-              id="quick-import-btn"
-              type="button"
-              onClick={() => setActivePanel("import")}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-100"
-            >
-              Load PGN / FEN
+              New Board
             </button>
             <Link
               id="go-to-studies-btn"
               href="/studies"
-              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-900/10 transition-colors hover:bg-emerald-700"
             >
-              Lichess Studies &amp; Drill →
+              Drill @{lichessUsername || "NagunV"} Studies →
             </Link>
           </div>
         </div>
 
-        {/* Main 2-Column Workbench Grid */}
-        <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* Left Column: Interactive Chessground Board & Transport Controls */}
+        {/* Actionable Training Shortcuts Strip */}
+        <div className="mb-7 grid gap-3.5 sm:grid-cols-3">
+          <Link
+            href="/studies"
+            className="group flex items-center justify-between rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_26px_-12px_rgba(15,23,42,0.07)] ring-1 ring-stone-200/75 transition-all hover:-translate-y-0.5 hover:ring-emerald-500/50"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-emerald-700">
+                Lichess Study Trainer
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold text-slate-900">
+                {studiesCount > 0
+                  ? `${studiesCount} imported ${studiesCount === 1 ? "study" : "studies"}`
+                  : `Sync @${lichessUsername || "NagunV"}`}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Both-sides repertoire &amp; game drills
+              </p>
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 transition-transform group-hover:translate-x-0.5">
+              →
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setActivePanel("import")}
+            className="group flex items-center justify-between rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_26px_-12px_rgba(15,23,42,0.07)] ring-1 ring-stone-200/75 transition-all hover:-translate-y-0.5 hover:ring-stone-300"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">
+                Game &amp; Position Loader
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold text-slate-900">
+                Paste PGN or FEN
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Verified with python-chess
+              </p>
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-slate-700">
+              +
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActivePanel("profile")}
+            className="group flex items-center justify-between rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_26px_-12px_rgba(15,23,42,0.07)] ring-1 ring-stone-200/75 transition-all hover:-translate-y-0.5 hover:ring-stone-300"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">
+                Connected Handles
+              </p>
+              <p className="mt-0.5 truncate text-sm font-bold text-slate-900">
+                @{lichessUsername || "NagunV"}
+                {coachLichessUsername ? ` · Coach @${coachLichessUsername}` : ""}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {savedGames.length} {savedGames.length === 1 ? "game" : "games"} in notebook
+              </p>
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-xs font-bold text-slate-700">
+              ⚙
+            </span>
+          </button>
+        </div>
+
+        {/* Main Studio Grid */}
+        <div className="grid items-start gap-7 lg:grid-cols-12">
+          {/* Left: Tactile Chessground Stage */}
           <section
             aria-label="Interactive chessboard"
-            className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5 lg:col-span-7"
+            className="rounded-3xl bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-7"
           >
-            {/* Top Player Strip */}
-            <div className="mb-2.5 flex items-center justify-between gap-2">
+            {/* Top Opponent Plaque */}
+            <div className="mx-auto mb-3 flex max-w-[560px] items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className={`h-3.5 w-3.5 shrink-0 rounded-sm border ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
                     topColor === "white"
-                      ? "border-slate-300 bg-white"
-                      : "border-slate-900 bg-slate-900"
+                      ? "bg-stone-100 text-slate-800 ring-1 ring-stone-300"
+                      : "bg-slate-900 text-white"
                   }`}
-                />
+                >
+                  {topColor === "white" ? "W" : "B"}
+                </span>
                 <span className="truncate text-sm font-semibold text-slate-800">
                   {topName}
                 </span>
                 {topAdv > 0 && (
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
                     +{topAdv}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  id="theme-green-btn"
-                  type="button"
-                  onClick={() => setBoardTheme("green")}
-                  title="Tournament green squares"
-                  aria-label="Tournament green board theme"
-                  className={`h-5 w-5 rounded-full border-2 bg-[#739552] transition-transform ${
-                    boardTheme === "green"
-                      ? "scale-110 border-slate-900"
-                      : "border-transparent opacity-70 hover:opacity-100"
-                  }`}
-                />
-                <button
-                  id="theme-brown-btn"
-                  type="button"
-                  onClick={() => setBoardTheme("brown")}
-                  title="Classic wood squares"
-                  aria-label="Classic wood board theme"
-                  className={`h-5 w-5 rounded-full border-2 bg-[#b58863] transition-transform ${
-                    boardTheme === "brown"
-                      ? "scale-110 border-slate-900"
-                      : "border-transparent opacity-70 hover:opacity-100"
-                  }`}
-                />
-              </div>
+              {isTopTurn && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-medium text-slate-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  To move
+                </span>
+              )}
             </div>
 
-            {/* 8x8 Chessground Container + Optional Pawn Promotion Overlay */}
+            {/* Framed 8x8 Board */}
             <div className="relative mx-auto w-full max-w-[560px]">
               <ChessgroundBoard
                 fen={currentSnap.fen}
@@ -731,11 +733,11 @@ export default function DashboardPage() {
                 <div
                   role="dialog"
                   aria-label="Choose promotion piece"
-                  className="absolute inset-0 z-20 flex items-center justify-center rounded-lg bg-slate-950/55 p-4 backdrop-blur-xs"
+                  className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
-                  <div className="w-full max-w-xs rounded-2xl bg-white p-4 shadow-xl">
+                  <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
                     <p className="mb-3 text-center text-sm font-bold text-slate-900">
-                      Promote pawn to
+                      Promote pawn
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       {PROMOTION_CHOICES.map((choice) => (
@@ -750,8 +752,9 @@ export default function DashboardPage() {
                               choice.piece,
                             )
                           }
-                          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-800"
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-stone-50 px-3 py-2.5 text-sm font-semibold text-slate-800 ring-1 ring-stone-200 transition-colors hover:bg-emerald-50 hover:text-emerald-900 hover:ring-emerald-500"
                         >
+                          <span className="text-base">{choice.glyph}</span>
                           {choice.label}
                         </button>
                       ))}
@@ -759,7 +762,7 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => setPendingPromotion(null)}
-                      className="mt-3 w-full py-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                      className="mt-3 w-full py-1 text-xs font-medium text-slate-400 hover:text-slate-700"
                     >
                       Cancel
                     </button>
@@ -768,136 +771,89 @@ export default function DashboardPage() {
               )}
             </div>
 
-            {/* Bottom Player Strip */}
-            <div className="mt-2.5 flex items-center justify-between gap-2">
+            {/* Bottom Player Plaque */}
+            <div className="mx-auto mt-3 flex max-w-[560px] items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className={`h-3.5 w-3.5 shrink-0 rounded-sm border ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
                     bottomColor === "white"
-                      ? "border-slate-300 bg-white"
-                      : "border-slate-900 bg-slate-900"
+                      ? "bg-stone-100 text-slate-800 ring-1 ring-stone-300"
+                      : "bg-slate-900 text-white"
                   }`}
-                />
+                >
+                  {bottomColor === "white" ? "W" : "B"}
+                </span>
                 <span className="truncate text-sm font-semibold text-slate-800">
                   {bottomName}
                 </span>
                 {bottomAdv > 0 && (
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
                     +{bottomAdv}
                   </span>
                 )}
               </div>
 
               <span
-                className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                   boardDerived.inCheck
                     ? "bg-rose-50 text-rose-700"
-                    : "bg-slate-100 text-slate-700"
+                    : isBottomTurn
+                      ? "bg-emerald-50 text-emerald-800"
+                      : "bg-stone-100 text-slate-600"
                 }`}
               >
+                {isBottomTurn && !boardDerived.inCheck && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                )}
                 {boardDerived.statusText}
               </span>
             </div>
 
-            {/* Transport & Board Toolbar */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
-              <div className="flex items-center gap-1">
-                <button
-                  id="ply-first-btn"
-                  type="button"
-                  disabled={currentPly === 0}
-                  onClick={() => setCurrentPly(0)}
-                  title="Start of game (Home)"
-                  aria-label="Go to start"
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  |&lt;
-                </button>
-                <button
-                  id="ply-prev-btn"
-                  type="button"
-                  disabled={currentPly === 0}
-                  onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  title="Previous move (←)"
-                  aria-label="Previous move"
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  &lt;
-                </button>
-                <span className="px-2.5 font-mono text-xs text-slate-500">
-                  Ply {currentPly} / {timeline.length - 1}
-                </span>
-                <button
-                  id="ply-next-btn"
-                  type="button"
-                  disabled={currentPly >= timeline.length - 1}
-                  onClick={() =>
-                    setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
-                  }
-                  title="Next move (→)"
-                  aria-label="Next move"
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  &gt;
-                </button>
-                <button
-                  id="ply-last-btn"
-                  type="button"
-                  disabled={currentPly >= timeline.length - 1}
-                  onClick={() => setCurrentPly(timeline.length - 1)}
-                  title="End of game (End)"
-                  aria-label="Go to end"
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  &gt;|
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  id="clear-arrows-btn"
-                  type="button"
-                  onClick={() => setClearShapesToken((t) => t + 1)}
-                  title="Right-click or drag with right mouse button on the board to draw arrows"
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                >
-                  Clear arrows
-                </button>
-                <button
-                  id="copy-fen-btn"
-                  type="button"
-                  onClick={() => copyToClipboard(currentSnap.fen, "FEN")}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
-                >
-                  Copy FEN
-                </button>
-              </div>
+            {/* Unified Floating Transport & Theme Dock */}
+            <div className="mx-auto max-w-[560px]">
+              <BoardDock
+                canBack={currentPly > 0}
+                canForward={currentPly < timeline.length - 1}
+                onFirst={() => setCurrentPly(0)}
+                onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                onNext={() =>
+                  setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
+                }
+                onLast={() => setCurrentPly(timeline.length - 1)}
+                onFlip={() =>
+                  setOrientation((o) => (o === "white" ? "black" : "white"))
+                }
+                onClearArrows={() => setClearShapesToken((t) => t + 1)}
+                onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
+                theme={boardTheme}
+                onSelectTheme={setBoardTheme}
+              />
             </div>
           </section>
 
-          {/* Right Column: Tabbed Context Panel */}
+          {/* Right: Editorial Coach's Notebook Panel */}
           <section
-            aria-label="Workbench panel"
-            className="rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:col-span-5"
+            aria-label="Studio notebook"
+            className="rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-5"
           >
-            {/* Panel Switcher Tabs */}
+            {/* Clean Pill Switcher */}
             <div
               role="tablist"
-              aria-label="Workbench tabs"
-              className="grid grid-cols-4 gap-1 border-b border-slate-200 bg-slate-50/80 p-1.5 rounded-t-2xl"
+              aria-label="Notebook views"
+              className="mb-5 grid grid-cols-4 gap-1 rounded-2xl bg-stone-100 p-1"
             >
               {(
                 [
-                  { id: "moves", label: "Moves" },
+                  { id: "moves", label: "Notation" },
                   { id: "import", label: "Import" },
                   {
                     id: "saved",
                     label:
                       savedGames.length > 0
-                        ? `Saved (${savedGames.length})`
+                        ? `Saved · ${savedGames.length}`
                         : "Saved",
                   },
-                  { id: "profile", label: "Profile" },
+                  { id: "profile", label: "Handles" },
                 ] as const
               ).map((tab) => {
                 const active = activePanel === tab.id;
@@ -921,403 +877,386 @@ export default function DashboardPage() {
               })}
             </div>
 
-            <div className="p-4 sm:p-5">
-              {/* TAB 1: MOVES & NOTATION */}
-              {activePanel === "moves" && (
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div className="min-w-0">
-                      <h2 className="truncate text-sm font-bold text-slate-900">
-                        {meta.title}
-                      </h2>
-                      <p className="truncate text-xs text-slate-500">
-                        {meta.white} vs. {meta.black}
-                        {meta.eco ? ` · ${meta.eco}` : ""}
-                        {meta.result && meta.result !== "*"
-                          ? ` · ${meta.result}`
-                          : ""}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        id="copy-pgn-btn"
-                        type="button"
-                        onClick={() =>
-                          copyToClipboard(
-                            buildPgnFromTimeline(timeline, meta),
-                            "PGN",
-                          )
-                        }
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                      >
-                        Copy PGN
-                      </button>
-                      <button
-                        id="save-workbench-game-btn"
-                        type="button"
-                        onClick={saveCurrentGameToWorkbench}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-
-                  {moveRows.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center">
-                      <p className="text-sm font-medium text-slate-700">
-                        No moves played yet
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Drag or click a piece on the board, or load a PGN / sample game from the{" "}
-                        <button
-                          type="button"
-                          onClick={() => setActivePanel("import")}
-                          className="font-semibold text-emerald-700 underline underline-offset-2"
-                        >
-                          Import
-                        </button>{" "}
-                        tab.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="max-h-[340px] overflow-y-auto rounded-xl border border-slate-200">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <tbody className="divide-y divide-slate-100">
-                          {moveRows.map((row) => (
-                            <tr key={row.moveNumber} className="hover:bg-slate-50/80">
-                              <td className="w-11 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-400">
-                                {row.moveNumber}.
-                              </td>
-                              <td className="w-1/2 px-1.5 py-1">
-                                {row.white && (
-                                  <button
-                                    ref={
-                                      currentPly === row.white.ply
-                                        ? activeMoveBtnRef
-                                        : null
-                                    }
-                                    type="button"
-                                    onClick={() => setCurrentPly(row.white!.ply)}
-                                    className={`w-full rounded-md px-2 py-1 text-left font-mono font-medium transition-colors ${
-                                      currentPly === row.white.ply
-                                        ? "bg-emerald-600 text-white"
-                                        : "text-slate-800 hover:bg-slate-100"
-                                    }`}
-                                  >
-                                    {row.white.san}
-                                  </button>
-                                )}
-                              </td>
-                              <td className="w-1/2 px-1.5 py-1">
-                                {row.black && (
-                                  <button
-                                    ref={
-                                      currentPly === row.black.ply
-                                        ? activeMoveBtnRef
-                                        : null
-                                    }
-                                    type="button"
-                                    onClick={() => setCurrentPly(row.black!.ply)}
-                                    className={`w-full rounded-md px-2 py-1 text-left font-mono font-medium transition-colors ${
-                                      currentPly === row.black.ply
-                                        ? "bg-emerald-600 text-white"
-                                        : "text-slate-800 hover:bg-slate-100"
-                                    }`}
-                                  >
-                                    {row.black.san}
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  {/* Current FEN Bar */}
-                  <div className="space-y-1">
-                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Current FEN
-                    </span>
-                    <code className="block overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap">
-                      {currentSnap.fen}
-                    </code>
-                  </div>
-
-                  <p className="text-[11px] text-slate-400">
-                    Tip: use <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono">←</kbd>{" "}
-                    <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono">→</kbd> to step moves,{" "}
-                    <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono">F</kbd> to flip, and right-drag on the board to draw coaching arrows.
-                  </p>
-                </div>
-              )}
-
-              {/* TAB 2: QUICK PGN / FEN LOADER */}
-              {activePanel === "import" && (
-                <div className="space-y-4">
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">
-                      Load PGN or FEN
+            {/* VIEW 1: FLOWING FIGURINE NOTATION (NO SPREADSHEET TABLE) */}
+            {activePanel === "moves" && (
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-bold text-slate-900">
+                      {meta.title}
                     </h2>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Paste a full PGN game (Lichess, Chess.com, or study chapter) or a single-line FEN position.
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {meta.white} vs. {meta.black}
+                      {meta.eco ? ` · ${meta.eco}` : ""}
+                      {meta.result && meta.result !== "*"
+                        ? ` · ${meta.result}`
+                        : ""}
                     </p>
                   </div>
 
-                  <textarea
-                    id="pgn-fen-input"
-                    rows={7}
-                    value={importInput}
-                    onChange={(e) => setImportInput(e.target.value)}
-                    placeholder={`[White "You"]\n[Black "Opponent"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...`}
-                    className="w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
-                  />
-
-                  {importNotice && (
-                    <div
-                      role="alert"
-                      className={`rounded-xl border px-3 py-2.5 text-xs ${
-                        importNotice.kind === "error"
-                          ? "border-rose-200 bg-rose-50 text-rose-900"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-900"
-                      }`}
-                    >
-                      {importNotice.text}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
-                      id="load-pgn-fen-btn"
+                      id="copy-pgn-btn"
                       type="button"
-                      disabled={importBusy}
-                      onClick={() => handleImportText(importInput)}
-                      className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                      onClick={() =>
+                        copyToClipboard(
+                          buildPgnFromTimeline(timeline, meta),
+                          "PGN",
+                        )
+                      }
+                      className="rounded-xl bg-stone-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-stone-200/80"
                     >
-                      {importBusy ? "Validating…" : "Load onto Board"}
+                      Copy PGN
                     </button>
-                    {importInput && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImportInput("");
-                          setImportNotice(null);
-                        }}
-                        className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Classic Sample Games for 1-Click Replay */}
-                  <div className="space-y-2 border-t border-slate-100 pt-3.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Sample games to test replay
-                    </p>
-                    {SAMPLE_GAMES.map((sample) => (
-                      <button
-                        key={sample.id}
-                        id={`sample-${sample.id}`}
-                        type="button"
-                        onClick={() => {
-                          setImportInput(sample.pgn);
-                          void handleImportText(sample.pgn);
-                        }}
-                        className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-left transition-colors hover:border-emerald-500 hover:bg-emerald-50/40"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-slate-800">
-                            {sample.title}
-                          </p>
-                          <p className="truncate text-[11px] text-slate-500">
-                            {sample.subtitle}
-                          </p>
-                        </div>
-                        <span className="ml-2 shrink-0 text-xs font-semibold text-emerald-700">
-                          Load →
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: SAVED WORKBENCH GAMES */}
-              {activePanel === "saved" && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900">
-                        Saved Workbench Games
-                      </h2>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Games saved from the board for quick local replay.
-                      </p>
-                    </div>
                     <button
+                      id="save-workbench-game-btn"
                       type="button"
                       onClick={saveCurrentGameToWorkbench}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
                     >
-                      + Save current
+                      Save
                     </button>
                   </div>
+                </div>
 
-                  {savedGames.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center">
-                      <p className="text-sm font-medium text-slate-700">
-                        No saved games yet
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Play or import a PGN on the board and click <strong>Save</strong> to keep it here.
-                      </p>
-                    </div>
-                  ) : (
-                    <ul className="max-h-[380px] space-y-2 overflow-y-auto">
-                      {savedGames.map((g) => (
-                        <li
-                          key={g.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:border-slate-300"
+                {movePairs.length === 0 ? (
+                  <div className="rounded-2xl bg-[#faf9f5] px-5 py-10 text-center ring-1 ring-stone-200/70">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Make a move on the board to begin
+                    </p>
+                    <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-slate-500">
+                      Drag pieces freely to explore variations, right-drag to sketch arrows, or{" "}
+                      <button
+                        type="button"
+                        onClick={() => setActivePanel("import")}
+                        className="font-semibold text-emerald-700 underline underline-offset-2"
+                      >
+                        paste a PGN
+                      </button>
+                      .
+                    </p>
+                  </div>
+                ) : (
+                  <div className="max-h-[410px] overflow-y-auto rounded-2xl bg-[#faf9f5] p-3.5 ring-1 ring-stone-200/75">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      {movePairs.map((pair) => (
+                        <div
+                          key={pair.moveNumber}
+                          className="inline-flex items-center gap-1 rounded-xl bg-white/80 px-2 py-1 ring-1 ring-stone-200/60"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-slate-900">
-                              {g.title}
-                            </p>
-                            <p className="truncate text-[11px] text-slate-500">
-                              {g.white} vs. {g.black} · {g.plyCount} plies
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="pr-0.5 font-mono text-[11px] text-slate-400">
+                            {pair.moveNumber}.
+                          </span>
+                          {pair.white && (
                             <button
+                              ref={
+                                currentPly === pair.white.ply
+                                  ? activeMoveBtnRef
+                                  : null
+                              }
                               type="button"
-                              onClick={() => openSavedGame(g)}
-                              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                              onClick={() => setCurrentPly(pair.white!.ply)}
+                              className={`rounded-lg px-2 py-0.5 text-[13px] font-semibold tracking-tight transition-all ${
+                                currentPly === pair.white.ply
+                                  ? "bg-emerald-600 text-white shadow-xs"
+                                  : "text-slate-800 hover:bg-stone-100"
+                              }`}
                             >
-                              Open
+                              {formatFigurineSan(pair.white.san)}
                             </button>
+                          )}
+                          {pair.black && (
                             <button
+                              ref={
+                                currentPly === pair.black.ply
+                                  ? activeMoveBtnRef
+                                  : null
+                              }
                               type="button"
-                              onClick={() => deleteSavedGame(g.id)}
-                              aria-label={`Delete ${g.title}`}
-                              className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              onClick={() => setCurrentPly(pair.black!.ply)}
+                              className={`rounded-lg px-2 py-0.5 text-[13px] font-semibold tracking-tight transition-all ${
+                                currentPly === pair.black.ply
+                                  ? "bg-emerald-600 text-white shadow-xs"
+                                  : "text-slate-800 hover:bg-stone-100"
+                              }`}
                             >
-                              Delete
+                              {formatFigurineSan(pair.black.san)}
                             </button>
-                          </div>
-                        </li>
+                          )}
+                        </div>
                       ))}
-                    </ul>
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-slate-400">
+                  Keyboard: <kbd className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-slate-600">←</kbd>{" "}
+                  <kbd className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-slate-600">→</kbd> step moves ·{" "}
+                  <kbd className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-slate-600">F</kbd> flip board · Right-drag to draw arrows.
+                </p>
+              </div>
+            )}
+
+            {/* VIEW 2: PGN / FEN LOADER */}
+            {activePanel === "import" && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Load a Game or Position
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Paste any PGN or single-line FEN string.
+                  </p>
+                </div>
+
+                <textarea
+                  id="pgn-fen-input"
+                  rows={6}
+                  value={importInput}
+                  onChange={(e) => setImportInput(e.target.value)}
+                  placeholder={`1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 ...`}
+                  className="w-full rounded-2xl border border-stone-300 bg-[#faf9f5] p-3.5 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
+                />
+
+                {importNotice && (
+                  <div
+                    role="alert"
+                    className={`rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                      importNotice.kind === "error"
+                        ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
+                        : "bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200"
+                    }`}
+                  >
+                    {importNotice.text}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    id="load-pgn-fen-btn"
+                    type="button"
+                    disabled={importBusy}
+                    onClick={() => handleImportText(importInput)}
+                    className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {importBusy ? "Validating…" : "Open on Board"}
+                  </button>
+                  {importInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportInput("");
+                        setImportNotice(null);
+                      }}
+                      className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-medium text-slate-600 hover:bg-stone-200/80"
+                    >
+                      Clear
+                    </button>
                   )}
                 </div>
-              )}
 
-              {/* TAB 4: COACH & PROFILE HANDLES */}
-              {activePanel === "profile" && (
-                <form onSubmit={saveProfileSettings} className="space-y-4">
+                <div className="space-y-2 pt-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Classic Model Games
+                  </p>
+                  {SAMPLE_GAMES.map((sample) => (
+                    <button
+                      key={sample.id}
+                      id={`sample-${sample.id}`}
+                      type="button"
+                      onClick={() => {
+                        setImportInput(sample.pgn);
+                        void handleImportText(sample.pgn);
+                      }}
+                      className="flex w-full items-center justify-between rounded-2xl bg-[#faf9f5] px-3.5 py-3 text-left ring-1 ring-stone-200/80 transition-all hover:bg-emerald-50/40 hover:ring-emerald-500/50"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-slate-800">
+                          {sample.title}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          {sample.subtitle}
+                        </p>
+                      </div>
+                      <span className="ml-2 shrink-0 text-xs font-semibold text-emerald-700">
+                        Open →
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 3: SAVED NOTEBOOK */}
+            {activePanel === "saved" && (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">
-                      Coach &amp; Lichess Handles
+                    <h2 className="text-base font-bold text-slate-900">
+                      Studio Notebook
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Used when importing your own Lichess games/studies and your coach&apos;s Lichess studies.
+                      Saved board analyses &amp; games.
                     </p>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="profile-display-name"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Display name
-                    </label>
-                    <input
-                      id="profile-display-name"
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="e.g. NagunV"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="profile-lichess-username"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Your Lichess username
-                    </label>
-                    <input
-                      id="profile-lichess-username"
-                      type="text"
-                      value={lichessUsername}
-                      onChange={(e) => setLichessUsername(e.target.value)}
-                      placeholder="e.g. DrNykterstein"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="profile-coach-username"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Coach&apos;s Lichess username
-                    </label>
-                    <input
-                      id="profile-coach-username"
-                      type="text"
-                      value={coachLichessUsername}
-                      onChange={(e) => setCoachLichessUsername(e.target.value)}
-                      placeholder="Single coach handle for study imports"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
-                    />
-                  </div>
-
-                  {profileNotice && (
-                    <div
-                      role="alert"
-                      className={`rounded-xl border px-3 py-2 text-xs ${
-                        profileNotice.kind === "error"
-                          ? "border-rose-200 bg-rose-50 text-rose-900"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-900"
-                      }`}
-                    >
-                      {profileNotice.text}
-                    </div>
-                  )}
-
-                  {profilesTableReady === false && (
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
-                      Handles are currently saved to your Supabase Auth profile. Run{" "}
-                      <code className="font-mono">supabase/migrations/*.sql</code> in your Supabase SQL Editor when ready to enable the <code className="font-mono">profiles</code> table.
-                    </p>
-                  )}
-
                   <button
-                    id="save-profile-btn"
-                    type="submit"
-                    disabled={profileSaving}
-                    className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                    type="button"
+                    onClick={saveCurrentGameToWorkbench}
+                    className="rounded-xl bg-stone-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-stone-200/80"
                   >
-                    {profileSaving ? "Saving…" : "Save handles"}
+                    + Save current
                   </button>
-                </form>
-              )}
-            </div>
+                </div>
+
+                {savedGames.length === 0 ? (
+                  <div className="rounded-2xl bg-[#faf9f5] px-5 py-10 text-center ring-1 ring-stone-200/70">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Your notebook is empty
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Click <strong>Save</strong> on any game to keep a copy here.
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="max-h-[390px] space-y-2 overflow-y-auto">
+                    {savedGames.map((g) => (
+                      <li
+                        key={g.id}
+                        className="flex items-center justify-between gap-2 rounded-2xl bg-[#faf9f5] p-3.5 ring-1 ring-stone-200/80"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-slate-900">
+                            {g.title}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {g.white} vs. {g.black} · {g.plyCount} plies
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openSavedGame(g)}
+                            className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteSavedGame(g.id)}
+                            aria-label={`Delete ${g.title}`}
+                            className="rounded-xl px-2 py-1.5 text-xs text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* VIEW 4: HANDLES */}
+            {activePanel === "profile" && (
+              <form onSubmit={saveProfileSettings} className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Lichess &amp; Coach Handles
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Pre-fills your study importer and profile across the portal.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-display-name"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Display name
+                  </label>
+                  <input
+                    id="profile-display-name"
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="e.g. NagunV"
+                    className="w-full rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-lichess-username"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Your Lichess username
+                  </label>
+                  <input
+                    id="profile-lichess-username"
+                    type="text"
+                    value={lichessUsername}
+                    onChange={(e) => setLichessUsername(e.target.value)}
+                    placeholder="NagunV"
+                    className="w-full rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-coach-username"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Coach&apos;s Lichess username
+                  </label>
+                  <input
+                    id="profile-coach-username"
+                    type="text"
+                    value={coachLichessUsername}
+                    onChange={(e) => setCoachLichessUsername(e.target.value)}
+                    placeholder="Optional coach handle"
+                    className="w-full rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-600/10"
+                  />
+                </div>
+
+                {profileNotice && (
+                  <div
+                    role="alert"
+                    className={`rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                      profileNotice.kind === "error"
+                        ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
+                        : "bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200"
+                    }`}
+                  >
+                    {profileNotice.text}
+                  </div>
+                )}
+
+                {profilesTableReady === false && (
+                  <p className="rounded-xl bg-amber-50/80 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900 ring-1 ring-amber-200/80">
+                    Saved to your cloud Auth profile. Apply{" "}
+                    <code className="font-mono">supabase/migrations/*.sql</code> in Supabase SQL Editor anytime to enable dedicated database tables.
+                  </p>
+                )}
+
+                <button
+                  id="save-profile-btn"
+                  type="submit"
+                  disabled={profileSaving}
+                  className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {profileSaving ? "Saving…" : "Save Handles"}
+                </button>
+              </form>
+            )}
           </section>
         </div>
 
-        {/* Non-intrusive Toast Feedback */}
         {toast && (
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 right-4 z-40 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg lg:bottom-6 lg:right-6"
+            className="fixed bottom-20 right-4 z-40 rounded-2xl bg-[#0e1412] px-4 py-2.5 text-xs font-medium text-white shadow-xl lg:bottom-6 lg:right-6"
           >
             {toast}
           </div>

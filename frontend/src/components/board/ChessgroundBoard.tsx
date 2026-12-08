@@ -7,7 +7,7 @@ import type { Config } from "@lichess-org/chessground/config";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 
-export type BoardTheme = "green" | "brown";
+export type BoardTheme = "jade" | "green" | "brown";
 
 export interface ChessgroundBoardProps {
   fen: string;
@@ -17,11 +17,18 @@ export interface ChessgroundBoardProps {
   lastMove?: [Key, Key];
   inCheck: boolean;
   theme?: BoardTheme;
+  frameless?: boolean;
   autoShapes?: DrawShape[];
   clearShapesToken?: number;
   syncToken?: number;
   onMove: (orig: Key, dest: Key) => void;
 }
+
+const THEME_CLASS: Record<BoardTheme, string> = {
+  jade: "cg-theme-jade",
+  green: "cg-theme-green",
+  brown: "cg-theme-brown",
+};
 
 export function ChessgroundBoard({
   fen,
@@ -30,7 +37,8 @@ export function ChessgroundBoard({
   dests,
   lastMove,
   inCheck,
-  theme = "green",
+  theme = "jade",
+  frameless = false,
   autoShapes = [],
   clearShapesToken = 0,
   syncToken = 0,
@@ -44,7 +52,6 @@ export function ChessgroundBoard({
     onMoveRef.current = onMove;
   }, [onMove]);
 
-  // Mount Chessground once and keep its bounds synced on container resize.
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -89,11 +96,9 @@ export function ChessgroundBoard({
       api.destroy();
       apiRef.current = null;
     };
-    // Initial mount only; subsequent updates go through api.set() below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push board state updates (and snap back rejected drill moves via syncToken).
   useEffect(() => {
     const api = apiRef.current;
     if (!api) return;
@@ -118,20 +123,25 @@ export function ChessgroundBoard({
     });
   }, [fen, orientation, turnColor, dests, lastMove, inCheck, autoShapes, syncToken]);
 
-  // Allow parent toolbar to clear user-drawn coaching arrows/circles on demand.
   useEffect(() => {
     if (clearShapesToken > 0) {
       apiRef.current?.setShapes([]);
     }
   }, [clearShapesToken]);
 
-  return (
+  const innerBoard = (
     <div
-      className={`relative aspect-square w-full overflow-hidden rounded-lg border border-slate-300 shadow-sm ${
-        theme === "green" ? "cg-theme-green" : "cg-theme-brown"
-      }`}
+      className={`relative aspect-square w-full overflow-hidden rounded-lg ${THEME_CLASS[theme]}`}
     >
-      <div ref={hostRef} id="chessground-board" className="cg-wrap h-full w-full" />
+      <div ref={hostRef} className="cg-wrap h-full w-full" />
+    </div>
+  );
+
+  if (frameless) return innerBoard;
+
+  return (
+    <div className="rounded-2xl bg-[#18201d] p-2 shadow-[0_18px_38px_-16px_rgba(12,18,16,0.42)] sm:p-2.5">
+      {innerBoard}
     </div>
   );
 }

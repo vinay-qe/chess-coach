@@ -123,3 +123,23 @@ export function persistSavedWorkbenchGames(games: SavedWorkbenchGame[]): void {
     // Ignore storage quota errors
   }
 }
+
+const FIGURINE_MAP: Record<string, string> = {
+  K: "♔",
+  Q: "♕",
+  R: "♖",
+  B: "♗",
+  N: "♘",
+};
+
+/** Render SAN using crisp non-emoji chess figurines (e.g. Nf3 -> ♘f3, b8=Q -> b8=♕). */
+export function formatFigurineSan(san: string): string {
+  if (!san) return san;
+  let out = san;
+  if (out[0] in FIGURINE_MAP) {
+    out = FIGURINE_MAP[out[0]] + out.slice(1);
+  }
+  out = out.replace(/=([QRBN])/, (_, p: string) => `=${FIGURINE_MAP[p] ?? p}`);
+  return out;
+}
+
