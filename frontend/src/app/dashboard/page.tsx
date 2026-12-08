@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -24,6 +25,7 @@ import {
   toDests,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
+import { loadStoredStudies } from "@/lib/chess/studies";
 
 interface PlySnapshot {
   fen: string;
@@ -204,6 +206,7 @@ export default function DashboardPage() {
     text: string;
   } | null>(null);
   const [savedGames, setSavedGames] = useState<SavedWorkbenchGame[]>([]);
+  const [studiesCount, setStudiesCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeMoveBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -220,8 +223,24 @@ export default function DashboardPage() {
     let active = true;
 
     async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const requestedPanel = params.get("panel");
+      if (
+        active &&
+        (requestedPanel === "moves" ||
+          requestedPanel === "import" ||
+          requestedPanel === "saved" ||
+          requestedPanel === "profile")
+      ) {
+        setActivePanel(requestedPanel);
+      }
+
       const localSaved = loadSavedWorkbenchGames();
-      if (active) setSavedGames(localSaved);
+      const localStudies = loadStoredStudies();
+      if (active) {
+        setSavedGames(localSaved);
+        setStudiesCount(localStudies.length);
+      }
 
       apiFetch<{ id: string; email: string | null }>("/me")
         .then((me) => {
@@ -245,7 +264,9 @@ export default function DashboardPage() {
         (typeof metaData.display_name === "string" && metaData.display_name.trim()) ||
         (user.email ? user.email.split("@")[0] : "Player");
       const fallbackLichess =
-        typeof metaData.lichess_username === "string" ? metaData.lichess_username : "";
+        (typeof metaData.lichess_username === "string" &&
+          metaData.lichess_username.trim()) ||
+        "NagunV";
       const fallbackCoach =
         typeof metaData.coach_lichess_username === "string"
           ? metaData.coach_lichess_username
@@ -581,8 +602,10 @@ export default function DashboardPage() {
       displayName={displayName}
       email={userEmail}
       backendState={backendState}
+      currentSection="dashboard"
       activePanel={activePanel}
       savedCount={savedGames.length}
+      studiesCount={studiesCount}
       onSelectPanel={setActivePanel}
       onSignOut={signOut}
     >
@@ -594,7 +617,7 @@ export default function DashboardPage() {
               {displayName ? `Welcome, ${displayName}` : "Training Workbench"}
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Play legal moves on the 8×8 board, step through imported PGNs, or configure your Lichess &amp; coach handles.
+              Play legal moves on the 8×8 board, step through imported PGNs, or import your Lichess studies.
             </p>
           </div>
 
@@ -621,10 +644,17 @@ export default function DashboardPage() {
               id="quick-import-btn"
               type="button"
               onClick={() => setActivePanel("import")}
-              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-100"
             >
               Load PGN / FEN
             </button>
+            <Link
+              id="go-to-studies-btn"
+              href="/studies"
+              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+            >
+              Lichess Studies &amp; Drill →
+            </Link>
           </div>
         </div>
 

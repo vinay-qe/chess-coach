@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 
 export type ActivePanel = "moves" | "import" | "saved" | "profile";
 
@@ -13,9 +14,11 @@ interface AppShellProps {
   displayName: string;
   email: string | null;
   backendState: BackendConnectionState;
-  activePanel: ActivePanel;
-  savedCount: number;
-  onSelectPanel: (panel: ActivePanel) => void;
+  currentSection?: "dashboard" | "studies";
+  activePanel?: ActivePanel;
+  savedCount?: number;
+  studiesCount?: number;
+  onSelectPanel?: (panel: ActivePanel) => void;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -24,7 +27,6 @@ const KNIGHT_PATH =
   "M19 22H5v-2h14v2M17.16 8.26A4.96 4.96 0 0 0 15 5.19V3h-3v2.26c-1.16.32-2.22.97-3.04 1.88L6.5 9.83c-.64.7-.99 1.61-.99 2.56V14h3.5l1.5-2h2.5l-1.5 4.5H7v2h11v-2h-1.88l1.64-4.92c.38-1.14.12-2.4-.6-3.32Z";
 
 const UPCOMING_MODULES = [
-  { id: "studies", label: "Studies & Drill", tag: "Next" },
   { id: "engine", label: "Stockfish Review", tag: "Phase 2" },
   { id: "scan", label: "Score Sheet Scan", tag: "Phase 3" },
   { id: "puzzles", label: "Blunder Puzzles", tag: "Phase 4" },
@@ -34,15 +36,17 @@ export function AppShell({
   displayName,
   email,
   backendState,
-  activePanel,
-  savedCount,
+  currentSection = "dashboard",
+  activePanel = "moves",
+  savedCount = 0,
+  studiesCount = 0,
   onSelectPanel,
   onSignOut,
   children,
 }: AppShellProps) {
   const initial = (displayName || email || "C").trim().charAt(0).toUpperCase();
 
-  const navItems: {
+  const dashboardPanels: {
     id: ActivePanel;
     label: string;
     shortLabel: string;
@@ -93,13 +97,21 @@ export function AppShell({
     },
   ];
 
+  const studiesIcon = (
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+    </svg>
+  );
+
+  const isStudiesActive = currentSection === "studies";
+
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 lg:flex-row">
       {/* Desktop Dark Slate Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-slate-800/80 lg:bg-slate-950 lg:px-4 lg:py-5 lg:text-slate-200">
         <div className="space-y-7">
           {/* Brand */}
-          <div className="flex items-center gap-3 px-2">
+          <Link href="/dashboard" className="flex items-center gap-3 px-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d={KNIGHT_PATH} />
@@ -111,31 +123,75 @@ export function AppShell({
                 Training Portal
               </p>
             </div>
-          </div>
+          </Link>
 
           {/* Active Workspace Nav */}
           <nav aria-label="Primary workspace navigation" className="space-y-1">
             <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Workspace
             </p>
-            {navItems.map((item) => {
-              const active = activePanel === item.id;
+
+            {/* Lichess Studies & Drill Route */}
+            <Link
+              id="nav-studies"
+              href="/studies"
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                isStudiesActive
+                  ? "bg-emerald-600/15 text-emerald-300"
+                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <span className={isStudiesActive ? "text-emerald-400" : "text-slate-400"}>
+                  {studiesIcon}
+                </span>
+                Studies &amp; Drill
+              </span>
+              {studiesCount > 0 && (
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                  {studiesCount}
+                </span>
+              )}
+            </Link>
+
+            {dashboardPanels.map((item) => {
+              const active = currentSection === "dashboard" && activePanel === item.id;
+              if (currentSection === "dashboard" && onSelectPanel) {
+                return (
+                  <button
+                    key={item.id}
+                    id={`nav-${item.id}`}
+                    type="button"
+                    onClick={() => onSelectPanel(item.id)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                      active
+                        ? "bg-emerald-600/15 text-emerald-300"
+                        : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span className={active ? "text-emerald-400" : "text-slate-400"}>
+                        {item.icon}
+                      </span>
+                      {item.label}
+                    </span>
+                    {item.badge !== undefined && (
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              }
               return (
-                <button
+                <Link
                   key={item.id}
                   id={`nav-${item.id}`}
-                  type="button"
-                  onClick={() => onSelectPanel(item.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-                    active
-                      ? "bg-emerald-600/15 text-emerald-300"
-                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }`}
+                  href={`/dashboard?panel=${item.id}`}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-slate-900 hover:text-white"
                 >
                   <span className="flex items-center gap-2.5">
-                    <span className={active ? "text-emerald-400" : "text-slate-400"}>
-                      {item.icon}
-                    </span>
+                    <span className="text-slate-400">{item.icon}</span>
                     {item.label}
                   </span>
                   {item.badge !== undefined && (
@@ -143,12 +199,12 @@ export function AppShell({
                       {item.badge}
                     </span>
                   )}
-                </button>
+                </Link>
               );
             })}
           </nav>
 
-          {/* Upcoming Phase Modules (honest roadmap status, no dead links) */}
+          {/* Upcoming Phase Modules */}
           <div className="space-y-1">
             <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Roadmap Modules
@@ -259,28 +315,47 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1.5 py-1.5 backdrop-blur-md lg:hidden"
       >
-        {navItems.map((item) => {
-          const active = activePanel === item.id;
+        <Link
+          id="mobile-nav-studies"
+          href="/studies"
+          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition-colors ${
+            isStudiesActive ? "text-emerald-700" : "text-slate-500 hover:text-slate-900"
+          }`}
+        >
+          {studiesIcon}
+          <span>Studies</span>
+        </Link>
+
+        {dashboardPanels.map((item) => {
+          const active = currentSection === "dashboard" && activePanel === item.id;
+          if (currentSection === "dashboard" && onSelectPanel) {
+            return (
+              <button
+                key={item.id}
+                id={`mobile-nav-${item.id}`}
+                type="button"
+                onClick={() => onSelectPanel(item.id)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition-colors ${
+                  active ? "text-emerald-700" : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                {item.icon}
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          }
           return (
-            <button
+            <Link
               key={item.id}
               id={`mobile-nav-${item.id}`}
-              type="button"
-              onClick={() => onSelectPanel(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
-                active ? "text-emerald-700" : "text-slate-500 hover:text-slate-900"
-              }`}
+              href={`/dashboard?panel=${item.id}`}
+              className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-500 transition-colors hover:text-slate-900"
             >
               {item.icon}
               <span>{item.shortLabel}</span>
-              {item.badge !== undefined && (
-                <span className="absolute right-3 top-1 rounded-full bg-emerald-600 px-1.5 font-mono text-[9px] text-white">
-                  {item.badge}
-                </span>
-              )}
-            </button>
+            </Link>
           );
         })}
       </nav>

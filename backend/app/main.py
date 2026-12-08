@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import games, health
+from app.api.v1 import games, health, studies
 from app.core.config import get_settings
 
 
@@ -16,6 +16,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(games.router, prefix="/api/v1")
+    app.include_router(studies.router, prefix="/api/v1")
     return app
 
 

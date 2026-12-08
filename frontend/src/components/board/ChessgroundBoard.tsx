@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Chessground } from "@lichess-org/chessground";
 import type { Api } from "@lichess-org/chessground/api";
 import type { Config } from "@lichess-org/chessground/config";
+import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 
 export type BoardTheme = "green" | "brown";
@@ -16,7 +17,9 @@ export interface ChessgroundBoardProps {
   lastMove?: [Key, Key];
   inCheck: boolean;
   theme?: BoardTheme;
+  autoShapes?: DrawShape[];
   clearShapesToken?: number;
+  syncToken?: number;
   onMove: (orig: Key, dest: Key) => void;
 }
 
@@ -28,7 +31,9 @@ export function ChessgroundBoard({
   lastMove,
   inCheck,
   theme = "green",
+  autoShapes = [],
   clearShapesToken = 0,
+  syncToken = 0,
   onMove,
 }: ChessgroundBoardProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -67,6 +72,7 @@ export function ChessgroundBoard({
         enabled: true,
         visible: true,
         eraseOnMovablePieceClick: true,
+        autoShapes,
       },
     };
 
@@ -87,7 +93,7 @@ export function ChessgroundBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push board state updates without destroying DOM / losing drag responsiveness.
+  // Push board state updates (and snap back rejected drill moves via syncToken).
   useEffect(() => {
     const api = apiRef.current;
     if (!api) return;
@@ -106,10 +112,13 @@ export function ChessgroundBoard({
           after: (orig, dest) => onMoveRef.current(orig, dest),
         },
       },
+      drawable: {
+        autoShapes,
+      },
     });
-  }, [fen, orientation, turnColor, dests, lastMove, inCheck]);
+  }, [fen, orientation, turnColor, dests, lastMove, inCheck, autoShapes, syncToken]);
 
-  // Allow parent toolbar to clear drawn coaching arrows/circles on demand.
+  // Allow parent toolbar to clear user-drawn coaching arrows/circles on demand.
   useEffect(() => {
     if (clearShapesToken > 0) {
       apiRef.current?.setShapes([]);
