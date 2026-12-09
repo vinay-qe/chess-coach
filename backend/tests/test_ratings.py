@@ -39,14 +39,14 @@ def test_cfc_lookup_success() -> None:
 def test_fide_lookup_success() -> None:
     mock_resp = MagicMock()
     mock_resp.status_code = 200
-    mock_resp.text = """
-    <html>
-      <div class="profile-top-title">Carlsen, Magnus</div>
-      <div class="profile-top-rating-data profile-top-rating-data_gray"><span>std</span><br/>2831</div>
-      <div class="profile-top-rating-data profile-top-rating-data_red"><span>rapid</span><br/>2820</div>
-      <div class="profile-top-rating-data profile-top-rating-data_blue"><span>blitz</span><br/>2888</div>
-    </html>
-    """
+    mock_resp.json.return_value = {
+        "id": 1503014,
+        "name": "Carlsen, Magnus",
+        "federation": "NOR",
+        "standard": 2831,
+        "rapid": 2820,
+        "blitz": 2888,
+    }
 
     with patch("app.api.v1.ratings.httpx.Client") as mock_client:
         mock_client.return_value.__enter__.return_value.get.return_value = mock_resp

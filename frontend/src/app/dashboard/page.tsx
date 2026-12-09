@@ -183,13 +183,70 @@ export default function DashboardPage() {
     }
   }
 
+  function getFedEntry(
+    cfg: OtbRatingConfig,
+    fed: "CFC" | "FIDE",
+  ): {
+    playerId?: string;
+    playerName?: string;
+    rating: number | null;
+    targetRating: number | null;
+  } {
+    if (cfg.byFederation?.[fed]) {
+      return cfg.byFederation[fed]!;
+    }
+    if (cfg.federation === fed) {
+      return {
+        playerId: cfg.playerId,
+        playerName: cfg.playerName,
+        rating: cfg.rating,
+        targetRating: cfg.targetRating,
+      };
+    }
+    return { rating: null, targetRating: null };
+  }
+
+  function switchOtbFederation(nextFed: "CFC" | "FIDE") {
+    const entry = getFedEntry(otb, nextFed);
+    setOtbDraftFed(nextFed);
+    setOtbDraftId(entry.playerId ?? "");
+    setOtbDraftName(entry.playerName ?? "");
+    setOtbDraftRating(entry.rating !== null ? String(entry.rating) : "");
+    setOtbDraftTarget(
+      entry.targetRating !== null ? String(entry.targetRating) : "",
+    );
+    setOtbVerifiedName(
+      entry.playerId && entry.playerName ? entry.playerName : null,
+    );
+    setOtbNameMismatch(false);
+    setOtbOwnershipConfirmed(false);
+    setOtbLookupError(null);
+  }
+
   function clearOtbRating() {
+    const nextByFed = {
+      ...(otb.byFederation ?? {
+        [otb.federation]: {
+          playerId: otb.playerId,
+          playerName: otb.playerName,
+          rating: otb.rating,
+          targetRating: otb.targetRating,
+        },
+      }),
+      [otbDraftFed]: {
+        playerId: undefined,
+        playerName: undefined,
+        rating: null,
+        targetRating: null,
+      },
+    };
     const cleared: OtbRatingConfig = {
       federation: otbDraftFed,
       playerId: undefined,
       playerName: undefined,
       rating: null,
       targetRating: null,
+      byFederation: nextByFed,
     };
     setOtb(cleared);
     saveOtbConfig(cleared);
@@ -214,8 +271,7 @@ export default function DashboardPage() {
     }
     const parsedRating = Number.parseInt(otbDraftRating, 10);
     const parsedTarget = Number.parseInt(otbDraftTarget, 10);
-    const next: OtbRatingConfig = {
-      federation: otbDraftFed,
+    const entry = {
       playerId: otbDraftId.trim() || undefined,
       playerName: otbDraftName.trim() || undefined,
       rating:
@@ -230,6 +286,22 @@ export default function DashboardPage() {
         parsedTarget <= 3500
           ? parsedTarget
           : null,
+    };
+    const nextByFed = {
+      ...(otb.byFederation ?? {
+        [otb.federation]: {
+          playerId: otb.playerId,
+          playerName: otb.playerName,
+          rating: otb.rating,
+          targetRating: otb.targetRating,
+        },
+      }),
+      [otbDraftFed]: entry,
+    };
+    const next: OtbRatingConfig = {
+      federation: otbDraftFed,
+      ...entry,
+      byFederation: nextByFed,
     };
     setOtb(next);
     saveOtbConfig(next);
@@ -370,13 +442,9 @@ export default function DashboardPage() {
                   <select
                     aria-label="Federation"
                     value={otbDraftFed}
-                    onChange={(e) => {
-                      setOtbDraftFed(e.target.value as "CFC" | "FIDE");
-                      setOtbVerifiedName(null);
-                      setOtbNameMismatch(false);
-                      setOtbOwnershipConfirmed(false);
-                      setOtbLookupError(null);
-                    }}
+                    onChange={(e) =>
+                      switchOtbFederation(e.target.value as "CFC" | "FIDE")
+                    }
                     className="rounded-md border border-slate-300 px-1 py-0.5 text-xs font-semibold"
                   >
                     <option value="CFC">CFC</option>

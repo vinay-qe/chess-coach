@@ -70,18 +70,18 @@ def _lookup_cfc(player_id: str) -> RatingLookupResponse:
 
 
 def _lookup_fide(player_id: str) -> RatingLookupResponse:
-    url = f"https://ratings.fide.com/profile/{player_id}"
+    lichess_fide_url = f"https://lichess.org/api/fide/player/{player_id}"
     try:
         with httpx.Client(
             timeout=10.0,
             follow_redirects=True,
-            headers={"User-Agent": USER_AGENT},
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         ) as client:
-            res = client.get(url)
+            res = client.get(lichess_fide_url)
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"Could not reach FIDE ratings site (you can still enter your rating manually): {exc}",
+            detail=f"Could not reach FIDE rating lookup service (you can still enter your rating manually): {exc}",
         ) from exc
 
     if res.status_code == 404:
@@ -89,48 +89,22 @@ def _lookup_fide(player_id: str) -> RatingLookupResponse:
     if res.status_code != 200:
         raise HTTPException(
             status_code=502,
-            detail=f"FIDE ratings site returned {res.status_code}.",
+            detail=f"FIDE rating lookup returned {res.status_code}.",
         )
 
-    html = res.text
-    title_match = re.search(
-        r'class="profile-top-title"[^>]*>\s*([^<]+?)\s*<', html, re.IGNORECASE
-    )
-    if not title_match:
-        title_match = re.search(r"<title>\s*([^<]+?)\s*</title>", html, re.IGNORECASE)
-    raw_name = title_match.group(1).strip() if title_match else f"FIDE #{player_id}"
-    name = re.sub(r"\s*[-|]\s*FIDE.*$", "", raw_name, flags=re.IGNORECASE).strip()
-
-    def _extract_fide_block(kind: str) -> int | None:
-        m = re.search(
-            rf"profile-top-rating-data_{kind}[^>]*>.*?<br\s*/?>\s*(\d{{3,4}})",
-            html,
-            re.IGNORECASE | re.DOTALL,
-        )
-        if m:
-            return _parse_int_or_none(m.group(1))
-        m2 = re.search(
-            rf"{kind}\s*</[^>]+>\s*<[^>]+>\s*(\d{{3,4}})",
-            html,
-            re.IGNORECASE | re.DOTALL,
-        )
-        return _parse_int_or_none(m2.group(1)) if m2 else None
-
-    std = _extract_fide_block("gray") or _extract_fide_block("std")
-    rapid = _extract_fide_block("red") or _extract_fide_block("rapid")
-    blitz = _extract_fide_block("blue") or _extract_fide_block("blitz")
-
-    if not name or ("not found" in name.lower() and std is None and rapid is None):
+    data = res.json()
+    if not isinstance(data, dict) or not data.get("id"):
         raise HTTPException(status_code=404, detail=f"FIDE ID {player_id} not found.")
 
+    name = str(data.get("name") or "").strip() or f"FIDE #{player_id}"
     return RatingLookupResponse(
         federation="FIDE",
-        player_id=player_id,
+        player_id=str(data.get("id")),
         name=name,
-        standard_rating=std,
-        quick_rating=rapid,
-        blitz_rating=blitz,
-        fide_id=player_id,
+        standard_rating=_parse_int_or_none(data.get("standard")),
+        quick_rating=_parse_int_or_none(data.get("rapid")),
+        blitz_rating=_parse_int_or_none(data.get("blitz")),
+        fide_id=str(data.get("id")),
     )
 
 
