@@ -1,6 +1,6 @@
 // Phase 0 service worker: makes the app installable and caches static assets only.
 // API and Supabase requests are never cached. Offline data caching arrives in a later phase.
-const CACHE = "static-v2";
+const CACHE = "static-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -17,7 +17,13 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  if (!url.pathname.startsWith("/_next/static/") && !url.pathname.startsWith("/icons/")) return;
+  if (
+    !url.pathname.startsWith("/_next/static/") &&
+    !url.pathname.startsWith("/icons/") &&
+    !url.pathname.startsWith("/stockfish/")
+  ) {
+    return;
+  }
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {

@@ -1,0 +1,242 @@
+"use client";
+
+import { Chess } from "chess.js";
+import type { EvalScore } from "@/components/board/EvalBar";
+
+export const STOCKFISH_WORKER_PATH = "/stockfish/stockfish-19-lite-single.js";
+
+export interface StockfishLine {
+  multipv: number;
+  depth: number;
+  score: EvalScore;
+  pvUci: string[];
+  pvSan: string[];
+  bestMoveUci?: string;
+}
+
+export interface StockfishEvalResult {
+  fen: string;
+  depth: number;
+  score: EvalScore;
+  lines: StockfishLine[];
+  bestMoveUci?: string;
+  isComplete: boolean;
+}
+
+export interface ParsedUciInfo {
+  depth: number;
+  multipv: number;
+  cp?: number;
+  mate?: number;
+  pvUci: string[];
+}
+
+/**
+ * Parses a UCI `info` line and converts score to White's perspective.
+ * Stockfish always emits scores relative to the side to move in the FEN.
+ */
+export function parseUciInfoLine(line: string, sideToMove: "w" | "b"): ParsedUciInfo | null {
+  if (!line.startsWith("info ") || !line.includes(" score ") || !line.includes(" pv ")) {
+    return null;
+  }
+  const depthMatch = line.match(/\bdepth\s+(\d+)/);
+  const multipvMatch = line.match(/\bmultipv\s+(\d+)/);
+  const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+  const pvMatch = line.match(/\bpv\s+(.+)$/);
+
+  if (!depthMatch || !scoreMatch || !pvMatch) return null;
+
+  const depth = Number.parseInt(depthMatch[1], 10);
+  const multipv = multipvMatch ? Number.parseInt(multipvMatch[1], 10) : 1;
+  const rawVal = Number.parseInt(scoreMatch[2], 10);
+  const flip = sideToMove === "b" ? -1 : 1;
+  const pvUci = pvMatch[1].trim().split(/\s+/).filter(Boolean);
+
+  return {
+    depth,
+    multipv,
+    cp: scoreMatch[1] === "cp" ? rawVal * flip : undefined,
+    mate: scoreMatch[1] === "mate" ? rawVal * flip : undefined,
+    pvUci,
+  };
+}
+
+/** Converts a UCI principal variation into human-readable SAN moves (up to maxMoves). */
+export function uciPvToSan(fen: string, pvUci: string[], maxMoves = 8): string[] {
+  const chess = new Chess();
+  try {
+    chess.load(fen);
+  } catch {
+    return pvUci.slice(0, maxMoves);
+  }
+  const out: string[] = [];
+  for (const uci of pvUci.slice(0, maxMoves)) {
+    if (uci.length < 4) break;
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+    const promotion = uci.length >= 5 ? uci[4] : undefined;
+    try {
+      const m = chess.move({ from, to, promotion });
+      if (!m) break;
+      out.push(m.san);
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Reusable browser Web Worker wrapper around Stockfish 19 Lite Single-Threaded WASM.
+ * Zero COOP/COEP headers required; safe for mobile PWA & offline tournament use.
+ */
+export class StockfishWorkerEngine {
+  private worker: Worker | null = null;
+  private ready = false;
+  private pendingStart: (() => void) | null = null;
+  private activeFen: string | null = null;
+  private activeSide: "w" | "b" = "w";
+  private activeLines = new Map<number, StockfishLine>();
+  private onUpdate: ((res: StockfishEvalResult) => void) | null = null;
+  private onError: ((msg: string) => void) | null = null;
+  private multiPv = 2;
+  private lastEmitTs = 0;
+
+  constructor(options?: { multiPv?: number; onError?: (msg: string) => void }) {
+    this.multiPv = options?.multiPv ?? 2;
+    this.onError = options?.onError ?? null;
+  }
+
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    const worker = new Worker(STOCKFISH_WORKER_PATH);
+    worker.onmessage = (event: MessageEvent<string>) => {
+      const raw = typeof event.data === "string" ? event.data : String(event.data ?? "");
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed) this.handleLine(trimmed);
+      }
+    };
+    worker.onerror = (err) => {
+      this.onError?.(err.message || "Stockfish WASM worker failed to load");
+    };
+    this.worker = worker;
+    worker.postMessage("uci");
+    return worker;
+  }
+
+  private handleLine(line: string): void {
+    if (line === "uciok") {
+      this.worker?.postMessage(`setoption name MultiPV value ${this.multiPv}`);
+      this.worker?.postMessage("setoption name Hash value 16");
+      this.worker?.postMessage("isready");
+      return;
+    }
+
+    if (line === "readyok") {
+      this.ready = true;
+      const pending = this.pendingStart;
+      this.pendingStart = null;
+      pending?.();
+      return;
+    }
+
+    if (!this.activeFen) return;
+
+    if (line.startsWith("info ")) {
+      const parsed = parseUciInfoLine(line, this.activeSide);
+      if (!parsed || parsed.depth < 4) return;
+
+      const score: EvalScore =
+        typeof parsed.mate === "number"
+          ? { mate: parsed.mate, source: "stockfish", depth: parsed.depth }
+          : { cp: parsed.cp ?? 0, source: "stockfish", depth: parsed.depth };
+
+      const sfLine: StockfishLine = {
+        multipv: parsed.multipv,
+        depth: parsed.depth,
+        score,
+        pvUci: parsed.pvUci,
+        pvSan: uciPvToSan(this.activeFen, parsed.pvUci, 6),
+        bestMoveUci: parsed.pvUci[0],
+      };
+      this.activeLines.set(parsed.multipv, sfLine);
+
+      // Throttle UI updates slightly (~90ms) while streaming depth updates
+      const now = performance.now();
+      if (now - this.lastEmitTs >= 90 || parsed.depth >= 14) {
+        this.lastEmitTs = now;
+        this.emit(false);
+      }
+      return;
+    }
+
+    if (line.startsWith("bestmove ")) {
+      const bestMove = line.split(/\s+/)[1];
+      this.emit(true, bestMove && bestMove !== "(none)" ? bestMove : undefined);
+    }
+  }
+
+  private emit(isComplete: boolean, bestMoveFallback?: string): void {
+    if (!this.activeFen || !this.onUpdate) return;
+    const lines = Array.from(this.activeLines.values()).sort((a, b) => a.multipv - b.multipv);
+    const primary = lines[0];
+    if (!primary) return;
+
+    this.onUpdate({
+      fen: this.activeFen,
+      depth: primary.depth,
+      score: primary.score,
+      lines,
+      bestMoveUci: primary.bestMoveUci ?? bestMoveFallback,
+      isComplete,
+    });
+  }
+
+  evaluate(
+    fen: string,
+    options: {
+      depth?: number;
+      onUpdate: (res: StockfishEvalResult) => void;
+    },
+  ): void {
+    const worker = this.ensureWorker();
+    const depth = options.depth ?? 16;
+    const parts = fen.trim().split(/\s+/);
+    const side: "w" | "b" = parts[1] === "b" ? "b" : "w";
+
+    // Stop any previous search immediately so stale lines are dropped.
+    worker.postMessage("stop");
+    this.activeFen = fen;
+    this.activeSide = side;
+    this.activeLines.clear();
+    this.onUpdate = options.onUpdate;
+    this.lastEmitTs = 0;
+
+    const launch = () => {
+      if (this.activeFen !== fen) return;
+      worker.postMessage(`position fen ${fen}`);
+      worker.postMessage(`go depth ${depth}`);
+    };
+
+    if (this.ready) {
+      launch();
+    } else {
+      this.pendingStart = launch;
+    }
+  }
+
+  stop(): void {
+    this.activeFen = null;
+    this.pendingStart = null;
+    this.worker?.postMessage("stop");
+  }
+
+  terminate(): void {
+    this.activeFen = null;
+    this.pendingStart = null;
+    this.ready = false;
+    this.worker?.terminate();
+    this.worker = null;
+  }
+}

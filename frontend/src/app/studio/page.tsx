@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
+import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
 import {
@@ -9,8 +10,16 @@ import {
   type BoardTheme,
 } from "@/components/board/ChessgroundBoard";
 import { BoardDock } from "@/components/board/BoardDock";
-import { EvalBar, type EvalScore } from "@/components/board/EvalBar";
+import {
+  EvalBar,
+  formatEvalLabel,
+  type EvalScore,
+} from "@/components/board/EvalBar";
 import { AppShell } from "@/components/shell/AppShell";
+import {
+  StockfishWorkerEngine,
+  type StockfishEvalResult,
+} from "@/lib/chess/stockfishWorker";
 import {
   SAMPLE_GAMES,
   formatFigurineSan,
@@ -37,6 +46,7 @@ interface PlySnapshot {
 }
 
 const cloudEvalCache = new Map<string, EvalScore | null>();
+const stockfishEvalCache = new Map<string, StockfishEvalResult>();
 
 function parsePgnEvalComment(comment?: string): EvalScore | undefined {
   if (!comment) return undefined;
@@ -347,6 +357,57 @@ export default function StudioPage() {
   const [cloudEvalMap, setCloudEvalMap] = useState<
     Record<string, EvalScore | null>
   >({});
+  const [engineEnabled, setEngineEnabled] = useState(true);
+  const [showBestArrow, setShowBestArrow] = useState(true);
+  const [sfEvalMap, setSfEvalMap] = useState<Record<string, StockfishEvalResult>>(
+    {},
+  );
+  const [sfError, setSfError] = useState<string | null>(null);
+  const engineRef = useRef<StockfishWorkerEngine | null>(null);
+
+  useEffect(() => {
+    return () => {
+      engineRef.current?.terminate();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!engineEnabled) {
+      engineRef.current?.stop();
+      return;
+    }
+    const fen = currentSnap.fen;
+    const cached = stockfishEvalCache.get(fen);
+    if (cached?.isComplete) return;
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      if (!engineRef.current) {
+        engineRef.current = new StockfishWorkerEngine({
+          multiPv: 2,
+          onError: (msg) => {
+            if (active) setSfError(msg);
+          },
+        });
+      }
+      engineRef.current.evaluate(fen, {
+        depth: 16,
+        onUpdate: (res) => {
+          stockfishEvalCache.set(res.fen, res);
+          if (!active) return;
+          setSfError(null);
+          setSfEvalMap((prev) => ({ ...prev, [res.fen]: res }));
+        },
+      });
+    }, 120);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [engineEnabled, currentSnap.fen]);
 
   useEffect(() => {
     if (currentSnap.evalScore) return;
@@ -389,13 +450,42 @@ export default function StudioPage() {
     };
   }, [currentSnap.evalScore, currentSnap.fen]);
 
+  const activeSfResult: StockfishEvalResult | undefined = useMemo(() => {
+    return sfEvalMap[currentSnap.fen] ?? stockfishEvalCache.get(currentSnap.fen);
+  }, [sfEvalMap, currentSnap.fen]);
+
+  const sfAnalyzing =
+    engineEnabled && !sfError && !(activeSfResult?.isComplete ?? false);
+
   const activeEval: EvalScore = useMemo(() => {
+    if (engineEnabled && activeSfResult?.score) return activeSfResult.score;
     if (currentSnap.evalScore) return currentSnap.evalScore;
     const cached =
       cloudEvalMap[currentSnap.fen] ?? cloudEvalCache.get(currentSnap.fen);
     if (cached) return cached;
     return estimateFenEval(currentSnap.fen);
-  }, [cloudEvalMap, currentSnap.evalScore, currentSnap.fen]);
+  }, [
+    engineEnabled,
+    activeSfResult,
+    cloudEvalMap,
+    currentSnap.evalScore,
+    currentSnap.fen,
+  ]);
+
+  const engineAutoShapes: DrawShape[] = useMemo(() => {
+    if (!engineEnabled || !showBestArrow || !activeSfResult?.bestMoveUci) {
+      return [];
+    }
+    const uci = activeSfResult.bestMoveUci;
+    if (uci.length < 4) return [];
+    return [
+      {
+        orig: uci.slice(0, 2) as Key,
+        dest: uci.slice(2, 4) as Key,
+        brush: "green",
+      },
+    ];
+  }, [engineEnabled, showBestArrow, activeSfResult]);
 
   const boardDerived = useMemo(() => {
     const chess = new Chess(currentSnap.fen);
@@ -694,7 +784,11 @@ export default function StudioPage() {
             </div>
 
             <div className="mx-auto flex w-full max-w-[596px] items-stretch gap-2 sm:gap-2.5">
-              <EvalBar score={activeEval} orientation={orientation} />
+              <EvalBar
+                score={activeEval}
+                orientation={orientation}
+                analyzing={sfAnalyzing}
+              />
               <div className="relative min-w-0 flex-1">
                 <ChessgroundBoard
                   fen={currentSnap.fen}
@@ -704,6 +798,7 @@ export default function StudioPage() {
                   lastMove={lastMove}
                   inCheck={boardDerived.inCheck}
                   theme={boardTheme}
+                  autoShapes={engineAutoShapes}
                   clearShapesToken={clearShapesToken}
                   onMove={handleBoardMove}
                 />
@@ -796,8 +891,108 @@ export default function StudioPage() {
             </div>
           </section>
 
-          {/* Right: Figurine Notation & PGN Loader */}
+          {/* Right: Live Stockfish 19 WASM Engine + Figurine Notation & PGN Loader */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-5">
+            {/* Compact Local Stockfish 19 WASM Strip */}
+            <div
+              data-testid="stockfish-engine-panel"
+              className="mb-4 rounded-xl border border-slate-200/90 bg-slate-50/80 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      !engineEnabled
+                        ? "bg-slate-300"
+                        : sfError
+                          ? "bg-rose-500"
+                          : sfAnalyzing
+                            ? "animate-pulse bg-[#F59E0B]"
+                            : "bg-emerald-500"
+                    }`}
+                  />
+                  <span className="text-xs font-bold text-slate-900">
+                    Stockfish 19 WASM
+                  </span>
+                  <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                    {!engineEnabled
+                      ? "Paused"
+                      : activeSfResult
+                        ? `d${activeSfResult.depth}`
+                        : "Booting…"}
+                  </span>
+                  {engineEnabled && activeSfResult && (
+                    <span className="rounded-md bg-[#0B0F1A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                      {formatEvalLabel(activeSfResult.score)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowBestArrow((v) => !v)}
+                    disabled={!engineEnabled}
+                    title="Toggle best-move arrow on board"
+                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                      showBestArrow && engineEnabled
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                        : "bg-white text-slate-500 ring-1 ring-slate-200 hover:text-slate-800"
+                    }`}
+                  >
+                    Arrow
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEngineEnabled((v) => !v)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      engineEnabled
+                        ? "bg-[#4338CA] text-white hover:bg-[#3730A3]"
+                        : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100"
+                    }`}
+                  >
+                    {engineEnabled ? "On" : "Off"}
+                  </button>
+                </div>
+              </div>
+
+              {sfError ? (
+                <p className="mt-2 text-[11px] text-rose-600">{sfError}</p>
+              ) : engineEnabled && activeSfResult && activeSfResult.lines.length > 0 ? (
+                <div className="mt-2.5 space-y-1.5">
+                  {activeSfResult.lines.map((line) => (
+                    <button
+                      key={line.multipv}
+                      type="button"
+                      onClick={() => {
+                        const first = line.pvUci[0];
+                        if (!first || first.length < 4) return;
+                        applyMove(
+                          first.slice(0, 2) as Key,
+                          first.slice(2, 4) as Key,
+                          first.length >= 5
+                            ? (first[4] as "q" | "r" | "b" | "n")
+                            : undefined,
+                        );
+                      }}
+                      title="Click to play this engine move"
+                      className="flex w-full items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-left text-xs ring-1 ring-slate-200/80 transition-colors hover:bg-indigo-50/70 hover:ring-indigo-300"
+                    >
+                      <span className="w-11 shrink-0 font-mono text-[11px] font-bold text-[#4338CA]">
+                        {formatEvalLabel(line.score)}
+                      </span>
+                      <span className="min-w-0 truncate font-mono text-[11px] text-slate-700">
+                        {line.pvSan.join(" ")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : engineEnabled ? (
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Running locally in your browser ($0 cloud compute, works offline)…
+                </p>
+              ) : null}
+            </div>
+
             <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
               {(
                 [

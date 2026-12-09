@@ -7,7 +7,8 @@ export interface EvalScore {
   cp?: number;
   /** Forced mate in N moves from White's perspective (+ = White mates, - = Black mates). */
   mate?: number;
-  source: "pgn" | "cloud" | "estimate";
+  source: "stockfish" | "pgn" | "cloud" | "estimate";
+  depth?: number;
 }
 
 function scoreToWhitePct(score: EvalScore): number {
@@ -20,9 +21,9 @@ function scoreToWhitePct(score: EvalScore): number {
   return Math.max(4, Math.min(96, winChance));
 }
 
-function formatEvalLabel(score: EvalScore): string {
+export function formatEvalLabel(score: EvalScore): string {
   if (typeof score.mate === "number") {
-    return `M${Math.abs(score.mate)}`;
+    return score.mate > 0 ? `+M${Math.abs(score.mate)}` : `-M${Math.abs(score.mate)}`;
   }
   const pawns = (score.cp ?? 0) / 100;
   if (Math.abs(pawns) < 0.05) return "0.0";
@@ -34,12 +35,17 @@ function formatEvalLabel(score: EvalScore): string {
 export function EvalBar({
   score,
   orientation,
+  analyzing = false,
 }: {
   score: EvalScore;
   orientation: Color;
+  analyzing?: boolean;
 }) {
   const whitePct = scoreToWhitePct(score);
-  const label = formatEvalLabel(score);
+  const compactLabel =
+    typeof score.mate === "number"
+      ? `M${Math.abs(score.mate)}`
+      : formatEvalLabel(score);
   const whiteWinning =
     typeof score.mate === "number" ? score.mate > 0 : (score.cp ?? 0) >= 0;
 
@@ -48,11 +54,13 @@ export function EvalBar({
   const labelAtBottom = whiteAtBottom ? whiteWinning : !whiteWinning;
 
   const sourceTitle =
-    score.source === "cloud"
-      ? "Lichess Cloud Stockfish eval"
-      : score.source === "pgn"
-        ? "Annotated PGN eval"
-        : "Material & positional estimate";
+    score.source === "stockfish"
+      ? `Local Stockfish 19 WASM${score.depth ? ` (depth ${score.depth})` : ""}`
+      : score.source === "cloud"
+        ? "Lichess Cloud Stockfish eval"
+        : score.source === "pgn"
+          ? "Annotated PGN eval"
+          : "Material & positional estimate";
 
   return (
     <div
@@ -61,7 +69,9 @@ export function EvalBar({
       aria-valuemin={-1000}
       aria-valuemax={1000}
       aria-valuenow={score.cp ?? (score.mate && score.mate > 0 ? 1000 : -1000)}
-      title={`${label} (${sourceTitle})`}
+      data-eval-source={score.source}
+      data-eval-depth={score.depth ?? ""}
+      title={`${compactLabel} (${sourceTitle})`}
       className="relative flex w-6 shrink-0 flex-col overflow-hidden rounded-xl border border-slate-300/80 bg-[#1B2133] select-none sm:w-7"
     >
       {/* White fill */}
@@ -78,13 +88,23 @@ export function EvalBar({
         className="pointer-events-none absolute inset-x-0 top-1/2 z-10 h-px bg-amber-500/50"
       />
 
+      {/* Subtle live engine pulse */}
+      {analyzing && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-1/2 z-10 h-1.5 w-1.5 -translate-x-1/2 animate-pulse rounded-full bg-[#F59E0B] ${
+            labelAtBottom ? "top-1.5" : "bottom-1.5"
+          }`}
+        />
+      )}
+
       {/* Score label */}
       <span
         className={`pointer-events-none absolute inset-x-0 z-10 text-center font-mono text-[10px] font-bold leading-none ${
           labelAtBottom ? "bottom-1.5" : "top-1.5"
         } ${whiteWinning ? "text-[#0B0F1A]" : "text-white"}`}
       >
-        {label}
+        {compactLabel}
       </span>
     </div>
   );

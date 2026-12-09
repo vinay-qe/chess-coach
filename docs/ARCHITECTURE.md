@@ -18,8 +18,8 @@ flowchart LR
 
 ### 1. Frontend (`frontend/`)
 - **Framework:** Next.js 16 (App Router, `cacheComponents: true`) + Tailwind CSS 4.
-- **Chess Engine & UI:** `@lichess-org/chessground` for interactive boards and arrows, `chess.js` for client-side move legality and PGN playback.
-- **PWA:** `public/manifest.webmanifest` (`Vyuham Chess` / `Vyuham`), `public/sw.js` service worker, Crowned King icon set (`public/icons/`), and `InstallPwaBanner`.
+- **Chess Engine & UI:** `@lichess-org/chessground` for interactive boards and arrows, `chess.js` for client-side move legality and PGN playback, and **Stockfish 19 Lite Single-Threaded WASM** (`public/stockfish/stockfish-19-lite-single.{js,wasm}`, 1.8 MB, no COOP/COEP headers) running in a browser Web Worker (`src/lib/chess/stockfishWorker.ts`) for live EvalBar, MultiPV SAN lines, and best-move arrows in `/studio`.
+- **PWA:** `public/manifest.webmanifest` (`Vyuham Chess` / `Vyuham`), `public/sw.js` (`static-v3`, caching static assets + `/stockfish/*` for offline use), Crowned King icon set (`public/icons/`), and `InstallPwaBanner`.
 - **Same-Origin API Proxy:** `next.config.ts` rewrites `/api/v1/:path*` to `BACKEND_URL` so browser requests avoid CORS issues while Next.js handles `/auth/callback` and `/api/auth/lichess/*` directly.
 - **Session Guard:** `src/proxy.ts` + `src/lib/supabase/middleware.ts` validates Supabase sessions via `supabase.auth.getUser()`, allowing `/login`, `/reset-password`, and `/auth/callback` through without a session.
 
