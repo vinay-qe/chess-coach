@@ -268,10 +268,11 @@ export default function DashboardPage() {
     queueMistakes.find((m) => !m.solved)?.id ??
     (nextOpeningToDrill ? `drill-${nextOpeningToDrill.id}` : null);
 
-  const kpiCell = "min-w-0 px-5 py-3.5 border-slate-200";
+  const kpiCell = "min-w-0 px-3.5 py-3 sm:px-5 sm:py-3.5 border-slate-200";
   const kpiLabel =
-    "text-[11px] font-semibold uppercase tracking-wider text-slate-500";
-  const kpiValue = "font-mono text-2xl font-bold tracking-tight text-[#0B0F1A]";
+    "text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+  const kpiValue =
+    "font-mono text-xl sm:text-2xl font-bold tracking-tight text-[#0B0F1A]";
   const kpiSub = "mt-0.5 truncate text-[11px] text-slate-500";
 
   return (
@@ -710,12 +711,12 @@ export default function DashboardPage() {
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-y border-slate-100 bg-slate-50/60 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-2 pl-5 pr-3">Result</th>
-                  <th className="px-3 py-2">Opponent</th>
-                  <th className="px-3 py-2">Opening</th>
-                  <th className="px-3 py-2">Format</th>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="py-2 pl-3 pr-5 text-right">
+                  <th className="py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">Result</th>
+                  <th className="px-2 py-2 sm:px-3">Opponent</th>
+                  <th className="px-2 py-2 sm:px-3">Opening</th>
+                  <th className="hidden px-3 py-2 sm:table-cell">Format</th>
+                  <th className="hidden px-3 py-2 md:table-cell">Date</th>
+                  <th className="py-2 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
                     <span className="sr-only">Action</span>
                   </th>
                 </tr>
@@ -724,22 +725,24 @@ export default function DashboardPage() {
                 {recentRows.map((row) =>
                   row.kind === "otb" ? (
                     <tr key={row.key} className="hover:bg-slate-50">
-                      <td className="py-2.5 pl-5 pr-3">
+                      <td className="py-2.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
                         <span className="font-mono text-[11px] font-bold text-amber-700">
                           {row.game.result}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 font-semibold text-slate-900">
+                      <td className="max-w-[9rem] truncate px-2 py-2.5 font-semibold text-slate-900 sm:max-w-none sm:px-3">
                         {row.game.white} vs. {row.game.black}
                       </td>
-                      <td className="max-w-[16rem] truncate px-3 py-2.5 text-slate-600">
+                      <td className="max-w-[8rem] truncate px-2 py-2.5 text-slate-600 sm:max-w-[16rem] sm:px-3">
                         {row.game.title}
                       </td>
-                      <td className="px-3 py-2.5 text-slate-500">OTB</td>
-                      <td className="px-3 py-2.5 text-slate-500">
+                      <td className="hidden px-3 py-2.5 text-slate-500 sm:table-cell">
+                        OTB
+                      </td>
+                      <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
                         {row.game.date}
                       </td>
-                      <td className="py-2.5 pl-3 pr-5 text-right">
+                      <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
                         <button
                           type="button"
                           onClick={() => openOtbGameInStudio(row.game)}
@@ -751,7 +754,7 @@ export default function DashboardPage() {
                     </tr>
                   ) : (
                     <tr key={row.key} className="hover:bg-slate-50">
-                      <td className="py-2.5 pl-5 pr-3">
+                      <td className="py-2.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
                         <span
                           className={`text-[11px] font-bold uppercase ${
                             row.game.result_for_user === "win"
@@ -764,8 +767,8 @@ export default function DashboardPage() {
                           {row.game.result_for_user}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2">
+                      <td className="px-2 py-2.5 sm:px-3">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
                           <span
                             title={`Played as ${row.game.user_color}`}
                             className={`h-2.5 w-2.5 shrink-0 rounded-xs border ${
@@ -774,31 +777,31 @@ export default function DashboardPage() {
                                 : "border-slate-900 bg-slate-900"
                             }`}
                           />
-                          <span className="font-semibold text-slate-900">
+                          <span className="max-w-[6.5rem] truncate font-semibold text-slate-900 sm:max-w-none">
                             {row.game.opponent_name}
                           </span>
                           {row.game.opponent_rating && (
-                            <span className="font-mono text-[11px] text-slate-400">
+                            <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
                               {row.game.opponent_rating}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="max-w-[16rem] truncate px-3 py-2.5 text-slate-600">
+                      <td className="max-w-[7.5rem] truncate px-2 py-2.5 text-slate-600 sm:max-w-[16rem] sm:px-3">
                         {row.game.eco && (
-                          <span className="mr-1.5 font-mono text-[10px] font-bold text-slate-400">
+                          <span className="mr-1.5 hidden font-mono text-[10px] font-bold text-slate-400 sm:inline">
                             {row.game.eco}
                           </span>
                         )}
                         {row.game.opening_name ?? "Standard Chess"}
                       </td>
-                      <td className="px-3 py-2.5 capitalize text-slate-500">
+                      <td className="hidden px-3 py-2.5 capitalize text-slate-500 sm:table-cell">
                         {row.game.speed}
                       </td>
-                      <td className="px-3 py-2.5 text-slate-500">
+                      <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
                         {formatShortDate(row.game.created_at)}
                       </td>
-                      <td className="py-2.5 pl-3 pr-5 text-right">
+                      <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
                         <button
                           type="button"
                           onClick={() => openLichessGameInStudio(row.game)}

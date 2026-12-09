@@ -62,7 +62,7 @@ export function EvalBar({
       aria-valuemax={1000}
       aria-valuenow={score.cp ?? (score.mate && score.mate > 0 ? 1000 : -1000)}
       title={`${label} (${sourceTitle})`}
-      className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-xl border border-slate-300/80 bg-[#1B2133] select-none"
+      className="relative flex w-6 shrink-0 flex-col overflow-hidden rounded-xl border border-slate-300/80 bg-[#1B2133] select-none sm:w-7"
     >
       {/* White fill */}
       <div

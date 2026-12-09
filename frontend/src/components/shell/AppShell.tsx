@@ -428,11 +428,11 @@ export function AppShell({
       </aside>
 
       {/* Main Column with Sticky Top Bar */}
-      <div className="flex min-h-dvh flex-1 flex-col pb-20 lg:pb-0 lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+      <div className="flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-24 lg:pb-0 lg:pl-64">
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
                 href="/dashboard"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
@@ -454,15 +454,15 @@ export function AppShell({
                 <span className="hidden shrink-0 text-slate-300 sm:inline" aria-hidden="true">
                   /
                 </span>
-                <span className="shrink-0 font-semibold text-[#0B0F1A]">
+                <span className="min-w-0 truncate font-semibold text-[#0B0F1A]">
                   {breadcrumb}
                 </span>
                 {subBreadcrumb && (
                   <>
-                    <span className="shrink-0 text-slate-300" aria-hidden="true">
+                    <span className="hidden shrink-0 text-slate-300 md:inline" aria-hidden="true">
                       /
                     </span>
-                    <span className="min-w-0 truncate text-xs font-medium text-slate-500">
+                    <span className="hidden min-w-0 truncate text-xs font-medium text-slate-500 md:inline">
                       {subBreadcrumb}
                     </span>
                   </>
@@ -470,8 +470,8 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Dynamic Lichess Handle + Sync Icon + '+ Import / Scan OTB' CTA */}
-            <div className="relative flex shrink-0 items-center gap-2 sm:gap-2.5">
+            {/* Right: Dynamic Lichess Handle + Sync Icon + '+ Import' CTA */}
+            <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2.5">
               {lichessHandle ? (
                 <div className="flex items-center rounded-full border border-slate-200 bg-slate-50/90 text-xs transition-colors hover:border-indigo-300">
                   <button
@@ -481,10 +481,10 @@ export function AppShell({
                       setHandleEditorOpen((v) => !v);
                     }}
                     title="Change connected Lichess handle"
-                    className="flex items-center gap-2 rounded-l-full py-1.5 pl-3 pr-2"
+                    className="flex items-center gap-1.5 rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2"
                   >
                     <span
-                      className={`h-2 w-2 rounded-full ${
+                      className={`h-2 w-2 shrink-0 rounded-full ${
                         syncing
                           ? "animate-pulse bg-[#F59E0B]"
                           : syncError
@@ -494,7 +494,7 @@ export function AppShell({
                               : "bg-slate-400"
                       }`}
                     />
-                    <span className="max-w-[9rem] truncate font-semibold text-slate-800">
+                    <span className="max-w-[5.25rem] truncate font-semibold text-slate-800 sm:max-w-[9rem]">
                       @{syncData?.username ?? lichessHandle}
                     </span>
                     <span className="hidden text-slate-400 sm:inline">·</span>
@@ -536,9 +536,10 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => setHandleEditorOpen((v) => !v)}
-                  className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-3 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-50"
+                  className="whitespace-nowrap rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-50 sm:px-3"
                 >
-                  Connect Lichess
+                  <span className="sm:hidden">Lichess</span>
+                  <span className="hidden sm:inline">Connect Lichess</span>
                 </button>
               )}
 
@@ -546,9 +547,10 @@ export function AppShell({
                 id="import-scan-cta-btn"
                 type="button"
                 onClick={() => setImportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-[#4338CA] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3] sm:px-3.5 sm:py-2"
               >
-                <span>+ Import / Scan OTB</span>
+                <span className="sm:hidden">+ Import</span>
+                <span className="hidden sm:inline">+ Import / Scan OTB</span>
               </button>
 
               <button
@@ -557,7 +559,7 @@ export function AppShell({
                 onClick={handleSignOut}
                 title="Sign out"
                 aria-label="Sign out"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 lg:hidden"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 lg:hidden"
               >
                 <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
@@ -568,7 +570,7 @@ export function AppShell({
               {handleEditorOpen && (
                 <form
                   onSubmit={saveHandleAndSync}
-                  className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+                  className="absolute right-0 top-12 z-40 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
                 >
                   <label
                     htmlFor="top-lichess-handle"
@@ -615,7 +617,7 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1.5 py-1.5 backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const active = section === item.id;
@@ -629,9 +631,9 @@ export function AppShell({
               }`}
             >
               {item.icon}
-              <span>{item.shortLabel}</span>
+              <span className="truncate">{item.shortLabel}</span>
               {item.badge !== undefined && (
-                <span className="absolute right-2.5 top-0.5 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0B0F1A]">
+                <span className="absolute right-1/2 top-0.5 translate-x-4 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0B0F1A]">
                   {item.badge}
                 </span>
               )}

@@ -670,11 +670,11 @@ export default function StudioPage() {
 
         <div className="grid items-start gap-6 lg:grid-cols-12">
           {/* Interactive Chessground Stage */}
-          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
-            <div className="mx-auto mb-3 flex max-w-[596px] items-center justify-between pl-9">
-              <div className="flex items-center gap-2.5">
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-2xs sm:p-6 lg:col-span-7">
+            <div className="mx-auto mb-2.5 flex max-w-[596px] items-center justify-between pl-8 sm:mb-3 sm:pl-9">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
                 <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
                     topColor === "white"
                       ? "bg-slate-100 text-slate-800 ring-1 ring-slate-300"
                       : "bg-[#0B0F1A] text-white"
@@ -682,18 +682,18 @@ export default function StudioPage() {
                 >
                   {topColor === "white" ? "W" : "B"}
                 </span>
-                <span className="text-sm font-semibold text-slate-900">
+                <span className="truncate text-sm font-semibold text-slate-900">
                   {topName}
                 </span>
                 {topAdv > 0 && (
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#4338CA]">
+                  <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#4338CA]">
                     +{topAdv}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[596px] items-stretch gap-2.5">
+            <div className="mx-auto flex w-full max-w-[596px] items-stretch gap-2 sm:gap-2.5">
               <EvalBar score={activeEval} orientation={orientation} />
               <div className="relative min-w-0 flex-1">
                 <ChessgroundBoard
@@ -743,10 +743,10 @@ export default function StudioPage() {
               </div>
             </div>
 
-            <div className="mx-auto mt-3 flex max-w-[596px] items-center justify-between pl-9">
-              <div className="flex items-center gap-2.5">
+            <div className="mx-auto mt-2.5 flex max-w-[596px] items-center justify-between gap-2 pl-8 sm:mt-3 sm:pl-9">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
                 <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
                     bottomColor === "white"
                       ? "bg-slate-100 text-slate-800 ring-1 ring-slate-300"
                       : "bg-[#0B0F1A] text-white"
@@ -754,18 +754,18 @@ export default function StudioPage() {
                 >
                   {bottomColor === "white" ? "W" : "B"}
                 </span>
-                <span className="text-sm font-semibold text-slate-900">
+                <span className="truncate text-sm font-semibold text-slate-900">
                   {bottomName}
                 </span>
                 {bottomAdv > 0 && (
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#4338CA]">
+                  <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#4338CA]">
                     +{bottomAdv}
                   </span>
                 )}
               </div>
 
               <span
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                   boardDerived.inCheck
                     ? "bg-rose-50 text-rose-700"
                     : "bg-indigo-50 text-[#4338CA]"
@@ -775,7 +775,7 @@ export default function StudioPage() {
               </span>
             </div>
 
-            <div className="mx-auto max-w-[596px] pl-9">
+            <div className="mx-auto max-w-[596px] pl-8 sm:pl-9">
               <BoardDock
                 canBack={currentPly > 0}
                 canForward={currentPly < timeline.length - 1}

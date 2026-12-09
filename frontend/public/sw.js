@@ -1,6 +1,6 @@
 // Phase 0 service worker: makes the app installable and caches static assets only.
 // API and Supabase requests are never cached. Offline data caching arrives in a later phase.
-const CACHE = "static-v1";
+const CACHE = "static-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 
