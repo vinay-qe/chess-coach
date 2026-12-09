@@ -200,9 +200,34 @@ function describeMoveForCoach(params: {
         `Leaves material vulnerable to ${reply}${targetDesc}${refutationLineSan && refutationLineSan.length > 1 ? ` (${refutationLineSan.slice(0, 3).join(" ")})` : ""}.`,
       );
     } else {
-      parts.push(
-        `Hands over the initiative — opponent can reply with ${refutationLineSan.slice(0, 3).join(" ")}.`,
-      );
+      const isCastle = reply === "O-O" || reply === "O-O-O";
+      const isCenterPush = /^[cde][45]$/.test(reply);
+      const isPawnMove = /^[a-h][1-8]/.test(reply);
+      const isQueenMove = reply.startsWith("Q");
+      const pvTail =
+        refutationLineSan && refutationLineSan.length > 1
+          ? ` (${refutationLineSan.slice(0, 3).join(" ")})`
+          : "";
+
+      if (isCastle) {
+        parts.push(`Lets the opponent castle safely with ${reply}${pvTail}.`);
+      } else if (isCenterPush) {
+        parts.push(`Gives up central control — opponent can strike with ${reply}${pvTail}.`);
+      } else if (isQueenMove) {
+        parts.push(`Lets the opponent activate the queen with ${reply}${pvTail}.`);
+      } else if (isPawnMove) {
+        parts.push(
+          quality === "inaccuracy"
+            ? `Slightly passive — opponent gains space with ${reply}${pvTail}.`
+            : `Weakens your structure — opponent can push ${reply}${pvTail}.`,
+        );
+      } else {
+        parts.push(
+          quality === "inaccuracy"
+            ? `Allows the opponent to improve piece activity with ${reply}${pvTail}.`
+            : `Lets the opponent seize active play with ${reply}${pvTail}.`,
+        );
+      }
     }
   } else if (playedSan) {
     parts.push(`${playedSan} concedes an advantage to the opponent.`);
