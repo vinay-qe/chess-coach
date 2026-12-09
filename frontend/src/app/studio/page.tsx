@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Chess, DEFAULT_POSITION } from "chess.js";
+import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
@@ -188,7 +188,7 @@ function describeMoveForCoach(params: {
         const afterBoard = new Chess(params.afterFen);
         const sqMatch = reply.match(/([a-h][1-8])/);
         if (sqMatch) {
-          const piece = afterBoard.get(sqMatch[1] as Key);
+          const piece = afterBoard.get(sqMatch[1] as Square);
           if (piece) {
             targetDesc = ` on ${sqMatch[1]} (${PIECE_NAMES[piece.type] ?? "piece"})`;
           }
