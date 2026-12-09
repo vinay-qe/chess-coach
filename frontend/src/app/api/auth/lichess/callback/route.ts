@@ -133,21 +133,73 @@ export async function GET(request: NextRequest) {
     },
   );
 
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
   const {
-    data: { user },
+    data: { user: existingUser },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    return clearAndRedirect(
-      new URL(`/login?lichess_linked=${encodeURIComponent(handle)}`, origin),
-    );
+  let activeUser = existingUser;
+
+  if (!activeUser) {
+    if (!serviceKey || !supabaseUrl) {
+      return clearAndRedirect(
+        new URL(
+          `/login?lichess_linked=${encodeURIComponent(handle)}&lichess_signin=needs_service_key`,
+          origin,
+        ),
+      );
+    }
+
+    const admin = createSupabaseAdmin(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const syntheticEmail = `${handle.toLowerCase()}@lichess.vyuham.app`;
+
+    // Create the user if they don't exist yet (ignore duplicate-email error).
+    await admin.auth.admin.createUser({
+      email: syntheticEmail,
+      email_confirm: true,
+      user_metadata: {
+        display_name: handle,
+        lichess_username: handle,
+        lichess_handles: [handle],
+        auth_provider: "lichess",
+      },
+    });
+
+    const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
+      type: "magiclink",
+      email: syntheticEmail,
+    });
+    const tokenHash = linkData?.properties?.hashed_token;
+    if (linkErr || !tokenHash) {
+      return clearAndRedirect(new URL("/login?lichess_error=session_init_failed", origin));
+    }
+
+    const { data: otpData, error: otpErr } = await supabase.auth.verifyOtp({
+      type: "magiclink",
+      token_hash: tokenHash,
+    });
+    if (otpErr || !otpData.user) {
+      return clearAndRedirect(new URL("/login?lichess_error=session_verify_failed", origin));
+    }
+    activeUser = otpData.user;
   }
 
   // Merge handle into profiles.lichess_handles and keep user_metadata aligned.
-  const { data: existingProfile } = await supabase
+  const dbClient =
+    serviceKey && supabaseUrl
+      ? createSupabaseAdmin(supabaseUrl, serviceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+      : supabase;
+
+  const { data: existingProfile } = await dbClient
     .from("profiles")
     .select("lichess_handles")
-    .eq("user_id", user.id)
+    .eq("user_id", activeUser.id)
     .maybeSingle();
 
   const currentHandles: string[] = Array.isArray(existingProfile?.lichess_handles)
@@ -157,9 +209,10 @@ export async function GET(request: NextRequest) {
     ? currentHandles
     : [...currentHandles, handle];
 
-  await supabase.from("profiles").upsert(
+  await dbClient.from("profiles").upsert(
     {
-      user_id: user.id,
+      user_id: activeUser.id,
+      display_name: activeUser.user_metadata?.display_name || handle,
       lichess_handles: mergedHandles,
     },
     { onConflict: "user_id" },
@@ -171,14 +224,10 @@ export async function GET(request: NextRequest) {
 
   // Store access_token in linked_accounts via service role when configured
   // (client roles cannot write access_token due to column-level RLS grants).
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (serviceKey && process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    const admin = createSupabaseAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    await admin.from("linked_accounts").upsert(
+  if (serviceKey && supabaseUrl) {
+    await dbClient.from("linked_accounts").upsert(
       {
-        user_id: user.id,
+        user_id: activeUser.id,
         provider: "lichess",
         handle,
         access_token: accessToken,
@@ -189,7 +238,7 @@ export async function GET(request: NextRequest) {
   } else {
     await supabase.from("linked_accounts").upsert(
       {
-        user_id: user.id,
+        user_id: activeUser.id,
         provider: "lichess",
         handle,
         scopes,

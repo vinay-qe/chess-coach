@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
@@ -51,6 +51,29 @@ export default function LoginPage() {
   const [banner, setBanner] = useState<Banner>(null);
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const lichessLinked = params.get("lichess_linked");
+    const lichessSignin = params.get("lichess_signin");
+    const lichessError = params.get("lichess_error");
+    const oauthError = params.get("error");
+
+    let nextBanner: Banner = null;
+    if (lichessError) {
+      nextBanner = { kind: "error", text: `Lichess sign-in failed (${lichessError}). Please try again.` };
+    } else if (oauthError) {
+      nextBanner = { kind: "error", text: oauthError };
+    } else if (lichessLinked && lichessSignin === "needs_service_key") {
+      nextBanner = {
+        kind: "info",
+        text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, add SUPABASE_SERVICE_ROLE_KEY in Vercel env vars—or sign in with email first, then link Lichess from the top bar.`,
+      };
+    }
+    if (!nextBanner) return;
+    const id = window.setTimeout(() => setBanner(nextBanner), 0);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const isSignUp = mode === "signup";
   const isForgot = mode === "forgot";
