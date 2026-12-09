@@ -300,11 +300,11 @@ export default function OpeningTreePage() {
             </div>
           </section>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-12">
-            {/* Left: Gated Repertoire Tree List */}
-            <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs lg:col-span-5">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-                Repertoire Gates
+          <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
+            {/* Left on desktop, second on mobile: Gated Repertoire Tree List */}
+            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Repertoire Gates ({nodes.length})
               </h2>
               {nodes.map((node) => {
                 const active = activeNode?.id === node.id;
@@ -314,8 +314,13 @@ export default function OpeningTreePage() {
                     key={node.id}
                     type="button"
                     disabled={node.locked}
-                    onClick={() => selectOpeningNode(node)}
-                    className={`w-full rounded-2xl border p-4 text-left transition-all ${
+                    onClick={() => {
+                      selectOpeningNode(node);
+                      if (window.innerWidth < 1024) {
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }
+                    }}
+                    className={`w-full rounded-xl border p-3 text-left transition-all sm:p-3.5 ${
                       node.locked
                         ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-65"
                         : active
@@ -341,13 +346,13 @@ export default function OpeningTreePage() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 text-sm font-bold text-slate-900">
+                    <p className="mt-1 truncate text-sm font-bold text-slate-900">
                       {node.name}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
                       {node.unlockRequirement ?? node.gateTitle}
                     </p>
-                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
                         className={`h-full rounded-full ${
                           node.locked
@@ -364,16 +369,43 @@ export default function OpeningTreePage() {
               })}
             </section>
 
-            {/* Right: Interactive Chessground Opening Gate Driller */}
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
+            {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
+            <section className="order-1 min-w-0 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7">
               {activeNode && (
                 <>
+                  {/* Mobile 1-tap opening switcher so users don't have to scroll */}
+                  {nodes.filter((n) => !n.locked).length > 1 && (
+                    <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
+                      <label htmlFor="mobile-opening-select" className="sr-only">
+                        Select opening line
+                      </label>
+                      <select
+                        id="mobile-opening-select"
+                        value={activeNode.id}
+                        onChange={(e) => {
+                          const found = nodes.find(
+                            (n) => n.id === e.target.value,
+                          );
+                          if (found) selectOpeningNode(found);
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                      >
+                        {nodes.map((n) => (
+                          <option key={n.id} value={n.id} disabled={n.locked}>
+                            {n.locked ? "🔒 " : ""}
+                            {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <div className="mx-auto mb-3 max-w-[540px]">
-                    <div className="mb-1 flex items-center justify-between text-xs font-semibold">
-                      <span className="text-slate-700">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                      <span className="min-w-0 truncate text-slate-700">
                         {activeNode.eco} · {activeNode.name}
                       </span>
-                      <span className="font-mono text-[#4338CA]">
+                      <span className="shrink-0 font-mono text-[#4338CA]">
                         {stepIdx} / {steps.length} plies ({progressPct}%)
                       </span>
                     </div>
