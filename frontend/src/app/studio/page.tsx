@@ -126,6 +126,112 @@ function classifyMoveFromCommentsAndEval(
   return { quality, cpLoss };
 }
 
+const PIECE_NAMES: Record<string, string> = {
+  p: "pawn",
+  n: "knight",
+  b: "bishop",
+  r: "rook",
+  q: "queen",
+  k: "king",
+};
+
+function describeMoveForCoach(params: {
+  prevFen?: string;
+  afterFen: string;
+  playedSan?: string;
+  quality?: MoveQuality;
+  cpLoss?: number;
+  bestMoveSan?: string;
+  bestLineSan?: string[];
+  refutationLineSan?: string[];
+  afterEval?: EvalScore;
+}): string {
+  const {
+    playedSan,
+    quality,
+    bestMoveSan,
+    bestLineSan,
+    refutationLineSan,
+    afterEval,
+  } = params;
+
+  if (quality === "brilliant") {
+    return bestLineSan && bestLineSan.length > 1
+      ? `Strong tactical find! Keeps full momentum with ${bestLineSan.slice(0, 3).join(" ")}.`
+      : "Brilliant move — strongest tactical find in a critical position.";
+  }
+  if (quality === "great") {
+    return bestMoveSan
+      ? `Accurate choice — ${bestMoveSan} keeps control of the position.`
+      : "Great move — matches the engine's top choice.";
+  }
+
+  const parts: string[] = [];
+
+  // 1. Explain what went wrong based on mate threat or opponent's immediate refutation
+  const reply = refutationLineSan?.[0];
+  if (typeof afterEval?.mate === "number" && quality === "blunder") {
+    parts.push(
+      `Allows a forced checkmate in ${Math.abs(afterEval.mate)}${reply ? ` starting with ${reply}` : ""}.`,
+    );
+  } else if (reply) {
+    if (reply.includes("#")) {
+      parts.push(`Walks into checkmate (${reply}).`);
+    } else if (reply.includes("+")) {
+      parts.push(
+        `Allows a forcing check (${reply})${refutationLineSan && refutationLineSan.length > 1 ? ` leading to ${refutationLineSan.slice(0, 3).join(" ")}` : ""}.`,
+      );
+    } else if (reply.includes("x")) {
+      // Identify what piece was captured on the target square if possible
+      let targetDesc = "";
+      try {
+        const afterBoard = new Chess(params.afterFen);
+        const sqMatch = reply.match(/([a-h][1-8])/);
+        if (sqMatch) {
+          const piece = afterBoard.get(sqMatch[1] as Key);
+          if (piece) {
+            targetDesc = ` on ${sqMatch[1]} (${PIECE_NAMES[piece.type] ?? "piece"})`;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      parts.push(
+        `Leaves material vulnerable to ${reply}${targetDesc}${refutationLineSan && refutationLineSan.length > 1 ? ` (${refutationLineSan.slice(0, 3).join(" ")})` : ""}.`,
+      );
+    } else {
+      parts.push(
+        `Hands over the initiative — opponent can reply with ${refutationLineSan.slice(0, 3).join(" ")}.`,
+      );
+    }
+  } else if (playedSan) {
+    parts.push(`${playedSan} concedes an advantage to the opponent.`);
+  }
+
+  // 2. Suggest the better alternative
+  if (bestMoveSan && bestMoveSan !== playedSan) {
+    const whyBetter = bestMoveSan.includes("#")
+      ? "delivers checkmate"
+      : bestMoveSan.includes("+")
+        ? "keeps the initiative with check"
+        : bestMoveSan.includes("x")
+          ? "wins/recovers key material"
+          : bestMoveSan === "O-O" || bestMoveSan === "O-O-O"
+            ? "gets your king to safety"
+            : "keeps a stronger structure and activity";
+    const lineSuffix =
+      bestLineSan && bestLineSan.length > 1
+        ? ` (${bestLineSan.slice(0, 3).join(" ")})`
+        : "";
+    parts.push(`Better was ${bestMoveSan}, which ${whyBetter}${lineSuffix}.`);
+  }
+
+  return (
+    parts.join(" ") ||
+    "Evaluation shifted here — click Analyze Game for best-move & refutation details."
+  );
+}
+
 function estimateFenEval(fen: string): EvalScore {
   try {
     const chess = new Chess(fen);
@@ -1600,6 +1706,28 @@ export default function StudioPage() {
                       const activeSnap =
                         enrichedTimeline[currentPly] ?? currentSnap;
                       if (!activeSnap.comment && !activeSnap.quality) return null;
+                      const prevSnap =
+                        currentPly > 0 ? enrichedTimeline[currentPly - 1] : undefined;
+                      const prevSf = prevSnap
+                        ? sfEvalMap[prevSnap.fen] ??
+                          stockfishEvalCache.get(prevSnap.fen)
+                        : undefined;
+                      const afterSf =
+                        sfEvalMap[activeSnap.fen] ??
+                        stockfishEvalCache.get(activeSnap.fen);
+                      const coachText =
+                        activeSnap.comment ||
+                        describeMoveForCoach({
+                          prevFen: prevSnap?.fen,
+                          afterFen: activeSnap.fen,
+                          playedSan: activeSnap.san,
+                          quality: activeSnap.quality,
+                          cpLoss: activeSnap.cpLoss,
+                          bestMoveSan: prevSf?.lines[0]?.pvSan[0],
+                          bestLineSan: prevSf?.lines[0]?.pvSan,
+                          refutationLineSan: afterSf?.lines[0]?.pvSan,
+                          afterEval: activeSnap.evalScore,
+                        });
                       return (
                         <div
                           className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
@@ -1624,12 +1752,7 @@ export default function StudioPage() {
                               :
                             </span>
                           )}
-                          {activeSnap.comment ??
-                            (activeSnap.quality === "brilliant"
-                              ? "Brilliant move — strongest tactical find in a critical position."
-                              : activeSnap.quality === "great"
-                                ? "Great move — matches Stockfish's top choice."
-                                : "Significant evaluation drop on this move.")}
+                          {coachText}
                         </div>
                       );
                     })()}
