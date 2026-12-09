@@ -586,15 +586,48 @@ export default function StudioPage() {
     }
   }
 
-  function saveCurrentGame() {
-    const pgn = buildPgnFromTimeline(timeline, meta);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveDraft, setSaveDraft] = useState({
+    title: "",
+    white: "",
+    black: "",
+    result: "*",
+    date: "",
+  });
+
+  function openSaveModal() {
+    setSaveDraft({
+      title: meta.title || "OTB Scoresheet",
+      white: meta.white === "White" ? "" : meta.white || "",
+      black: meta.black === "Black" ? "" : meta.black || "",
+      result:
+        meta.result && ["1-0", "0-1", "1/2-1/2", "*"].includes(meta.result)
+          ? meta.result
+          : "*",
+      date: meta.date || new Date().toISOString().slice(0, 10),
+    });
+    setSaveModalOpen(true);
+  }
+
+  function saveCurrentGame(e?: React.FormEvent) {
+    e?.preventDefault();
+    const nextMeta: GameMeta = {
+      ...meta,
+      title: saveDraft.title.trim() || meta.title || "Analysis Scratchpad",
+      white: saveDraft.white.trim() || "White",
+      black: saveDraft.black.trim() || "Black",
+      result: saveDraft.result || "*",
+      date: saveDraft.date.trim() || new Date().toISOString().slice(0, 10),
+    };
+    setMeta(nextMeta);
+    const pgn = buildPgnFromTimeline(timeline, nextMeta);
     const entry: SavedWorkbenchGame = {
       id: `${Date.now()}`,
-      title: meta.title || "Analysis Scratchpad",
-      white: meta.white || "White",
-      black: meta.black || "Black",
-      result: meta.result || "*",
-      date: meta.date || new Date().toISOString().slice(0, 10),
+      title: nextMeta.title,
+      white: nextMeta.white,
+      black: nextMeta.black,
+      result: nextMeta.result,
+      date: nextMeta.date,
       pgn,
       plyCount: Math.max(0, timeline.length - 1),
       savedAt: new Date().toISOString(),
@@ -602,7 +635,8 @@ export default function StudioPage() {
     const next = [entry, ...savedGames];
     setSavedGames(next);
     persistSavedWorkbenchGames(next);
-    showToast("Saved to Games & Scoresheets");
+    setSaveModalOpen(false);
+    showToast(`Saved "${entry.white} vs ${entry.black}" (${entry.result})`);
   }
 
   async function copyToClipboard(text: string, label: string) {
@@ -750,13 +784,165 @@ export default function StudioPage() {
             </button>
             <button
               type="button"
-              onClick={saveCurrentGame}
+              onClick={openSaveModal}
               className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
             >
               Save to Archive
             </button>
           </div>
         </div>
+
+        {saveModalOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save game to archive"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
+          >
+            <form
+              onSubmit={saveCurrentGame}
+              className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+            >
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Save Game to Archive
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Enter OTB player names and result before archiving ({Math.max(0, timeline.length - 1)} plies).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSaveModalOpen(false)}
+                  aria-label="Close"
+                  className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="archive-title"
+                    className="mb-1 block text-xs font-semibold text-slate-700"
+                  >
+                    Event / Title
+                  </label>
+                  <input
+                    id="archive-title"
+                    type="text"
+                    value={saveDraft.title}
+                    onChange={(e) =>
+                      setSaveDraft((d) => ({ ...d, title: e.target.value }))
+                    }
+                    placeholder="e.g. Hart House Open — Round 1"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="archive-white"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      White Player
+                    </label>
+                    <input
+                      id="archive-white"
+                      type="text"
+                      required
+                      value={saveDraft.white}
+                      onChange={(e) =>
+                        setSaveDraft((d) => ({ ...d, white: e.target.value }))
+                      }
+                      placeholder="White player name"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="archive-black"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      Black Player
+                    </label>
+                    <input
+                      id="archive-black"
+                      type="text"
+                      required
+                      value={saveDraft.black}
+                      onChange={(e) =>
+                        setSaveDraft((d) => ({ ...d, black: e.target.value }))
+                      }
+                      placeholder="Black player name"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="archive-result"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      Result
+                    </label>
+                    <select
+                      id="archive-result"
+                      value={saveDraft.result}
+                      onChange={(e) =>
+                        setSaveDraft((d) => ({ ...d, result: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    >
+                      <option value="1-0">1-0 (White won)</option>
+                      <option value="0-1">0-1 (Black won)</option>
+                      <option value="1/2-1/2">½-½ (Draw)</option>
+                      <option value="*">* (In progress / Unknown)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="archive-date"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      Date
+                    </label>
+                    <input
+                      id="archive-date"
+                      type="date"
+                      value={saveDraft.date}
+                      onChange={(e) =>
+                        setSaveDraft((d) => ({ ...d, date: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveModalOpen(false)}
+                  className="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                >
+                  Save Game
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         <div className="grid items-start gap-6 lg:grid-cols-12">
           {/* Interactive Chessground Stage */}

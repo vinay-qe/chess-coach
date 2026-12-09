@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
+import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   formatFigurineSan,
@@ -65,12 +66,29 @@ export default function DashboardPage() {
   const [otbDraftTarget, setOtbDraftTarget] = useState("");
   const [otbLookupBusy, setOtbLookupBusy] = useState(false);
   const [otbLookupError, setOtbLookupError] = useState<string | null>(null);
+  const [profileDisplayName, setProfileDisplayName] = useState("");
+  const [otbVerifiedName, setOtbVerifiedName] = useState<string | null>(null);
+  const [otbNameMismatch, setOtbNameMismatch] = useState(false);
+  const [otbOwnershipConfirmed, setOtbOwnershipConfirmed] = useState(false);
 
   const [mistakes, setMistakes] = useState<MistakePuzzleItem[]>([]);
   const [openings, setOpenings] = useState<OpeningMasteryNode[]>([]);
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
 
+  function checkNameMismatch(profileName: string, fetchedName: string): boolean {
+    const cleanProfile = profileName.trim().toLowerCase();
+    const cleanFetched = fetchedName.trim().toLowerCase();
+    if (!cleanProfile || !cleanFetched) return false;
+    const tokens = cleanProfile
+      .split(/[\s._-]+/)
+      .filter((t) => t.length >= 3);
+    if (tokens.length === 0) return false;
+    return !tokens.some((t) => cleanFetched.includes(t));
+  }
+
   useEffect(() => {
+    let active = true;
+
     function loadAll() {
       const cached = loadCachedLichessSync();
       setSyncData(cached);
@@ -79,6 +97,7 @@ export default function DashboardPage() {
       setOtbDraftFed(cfg.federation);
       setOtbDraftId(cfg.playerId ?? "");
       setOtbDraftName(cfg.playerName ?? "");
+      setOtbVerifiedName(cfg.playerId && cfg.playerName ? cfg.playerName : null);
       setOtbDraftRating(cfg.rating !== null ? String(cfg.rating) : "");
       setOtbDraftTarget(
         cfg.targetRating !== null ? String(cfg.targetRating) : "",
@@ -89,6 +108,18 @@ export default function DashboardPage() {
     }
 
     const timer = window.setTimeout(loadAll, 0);
+
+    void createClient()
+      .auth.getUser()
+      .then(({ data: { user } }) => {
+        if (!active || !user) return;
+        const md = user.user_metadata ?? {};
+        const name =
+          (typeof md.display_name === "string" && md.display_name.trim()) ||
+          (typeof md.full_name === "string" && md.full_name.trim()) ||
+          (user.email ? user.email.split("@")[0] : "");
+        setProfileDisplayName(name);
+      });
 
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
@@ -108,6 +139,7 @@ export default function DashboardPage() {
     window.addEventListener(MISTAKES_EVENT, onMistakes);
     window.addEventListener(OPENINGS_EVENT, onOpenings);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       window.removeEventListener(SYNC_EVENT, onSync);
       window.removeEventListener(MISTAKES_EVENT, onMistakes);
@@ -123,36 +155,26 @@ export default function DashboardPage() {
     }
     setOtbLookupBusy(true);
     setOtbLookupError(null);
+    setOtbOwnershipConfirmed(false);
     try {
       const data = await apiFetch<OtbLookupResponse>(
         `/ratings/lookup?federation=${encodeURIComponent(otbDraftFed)}&player_id=${encodeURIComponent(cleanId)}`,
       );
       const bestRating = data.standard_rating ?? data.quick_rating;
       setOtbDraftName(data.name);
+      setOtbVerifiedName(data.name);
+      setOtbNameMismatch(checkNameMismatch(profileDisplayName, data.name));
       if (bestRating !== null) {
         setOtbDraftRating(String(bestRating));
-        const parsedTarget = Number.parseInt(otbDraftTarget, 10);
-        const next: OtbRatingConfig = {
-          federation: data.federation,
-          playerId: data.player_id,
-          playerName: data.name,
-          rating: bestRating,
-          targetRating:
-            Number.isFinite(parsedTarget) &&
-            parsedTarget >= 100 &&
-            parsedTarget <= 3500
-              ? parsedTarget
-              : otb.targetRating,
-        };
-        setOtb(next);
-        saveOtbConfig(next);
-        setEditingOtb(false);
       } else {
+        setOtbDraftRating("");
         setOtbLookupError(
           `Found ${data.name}, but no published ${data.federation} rating yet — enter manually.`,
         );
       }
     } catch (err) {
+      setOtbVerifiedName(null);
+      setOtbNameMismatch(false);
       setOtbLookupError(
         err instanceof Error ? err.message : `Could not fetch ${otbDraftFed} ID.`,
       );
@@ -161,8 +183,35 @@ export default function DashboardPage() {
     }
   }
 
+  function clearOtbRating() {
+    const cleared: OtbRatingConfig = {
+      federation: otbDraftFed,
+      playerId: undefined,
+      playerName: undefined,
+      rating: null,
+      targetRating: null,
+    };
+    setOtb(cleared);
+    saveOtbConfig(cleared);
+    setOtbDraftId("");
+    setOtbDraftName("");
+    setOtbDraftRating("");
+    setOtbDraftTarget("");
+    setOtbVerifiedName(null);
+    setOtbNameMismatch(false);
+    setOtbOwnershipConfirmed(false);
+    setOtbLookupError(null);
+    setEditingOtb(false);
+  }
+
   function saveOtbInline(e: React.FormEvent) {
     e.preventDefault();
+    if (otbNameMismatch && !otbOwnershipConfirmed) {
+      setOtbLookupError(
+        `Please confirm that "${otbVerifiedName}" is your own ${otbDraftFed} ID before saving.`,
+      );
+      return;
+    }
     const parsedRating = Number.parseInt(otbDraftRating, 10);
     const parsedTarget = Number.parseInt(otbDraftTarget, 10);
     const next: OtbRatingConfig = {
@@ -323,6 +372,9 @@ export default function DashboardPage() {
                     value={otbDraftFed}
                     onChange={(e) => {
                       setOtbDraftFed(e.target.value as "CFC" | "FIDE");
+                      setOtbVerifiedName(null);
+                      setOtbNameMismatch(false);
+                      setOtbOwnershipConfirmed(false);
                       setOtbLookupError(null);
                     }}
                     className="rounded-md border border-slate-300 px-1 py-0.5 text-xs font-semibold"
@@ -335,7 +387,12 @@ export default function DashboardPage() {
                     inputMode="numeric"
                     aria-label={`${otbDraftFed} player ID`}
                     value={otbDraftId}
-                    onChange={(e) => setOtbDraftId(e.target.value)}
+                    onChange={(e) => {
+                      setOtbDraftId(e.target.value);
+                      setOtbVerifiedName(null);
+                      setOtbNameMismatch(false);
+                      setOtbOwnershipConfirmed(false);
+                    }}
                     placeholder={`${otbDraftFed} ID`}
                     className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
                   />
@@ -348,14 +405,55 @@ export default function DashboardPage() {
                     {otbLookupBusy ? "…" : "Fetch"}
                   </button>
                 </div>
+
+                {otbVerifiedName && (
+                  <div
+                    className={`rounded-md px-2 py-1 text-[11px] leading-snug ${
+                      otbNameMismatch
+                        ? "border border-amber-300 bg-amber-50 text-amber-900"
+                        : "border border-emerald-200 bg-emerald-50 text-emerald-900"
+                    }`}
+                  >
+                    <p className="font-semibold">
+                      {otbNameMismatch ? "⚠️ " : "✓ "}
+                      {otbDraftFed}: {otbVerifiedName}
+                    </p>
+                    {otbNameMismatch && (
+                      <label className="mt-1 flex cursor-pointer items-start gap-1.5 text-[10px]">
+                        <input
+                          type="checkbox"
+                          checked={otbOwnershipConfirmed}
+                          onChange={(e) =>
+                            setOtbOwnershipConfirmed(e.target.checked)
+                          }
+                          className="mt-0.5 accent-[#4338CA]"
+                        />
+                        <span>
+                          Name differs from your profile ({profileDisplayName}). Confirm this is your ID.
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex gap-1">
                   <input
                     type="number"
                     aria-label="Current OTB rating"
                     value={otbDraftRating}
+                    readOnly={Boolean(otbVerifiedName && otbDraftRating)}
                     onChange={(e) => setOtbDraftRating(e.target.value)}
                     placeholder="Rating"
-                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
+                    title={
+                      otbVerifiedName && otbDraftRating
+                        ? `Verified from ${otbDraftFed} (click Clear to remove)`
+                        : "Enter rating manually or click Fetch"
+                    }
+                    className={`min-w-0 flex-1 rounded-md border px-1.5 py-0.5 font-mono text-xs ${
+                      otbVerifiedName && otbDraftRating
+                        ? "border-slate-200 bg-slate-100 text-slate-600"
+                        : "border-slate-300"
+                    }`}
                   />
                   <input
                     type="number"
@@ -367,10 +465,21 @@ export default function DashboardPage() {
                   />
                   <button
                     type="submit"
-                    className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    disabled={otbNameMismatch && !otbOwnershipConfirmed}
+                    className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                   >
                     Save
                   </button>
+                  {(otb.rating !== null || otb.playerId || otbDraftId || otbDraftRating) && (
+                    <button
+                      type="button"
+                      onClick={clearOtbRating}
+                      title="Delete saved OTB ID and rating"
+                      className="shrink-0 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
                 {otbLookupError && (
                   <p className="text-[11px] leading-snug text-rose-600">
