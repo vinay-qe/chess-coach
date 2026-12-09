@@ -887,7 +887,7 @@ export default function StudioPage() {
       errorPlies: stats.errorPlies,
       hasEvals: stats.white.accCount + stats.black.accCount > 0,
     };
-  }, [timeline]);
+  }, [enrichedTimeline]);
 
   const topColor: Color = orientation === "white" ? "black" : "white";
   const bottomColor: Color = orientation;
