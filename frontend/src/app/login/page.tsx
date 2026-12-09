@@ -67,7 +67,7 @@ export default function LoginPage() {
     setBanner(null);
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (error) {
       setBanner({
@@ -80,10 +80,8 @@ export default function LoginPage() {
   }
 
   function signInWithLichess() {
-    setBanner({
-      kind: "info",
-      text: "Lichess sign-in is coming soon. For now, sign in with email, then connect your Lichess handle from the top bar.",
-    });
+    setBanner(null);
+    window.location.assign(`${window.location.origin}/api/auth/lichess/start?next=/dashboard`);
   }
 
   async function submit(e: React.FormEvent) {

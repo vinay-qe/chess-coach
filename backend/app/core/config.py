@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     # Legacy HS256 projects only. Leave empty to verify via the project's JWKS (asymmetric keys).
     supabase_jwt_secret: str = ""
+    # Optional keys for PostgREST persistence (anon key forwards user JWT; service role reads linked_accounts.access_token).
+    supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:3000"
 

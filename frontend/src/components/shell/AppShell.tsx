@@ -63,6 +63,7 @@ export function AppShell({
   const [lichessHandle, setLichessHandle] = useState("");
   const [handleEditorOpen, setHandleEditorOpen] = useState(false);
   const [handleDraft, setHandleDraft] = useState("");
+  const [chesscomDraft, setChesscomDraft] = useState("");
 
   const [backendState, setBackendState] = useState<BackendConnectionState>({
     kind: "loading",
@@ -109,24 +110,32 @@ export function AppShell({
         typeof md.lichess_username === "string"
           ? md.lichess_username.trim()
           : "";
+      let resolvedChesscom =
+        typeof md.chesscom_username === "string"
+          ? md.chesscom_username.trim()
+          : "";
 
       // Also check public.profiles if the table exists
       const { data: profileRow } = await supabase
         .from("profiles")
-        .select("display_name, lichess_username")
+        .select("display_name, lichess_handles, chesscom_handles")
         .eq("user_id", user.id)
         .maybeSingle();
 
       if (!active) return;
 
       if (profileRow?.display_name) resolvedName = profileRow.display_name;
-      if (profileRow?.lichess_username) {
-        resolvedHandle = profileRow.lichess_username;
+      if (Array.isArray(profileRow?.lichess_handles) && profileRow.lichess_handles[0]) {
+        resolvedHandle = profileRow.lichess_handles[0];
+      }
+      if (Array.isArray(profileRow?.chesscom_handles) && profileRow.chesscom_handles[0]) {
+        resolvedChesscom = profileRow.chesscom_handles[0];
       }
 
       setDisplayName(resolvedName);
       setLichessHandle(resolvedHandle);
       setHandleDraft(resolvedHandle);
+      setChesscomDraft(resolvedChesscom);
 
       if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
         setSyncData(cached);
@@ -181,18 +190,19 @@ export function AppShell({
   async function saveHandleAndSync(e: React.FormEvent) {
     e.preventDefault();
     const clean = handleDraft.trim();
+    const cleanChesscom = chesscomDraft.trim();
     setSyncError(null);
 
     const supabase = createClient();
     await supabase.auth.updateUser({
-      data: { lichess_username: clean },
+      data: { lichess_username: clean, chesscom_username: cleanChesscom },
     });
     if (userId) {
       await supabase.from("profiles").upsert({
         user_id: userId,
         display_name: displayName || null,
-        lichess_username: clean || null,
         lichess_handles: clean ? [clean] : [],
+        chesscom_handles: cleanChesscom ? [cleanChesscom] : [],
       });
     }
 
@@ -568,29 +578,51 @@ export function AppShell({
                 </svg>
               </button>
 
-              {/* Inline Lichess Handle Config Popover */}
+              {/* Inline Lichess & Chess.com Handle Config Popover */}
               {handleEditorOpen && (
                 <form
                   onSubmit={saveHandleAndSync}
-                  className="absolute right-0 top-12 z-40 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+                  className="absolute right-0 top-12 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
                 >
-                  <label
-                    htmlFor="top-lichess-handle"
-                    className="block text-xs font-bold text-slate-900"
-                  >
-                    Connected Lichess Handle
-                  </label>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Saved to your user profile to sync live ratings, games, and studies.
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="top-lichess-handle"
+                      className="block text-xs font-bold text-slate-900"
+                    >
+                      Linked Chess Accounts
+                    </label>
+                    <a
+                      href="/api/auth/lichess/start?next=/dashboard"
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100"
+                    >
+                      Lichess OAuth ↗
+                    </a>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Connect with Lichess OAuth or save your handles to sync ratings and games.
                   </p>
                   <input
                     id="top-lichess-handle"
                     type="text"
                     value={handleDraft}
                     onChange={(e) => setHandleDraft(e.target.value)}
-                    placeholder="Your Lichess username"
+                    placeholder="Lichess username"
                     autoFocus
                     className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                  />
+                  <label
+                    htmlFor="top-chesscom-handle"
+                    className="mt-2.5 block text-[11px] font-semibold text-slate-700"
+                  >
+                    Chess.com Handle <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <input
+                    id="top-chesscom-handle"
+                    type="text"
+                    value={chesscomDraft}
+                    onChange={(e) => setChesscomDraft(e.target.value)}
+                    placeholder="Chess.com username"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
                   />
                   <div className="mt-3 flex items-center justify-end gap-2">
                     <button

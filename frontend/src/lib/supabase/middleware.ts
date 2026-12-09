@@ -32,8 +32,8 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
 
-  // The reset page is reached from an emailed link before any session exists.
-  if (path.startsWith("/reset-password")) return response;
+  // Auth callbacks and password reset are reached before any session cookie exists.
+  if (path.startsWith("/reset-password") || path.startsWith("/auth/callback")) return response;
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
