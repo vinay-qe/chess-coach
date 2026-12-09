@@ -6,29 +6,48 @@ import { sanitizeNextPath } from "@/lib/auth/pkce";
 /** Exchanges the Supabase OAuth PKCE code for a session cookie and redirects. */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
+  const oauthError = searchParams.get("error");
+  const oauthErrorDesc = searchParams.get("error_description");
   const code = searchParams.get("code");
   const next = sanitizeNextPath(searchParams.get("next"), "/dashboard");
+
+  if (oauthError) {
+    const msg =
+      oauthError === "access_denied"
+        ? "Google sign-in was cancelled."
+        : oauthErrorDesc || oauthError;
+    return NextResponse.redirect(
+      new URL(`/login?error=${encodeURIComponent(msg)}`, origin),
+    );
+  }
 
   if (!code) {
     return NextResponse.redirect(new URL("/login?error=missing_oauth_code", origin));
   }
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return NextResponse.redirect(
+      new URL(
+        `/login?error=${encodeURIComponent("Supabase environment variables are missing on this deployment.")}`,
+        origin,
+      ),
+    );
+  }
+
   const response = NextResponse.redirect(new URL(next, origin));
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
-          });
-        },
+  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (cookiesToSet) => {
+        cookiesToSet.forEach(({ name, value, options }) => {
+          response.cookies.set(name, value, options);
+        });
       },
     },
-  );
+  });
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
