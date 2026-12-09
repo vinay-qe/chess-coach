@@ -226,6 +226,23 @@ export class StockfishWorkerEngine {
     }
   }
 
+  evaluateOnce(fen: string, depth = 12): Promise<StockfishEvalResult> {
+    return new Promise((resolve) => {
+      let latest: StockfishEvalResult | null = null;
+      this.evaluate(fen, {
+        depth,
+        onUpdate: (res) => {
+          latest = res;
+          if (res.isComplete) resolve(res);
+        },
+      });
+      // Safety fallback if engine returns bestmove without depth >= 4 (e.g. mate/stalemate)
+      window.setTimeout(() => {
+        if (latest && !latest.isComplete) resolve({ ...latest, isComplete: true });
+      }, 6000);
+    });
+  }
+
   stop(): void {
     this.activeFen = null;
     this.pendingStart = null;

@@ -30,9 +30,12 @@ import {
   toDests,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
-import { consumeStudioHandoff } from "@/lib/training/hub";
+import {
+  STUDIO_HANDOFF_EVENT,
+  consumeStudioHandoff,
+} from "@/lib/training/hub";
 
-type MoveQuality = "blunder" | "mistake" | "inaccuracy";
+type MoveQuality = "brilliant" | "great" | "inaccuracy" | "mistake" | "blunder";
 
 interface PlySnapshot {
   fen: string;
@@ -94,6 +97,7 @@ function classifyMoveFromCommentsAndEval(
   after: EvalScore | undefined,
   moverIsWhite: boolean,
   comment?: string,
+  bestMoveMatched?: boolean,
 ): { quality?: MoveQuality; cpLoss?: number } {
   const lower = (comment ?? "").toLowerCase();
   let cpLoss: number | undefined;
@@ -104,15 +108,19 @@ function classifyMoveFromCommentsAndEval(
     const aCp = evalToCappedCp(after);
     const loss = moverIsWhite ? bCp - aCp : aCp - bCp;
     cpLoss = Math.max(0, Math.round(loss));
+    const gain = moverIsWhite ? aCp - bCp : bCp - aCp;
     if (cpLoss >= 200) quality = "blunder";
     else if (cpLoss >= 100) quality = "mistake";
     else if (cpLoss >= 50) quality = "inaccuracy";
+    else if (bestMoveMatched && gain >= 120) quality = "brilliant";
+    else if (bestMoveMatched && cpLoss <= 10 && Math.abs(bCp) >= 80) quality = "great";
   }
 
   if (!quality) {
     if (lower.includes("blunder")) quality = "blunder";
     else if (lower.includes("mistake")) quality = "mistake";
     else if (lower.includes("inaccuracy")) quality = "inaccuracy";
+    else if (lower.includes("brilliant")) quality = "brilliant";
   }
 
   return { quality, cpLoss };
@@ -202,7 +210,28 @@ function parseTextToTimeline(rawText: string): {
   }
 
   const parsed = new Chess();
-  parsed.loadPgn(trimmed);
+  try {
+    parsed.loadPgn(trimmed);
+  } catch {
+    // Fallback for loosely formatted OTB scoresheets (missing blank line after headers, etc.)
+    const normalized = trimmed.replace(/\r\n/g, "\n");
+    const lines = normalized.split("\n");
+    const moveLines = lines.filter((l) => !l.trim().startsWith("["));
+    const tokens = moveLines
+      .join(" ")
+      .replace(/\{[^}]*\}/g, " ")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\d+\.+/g, " ")
+      .split(/\s+/)
+      .filter((t) => t && !["1-0", "0-1", "1/2-1/2", "*"].includes(t));
+    for (const tok of tokens) {
+      try {
+        parsed.move(tok);
+      } catch {
+        break;
+      }
+    }
+  }
   const headers = parsed.getHeaders();
   const commentByFen = new Map<string, string>();
   for (const entry of parsed.getComments()) {
@@ -297,8 +326,10 @@ export default function StudioPage() {
     }, 2400);
   }, []);
 
+  const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    function loadHandoffIfPresent() {
       setSavedGames(loadSavedWorkbenchGames());
       const handoff = consumeStudioHandoff();
       if (handoff?.pgn) {
@@ -310,17 +341,41 @@ export default function StudioPage() {
             title: handoff.title || parsed.meta.title,
           });
           setCurrentPly(0);
+          setTab("moves");
           if (handoff.orientation) setOrientation(handoff.orientation);
-        } catch {
-          // ignore malformed handoff
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : "Could not load scoresheet PGN",
+          );
         }
       }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+    }
+
+    const timer = window.setTimeout(loadHandoffIfPresent, 0);
+    window.addEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
+    };
+  }, [showToast]);
 
   useEffect(() => {
-    activeMoveBtnRef.current?.scrollIntoView({ block: "nearest" });
+    const container = scoresheetScrollRef.current;
+    const btn = activeMoveBtnRef.current;
+    if (!container || !btn) return;
+    const stickyOffset = 34;
+    const btnTop = btn.offsetTop;
+    const btnBottom = btnTop + btn.offsetHeight;
+    const viewTop = container.scrollTop + stickyOffset;
+    const viewBottom = container.scrollTop + container.clientHeight;
+    if (btnTop < viewTop) {
+      container.scrollTo({ top: Math.max(0, btnTop - stickyOffset - 4), behavior: "smooth" });
+    } else if (btnBottom > viewBottom) {
+      container.scrollTo({
+        top: btnBottom - container.clientHeight + 8,
+        behavior: "smooth",
+      });
+    }
   }, [currentPly]);
 
   useEffect(() => {
@@ -363,18 +418,57 @@ export default function StudioPage() {
     {},
   );
   const [sfError, setSfError] = useState<string | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const batchAbortRef = useRef(false);
   const engineRef = useRef<StockfishWorkerEngine | null>(null);
 
   useEffect(() => {
     return () => {
+      batchAbortRef.current = true;
       engineRef.current?.terminate();
       engineRef.current = null;
     };
   }, []);
 
+  async function runFullGameAnalysis() {
+    if (timeline.length <= 1) return;
+    if (batchProgress) {
+      batchAbortRef.current = true;
+      setBatchProgress(null);
+      return;
+    }
+    batchAbortRef.current = false;
+    setEngineEnabled(true);
+    setSfError(null);
+    if (!engineRef.current) {
+      engineRef.current = new StockfishWorkerEngine({
+        multiPv: 2,
+        onError: (msg) => setSfError(msg),
+      });
+    }
+    const total = timeline.length;
+    setBatchProgress({ done: 0, total });
+    for (let i = 0; i < total; i++) {
+      if (batchAbortRef.current) break;
+      const fen = timeline[i].fen;
+      const cached = stockfishEvalCache.get(fen);
+      if (!cached || cached.depth < 12) {
+        const res = await engineRef.current.evaluateOnce(fen, 12);
+        if (batchAbortRef.current) break;
+        stockfishEvalCache.set(fen, res);
+        setSfEvalMap((prev) => ({ ...prev, [fen]: res }));
+      }
+      setBatchProgress({ done: i + 1, total });
+    }
+    setBatchProgress(null);
+  }
+
   useEffect(() => {
-    if (!engineEnabled) {
-      engineRef.current?.stop();
+    if (!engineEnabled || batchProgress) {
+      if (!engineEnabled) engineRef.current?.stop();
       return;
     }
     const fen = currentSnap.fen;
@@ -407,7 +501,7 @@ export default function StudioPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [engineEnabled, currentSnap.fen]);
+  }, [engineEnabled, batchProgress, currentSnap.fen]);
 
   useEffect(() => {
     if (currentSnap.evalScore) return;
@@ -648,17 +742,53 @@ export default function StudioPage() {
     }
   }
 
+  const enrichedTimeline = useMemo(() => {
+    const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    return timeline.map((snap, idx) => {
+      const liveEval =
+        sfEvalMap[snap.fen]?.score ??
+        stockfishEvalCache.get(snap.fen)?.score ??
+        snap.evalScore;
+      if (idx === 0) return { ...snap, evalScore: liveEval };
+      const prev = timeline[idx - 1];
+      const prevSf = sfEvalMap[prev.fen] ?? stockfishEvalCache.get(prev.fen);
+      const prevEval = prevSf?.score ?? prev.evalScore;
+      const isWhite = startTurnIsBlack ? idx % 2 === 0 : idx % 2 === 1;
+      const playedUci =
+        snap.from && snap.to ? `${snap.from}${snap.to}` : undefined;
+      const bestMoveMatched = Boolean(
+        playedUci &&
+          prevSf?.bestMoveUci &&
+          prevSf.bestMoveUci.startsWith(playedUci),
+      );
+      const classified = classifyMoveFromCommentsAndEval(
+        prevEval,
+        liveEval,
+        isWhite,
+        snap.comment,
+        bestMoveMatched,
+      );
+      return {
+        ...snap,
+        evalScore: liveEval,
+        quality: classified.quality ?? snap.quality,
+        cpLoss: classified.cpLoss ?? snap.cpLoss,
+      };
+    });
+  }, [timeline, sfEvalMap]);
+
   const movePairs = useMemo(() => {
     const pairs: {
       moveNumber: number;
       white?: { ply: number; san: string; quality?: MoveQuality };
       black?: { ply: number; san: string; quality?: MoveQuality };
     }[] = [];
-    const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    const startTurnIsBlack =
+      (enrichedTimeline[0]?.fen.split(" ")[1] ?? "w") === "b";
 
     let rowIdx = 0;
-    for (let ply = 1; ply < timeline.length; ply++) {
-      const snap = timeline[ply];
+    for (let ply = 1; ply < enrichedTimeline.length; ply++) {
+      const snap = enrichedTimeline[ply];
       const san = snap.san ?? "";
       const isWhiteMove = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
       if (ply === 1 && startTurnIsBlack) {
@@ -683,19 +813,34 @@ export default function StudioPage() {
       }
     }
     return pairs;
-  }, [timeline]);
+  }, [enrichedTimeline]);
 
   const gameSummary = useMemo(() => {
-    const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    const startTurnIsBlack =
+      (enrichedTimeline[0]?.fen.split(" ")[1] ?? "w") === "b";
     const stats = {
-      white: { accSum: 0, accCount: 0, blunders: 0, mistakes: 0, inaccuracies: 0 },
-      black: { accSum: 0, accCount: 0, blunders: 0, mistakes: 0, inaccuracies: 0 },
+      white: {
+        accSum: 0,
+        accCount: 0,
+        blunders: 0,
+        mistakes: 0,
+        inaccuracies: 0,
+        brilliants: 0,
+      },
+      black: {
+        accSum: 0,
+        accCount: 0,
+        blunders: 0,
+        mistakes: 0,
+        inaccuracies: 0,
+        brilliants: 0,
+      },
       errorPlies: [] as number[],
     };
 
-    for (let ply = 1; ply < timeline.length; ply++) {
-      const snap = timeline[ply];
-      const prev = timeline[ply - 1];
+    for (let ply = 1; ply < enrichedTimeline.length; ply++) {
+      const snap = enrichedTimeline[ply];
+      const prev = enrichedTimeline[ply - 1];
       const isWhite = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
       const bucket = isWhite ? stats.white : stats.black;
 
@@ -708,12 +853,17 @@ export default function StudioPage() {
       } else if (snap.quality === "inaccuracy") {
         bucket.inaccuracies += 1;
         stats.errorPlies.push(ply);
+      } else if (snap.quality === "brilliant") {
+        bucket.brilliants += 1;
       }
 
       if (prev?.evalScore && snap.evalScore) {
         const beforeWin = evalToWhiteWinPct(prev.evalScore);
         const afterWin = evalToWhiteWinPct(snap.evalScore);
-        const loss = Math.max(0, isWhite ? beforeWin - afterWin : afterWin - beforeWin);
+        const loss = Math.max(
+          0,
+          isWhite ? beforeWin - afterWin : afterWin - beforeWin,
+        );
         const moveAcc = Math.max(
           0,
           Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669),
@@ -1114,6 +1264,22 @@ export default function StudioPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {timeline.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void runFullGameAnalysis()}
+                      title="Analyze every move in this game locally with Stockfish 19 WASM"
+                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        batchProgress
+                          ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+                          : "bg-indigo-50 text-[#4338CA] ring-1 ring-indigo-200 hover:bg-indigo-100"
+                      }`}
+                    >
+                      {batchProgress
+                        ? `Stop (${batchProgress.done}/${batchProgress.total})`
+                        : "Analyze Game"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowBestArrow((v) => !v)}
@@ -1329,7 +1495,10 @@ export default function StudioPage() {
                       </p>
                     )}
 
-                    <div className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    <div
+                      ref={scoresheetScrollRef}
+                      className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-white"
+                    >
                       <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         <span className="pr-2 text-right">#</span>
                         <span className="px-2">White</span>
@@ -1349,6 +1518,14 @@ export default function StudioPage() {
                             ) : q === "inaccuracy" ? (
                               <span className="ml-1 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700">
                                 ?!
+                              </span>
+                            ) : q === "brilliant" ? (
+                              <span className="ml-1 rounded bg-cyan-100 px-1 text-[10px] font-bold text-cyan-800">
+                                !!
+                              </span>
+                            ) : q === "great" ? (
+                              <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] font-bold text-emerald-700">
+                                !
                               </span>
                             ) : null;
                           return (
@@ -1419,29 +1596,43 @@ export default function StudioPage() {
                       </div>
                     </div>
 
-                    {(currentSnap.comment || currentSnap.quality) && (
-                      <div
-                        className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                          currentSnap.quality === "blunder"
-                            ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
-                            : currentSnap.quality === "mistake"
-                              ? "bg-amber-50 text-amber-950 ring-1 ring-amber-200"
-                              : "bg-indigo-50/70 text-slate-800 ring-1 ring-indigo-200/70"
-                        }`}
-                      >
-                        {currentSnap.quality && (
-                          <span className="mr-1.5 font-bold uppercase">
-                            {currentSnap.quality}
-                            {currentSnap.cpLoss !== undefined
-                              ? ` (−${(currentSnap.cpLoss / 100).toFixed(1)})`
-                              : ""}
-                            :
-                          </span>
-                        )}
-                        {currentSnap.comment ??
-                          "Significant evaluation drop on this move."}
-                      </div>
-                    )}
+                    {(() => {
+                      const activeSnap =
+                        enrichedTimeline[currentPly] ?? currentSnap;
+                      if (!activeSnap.comment && !activeSnap.quality) return null;
+                      return (
+                        <div
+                          className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                            activeSnap.quality === "blunder"
+                              ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
+                              : activeSnap.quality === "mistake"
+                                ? "bg-amber-50 text-amber-950 ring-1 ring-amber-200"
+                                : activeSnap.quality === "brilliant"
+                                  ? "bg-cyan-50 text-cyan-950 ring-1 ring-cyan-200"
+                                  : activeSnap.quality === "great"
+                                    ? "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200"
+                                    : "bg-indigo-50/70 text-slate-800 ring-1 ring-indigo-200/70"
+                          }`}
+                        >
+                          {activeSnap.quality && (
+                            <span className="mr-1.5 font-bold uppercase">
+                              {activeSnap.quality}
+                              {activeSnap.cpLoss !== undefined &&
+                              activeSnap.cpLoss >= 50
+                                ? ` (−${(activeSnap.cpLoss / 100).toFixed(1)})`
+                                : ""}
+                              :
+                            </span>
+                          )}
+                          {activeSnap.comment ??
+                            (activeSnap.quality === "brilliant"
+                              ? "Brilliant move — strongest tactical find in a critical position."
+                              : activeSnap.quality === "great"
+                                ? "Great move — matches Stockfish's top choice."
+                                : "Significant evaluation drop on this move.")}
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
               </div>

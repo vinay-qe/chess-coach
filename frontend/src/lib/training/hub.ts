@@ -738,6 +738,8 @@ export function bumpOpeningMastery(
   return loadOpeningMastery();
 }
 
+export const STUDIO_HANDOFF_EVENT = "vyuham:studio-handoff";
+
 export interface StudioHandoffPayload {
   pgn: string;
   title?: string;
@@ -748,6 +750,7 @@ export function setStudioHandoff(payload: StudioHandoffPayload): void {
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.setItem(STUDIO_HANDOFF_KEY, JSON.stringify(payload));
+    window.dispatchEvent(new CustomEvent(STUDIO_HANDOFF_EVENT));
   } catch {
     // ignore
   }

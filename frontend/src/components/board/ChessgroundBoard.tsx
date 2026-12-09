@@ -99,6 +99,11 @@ export function ChessgroundBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const lastMoveKey = lastMove ? `${lastMove[0]}-${lastMove[1]}` : "";
+  const autoShapesKey = autoShapes
+    .map((s) => `${s.orig}-${s.dest ?? ""}-${s.brush ?? ""}`)
+    .join("|");
+
   useEffect(() => {
     const api = apiRef.current;
     if (!api) return;
@@ -118,8 +123,15 @@ export function ChessgroundBoard({
         },
       },
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, orientation, turnColor, dests, lastMoveKey, inCheck, syncToken]);
+
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return;
     api.setAutoShapes(autoShapes);
-  }, [fen, orientation, turnColor, dests, lastMove, inCheck, autoShapes, syncToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoShapesKey, fen]);
 
   useEffect(() => {
     if (clearShapesToken > 0) {
