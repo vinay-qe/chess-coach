@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { ImportScanModal } from "@/components/modals/ImportScanModal";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
+import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
 import {
   MISTAKES_EVENT,
   SYNC_EVENT,
@@ -443,15 +444,15 @@ export function AppShell({
 
               <nav
                 aria-label="Breadcrumb"
-                className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm"
+                className="hidden min-w-0 items-center gap-1.5 text-xs sm:flex sm:text-sm"
               >
                 <Link
                   href="/dashboard"
-                  className="hidden shrink-0 font-medium text-slate-400 transition-colors hover:text-slate-700 sm:inline"
+                  className="shrink-0 font-medium text-slate-400 transition-colors hover:text-slate-700"
                 >
                   AIChessCoach
                 </Link>
-                <span className="hidden shrink-0 text-slate-300 sm:inline" aria-hidden="true">
+                <span className="shrink-0 text-slate-300" aria-hidden="true">
                   /
                 </span>
                 <span className="min-w-0 truncate font-semibold text-[#0B0F1A]">
@@ -494,7 +495,7 @@ export function AppShell({
                               : "bg-slate-400"
                       }`}
                     />
-                    <span className="max-w-[5.25rem] truncate font-semibold text-slate-800 sm:max-w-[9rem]">
+                    <span className="max-w-[7.5rem] truncate font-semibold text-slate-800 sm:max-w-[9rem]">
                       @{syncData?.username ?? lichessHandle}
                     </span>
                     <span className="hidden text-slate-400 sm:inline">·</span>
@@ -610,6 +611,8 @@ export function AppShell({
             </div>
           </div>
         </header>
+
+        <InstallPwaBanner />
 
         <div className="flex-1">{children}</div>
       </div>

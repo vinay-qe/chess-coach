@@ -468,10 +468,10 @@ export default function DashboardPage() {
           {/* (b) Queue */}
           <section
             aria-label="Today's Mistake-to-Puzzle and Opening Drill Queue"
-            className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-7"
+            className="min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-7"
           >
-            <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
-              <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
+            <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
+              <h2 className="min-w-0 truncate text-sm font-bold tracking-tight text-[#0B0F1A]">
                 Today&apos;s Mistake-to-Puzzle &amp; Drill Queue
               </h2>
               {mistakes.length > 0 && (
@@ -485,7 +485,7 @@ export default function DashboardPage() {
             </div>
 
             {mistakes.length === 0 && !nextOpeningToDrill ? (
-              <div className="border-t border-slate-100 px-5 py-8 text-center">
+              <div className="border-t border-slate-100 px-4 py-8 text-center sm:px-5">
                 <p className="text-sm font-semibold text-slate-800">
                   Your training queue is empty
                 </p>
@@ -507,7 +507,7 @@ export default function DashboardPage() {
                   return (
                     <li
                       key={item.id}
-                      className="flex items-center justify-between gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50"
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 sm:px-5"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -556,7 +556,7 @@ export default function DashboardPage() {
                 })}
 
                 {nextOpeningToDrill && (
-                  <li className="flex items-center justify-between gap-3 px-5 py-2.5 transition-colors hover:bg-slate-50">
+                  <li className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 sm:px-5">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="shrink-0 rounded bg-amber-50 px-1.5 py-px text-[10px] font-bold uppercase tracking-wider text-amber-800">
@@ -593,10 +593,10 @@ export default function DashboardPage() {
           {/* (c) Gated Opening Mastery */}
           <section
             aria-label="Gated Opening Mastery"
-            className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-5"
+            className="min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-5"
           >
-            <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
-              <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
+            <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
+              <h2 className="min-w-0 truncate text-sm font-bold tracking-tight text-[#0B0F1A]">
                 Gated Opening Mastery
               </h2>
               <Link

@@ -428,6 +428,105 @@ export function getMistakeQueue(options?: {
     }
   }
 
+  // 2. Also extract mistakes directly from synced Lichess games (when Lichess computer analysis annotations are present)
+  for (const g of syncData?.recent_games ?? []) {
+    if (!g.pgn) continue;
+    try {
+      const parsed = new Chess();
+      parsed.loadPgn(g.pgn);
+      const commentByFen = new Map<string, string>();
+      for (const c of parsed.getComments()) {
+        commentByFen.set(c.fen, c.comment);
+      }
+      if (commentByFen.size === 0) continue;
+
+      const startFen = parsed.getHeaders().FEN || DEFAULT_POSITION;
+      const replay = new Chess(startFen);
+      const history = parsed.history({ verbose: true });
+
+      let prevEval = "";
+      for (let i = 0; i < history.length; i++) {
+        const mv = history[i];
+        const fenBefore = replay.fen();
+        const sideToMove: "white" | "black" =
+          replay.turn() === "w" ? "white" : "black";
+        replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        const fenAfter = replay.fen();
+        const comment = commentByFen.get(fenAfter) ?? "";
+        const evalMatch = comment.match(/\[%eval\s+(#?[+-]?\d+(?:\.\d+)?)\]/);
+        const curEval = evalMatch ? evalMatch[1] : "";
+
+        if (!onlyMine || sideToMove === g.user_color) {
+          const lower = comment.toLowerCase();
+          let severity: "blunder" | "mistake" | "inaccuracy" | null = null;
+          if (lower.includes("blunder")) severity = "blunder";
+          else if (lower.includes("mistake")) severity = "mistake";
+          else if (lower.includes("inaccuracy")) severity = "inaccuracy";
+
+          if (severity) {
+            const bestMatch = comment.match(
+              /([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O(?:-O)?[+#]?)\s+was\s+best/i,
+            );
+            if (bestMatch) {
+              const bestSanRaw = bestMatch[1];
+              const probe = new Chess(fenBefore);
+              try {
+                const bestMove = probe.move(bestSanRaw);
+                if (bestMove) {
+                  const bestUci = `${bestMove.from}${bestMove.to}${bestMove.promotion ?? ""}`;
+                  const playedUci = `${mv.from}${mv.to}${mv.promotion ?? ""}`;
+                  if (bestUci !== playedUci) {
+                    const ply = i + 1;
+                    const moveNumber = Math.ceil(ply / 2);
+                    const prefix =
+                      ply % 2 === 1 ? `${moveNumber}.` : `${moveNumber}...`;
+                    const nag =
+                      severity === "blunder"
+                        ? "??"
+                        : severity === "mistake"
+                          ? "?"
+                          : "?!";
+                    const id = `game-mistake-${g.id}-${ply}`;
+                    const cleanNote = comment
+                      .replace(/\[%(?:eval|clk|cal|csl)[^\]]*\]/g, "")
+                      .replace(/\s+/g, " ")
+                      .trim();
+                    items.push({
+                      id,
+                      sourceGame: `Lichess ${g.speed} vs ${g.opponent_name}`,
+                      opening: g.opening_name ?? "Lichess Game",
+                      eco: g.eco ?? "STD",
+                      severity,
+                      sideToMove,
+                      fen: fenBefore,
+                      playedSan: `${prefix} ${mv.san}${nag}`,
+                      playedUci,
+                      bestSan: `${prefix} ${bestMove.san}`,
+                      acceptedUci: [bestUci],
+                      coachExplanation:
+                        cleanNote ||
+                        `Play ${bestMove.san} instead of ${mv.san}.`,
+                      evalBeforeAfter:
+                        prevEval && curEval
+                          ? `${prevEval} → ${curEval}`
+                          : curEval,
+                      solved: solved.has(id),
+                    });
+                  }
+                }
+              } catch {
+                // ignore unparseable best move
+              }
+            }
+          }
+        }
+        if (curEval) prevEval = curEval;
+      }
+    } catch {
+      // ignore malformed PGN
+    }
+  }
+
   // Sort blunders first, then mistakes, then inaccuracies
   const rank = { blunder: 0, mistake: 1, inaccuracy: 2 };
   items.sort((a, b) => rank[a.severity] - rank[b.severity]);

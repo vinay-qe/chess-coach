@@ -149,6 +149,7 @@ def sync_lichess_user(
                     "pgnInJson": "true",
                     "opening": "true",
                     "evals": "true",
+                    "literate": "true",
                 },
                 headers={**base_headers, "Accept": "application/x-ndjson"},
             )
