@@ -1,45 +1,28 @@
-# Chess Coach
+# Vyuham Chess
 
-Personal chess training portal. Monorepo:
+**Structured Chess Mastery** — a competitive chess training hub and mobile PWA that turns your own games into structured daily training.
 
-- `frontend/` Next.js 16 PWA + Tailwind (chessground arrives in Phase 1)
-- `backend/` FastAPI (Supabase JWT auth; python-chess and Gemini in later phases)
-- `supabase/migrations/` SQL schema, the source of truth
+## What Vyuham Chess Does
 
-## Setup (Phase 0)
+- **Unified Rating Ledger:** Track OTB ratings (CFC & FIDE lookup) alongside live Lichess and Chess.com profiles in one dashboard.
+- **Mistake-to-Puzzle Queue:** Automatically converts inaccuracies, mistakes, and blunders from your synced games and studies into interactive tactical drills with hints, solution reveal, and resolution tracking.
+- **Gated Opening Mastery:** Drill your White and Black repertoire move-by-move on an interactive Chessground board with mastery gates and spaced repetition.
+- **Studies & Coach Repertoires:** Import your own or your coach's Lichess studies and PGNs, preserving variations, arrows, comments, and engine evaluations.
+- **Analysis Studio:** Interactive board with evaluation bar, blunder/mistake/accuracy badges, and scoresheet navigation.
+- **Installable Mobile PWA:** Works on desktop and mobile with home-screen installation, offline-ready shell, and one-click Lichess & Google sign-in.
 
-### 1. Supabase (free tier)
-1. Create a project at supabase.com.
-2. Apply `supabase/migrations/*.sql` (SQL editor, or `supabase db push` with the CLI).
-3. Auth → Providers: email enabled. For quick local testing you can turn off "Confirm email".
-4. Copy the project URL and anon/publishable key.
+## Documentation
 
-### 2. Backend
-```bash
-cd backend
-cp .env.example .env        # set SUPABASE_URL (JWKS verification is the default)
-python -m venv .venv && . .venv/bin/activate
-pip install -e '.[dev]'
-pytest -q
-uvicorn app.main:app --reload   # http://localhost:8000/docs
+All technical documentation lives in [`docs/`](./docs/):
+
+- **[System Architecture](./docs/ARCHITECTURE.md)** — Tech stack, auth & PKCE OAuth flows, serial game sync pipeline, database schema, and Row-Level Security (RLS).
+- **[Development & Deployment Guide](./docs/DEVELOPMENT.md)** — Local setup, environment variables, Supabase migrations, Google/Lichess OAuth configuration, testing, and Vercel deployment.
+
+## Repository Overview
+
+```text
+├── frontend/   # Next.js 16 PWA (React, Tailwind CSS 4, Chessground, chess.js)
+├── backend/    # Python 3.12 FastAPI service (python-chess, Lichess/Chess.com/CFC/FIDE sync)
+├── supabase/   # PostgreSQL schema migrations, RLS policies, and branded auth email templates
+└── docs/       # Architecture, setup, API, and deployment documentation
 ```
-Legacy projects that sign JWTs with the shared secret: set `SUPABASE_JWT_SECRET` instead.
-
-### 3. Frontend
-```bash
-cd frontend
-cp .env.example .env.local  # Supabase URL + anon key + API URL
-npm install
-npm run dev                 # http://localhost:3000
-```
-Sign up, sign in, and the dashboard should say "Authenticated as <email>". That is the Phase 0 exit check.
-
-The service worker only registers in production builds (`npm run build && npm start`).
-
-## Deployment (zero budget)
-- Frontend: Vercel Hobby or Cloudflare Pages. Set the three `NEXT_PUBLIC_*` variables.
-- Backend: any Docker host with a free tier (Hugging Face Spaces, Render). It sleeps when idle, so the first call can take 30–60s. Set `SUPABASE_URL` and `CORS_ORIGINS` (your frontend origin).
-- `.github/workflows/keepalive.yml` pings Supabase every 3 days. Add repo secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
-
-## Roadmap
-See the phase plan in the project discussion: board and games, browser engine, studies + training, scans, puzzles, openings/offline, native wrapper.
