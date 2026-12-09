@@ -7,7 +7,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const DISMISS_KEY = "aichesscoach:pwa-install-dismissed";
+const DISMISS_KEY = "vyuham:pwa-install-dismissed";
 
 export function InstallPwaBanner() {
   const [deferredPrompt, setDeferredPrompt] =
@@ -84,10 +84,10 @@ export function InstallPwaBanner() {
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 text-xs">
         <span className="min-w-0 truncate font-medium text-slate-800">
           {deferredPrompt ? (
-            <>Install <strong>AIChessCoach</strong> on your home screen for quick access.</>
+            <>Install <strong>Vyuham Chess</strong> on your home screen for quick access.</>
           ) : (
             <>
-              Install <strong>AIChessCoach</strong>: tap <strong>Share</strong> →{" "}
+              Install <strong>Vyuham Chess</strong>: tap <strong>Share</strong> →{" "}
               <strong>Add to Home Screen</strong>.
             </>
           )}

@@ -7,7 +7,7 @@ from app.core.config import get_settings
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="AIChessCoach API", version="0.2.0")
+    app = FastAPI(title="Vyuham Chess API", version="0.2.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

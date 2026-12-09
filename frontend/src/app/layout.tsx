@@ -14,13 +14,27 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AIChessCoach — Competitive Chess Training Hub",
+  title: "Vyuham Chess — Structured Chess Mastery",
+  applicationName: "Vyuham Chess",
   description:
     "OTB & Lichess Elo tracking, mistake-to-puzzle conversion, gated opening mastery, and interactive Chessground analysis studio.",
+  openGraph: {
+    type: "website",
+    siteName: "Vyuham Chess",
+    title: "Vyuham Chess — Structured Chess Mastery",
+    description:
+      "Turn your games into training: mistake-to-puzzle queue, gated opening mastery, and unified OTB & online ratings.",
+    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "Vyuham Chess" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "Vyuham Chess — Structured Chess Mastery",
+    images: ["/icons/icon-512.png"],
+  },
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "AIChessCoach",
+    title: "Vyuham",
     statusBarStyle: "black-translucent",
   },
   icons: {

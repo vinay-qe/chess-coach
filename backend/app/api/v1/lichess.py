@@ -14,7 +14,7 @@ from app.core.security import AuthUser
 router = APIRouter(prefix="/lichess", tags=["lichess"])
 
 LICHESS_BASE = "https://lichess.org"
-LICHESS_UA = "AIChessCoach/1.0 (+https://chess-coach-eight-jet.vercel.app)"
+LICHESS_UA = "VyuhamChess/1.0 (+https://chess-coach-eight-jet.vercel.app)"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,30}$")
 
 

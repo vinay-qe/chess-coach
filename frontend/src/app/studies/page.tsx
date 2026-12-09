@@ -164,7 +164,7 @@ export default function StudiesPage() {
         const { data: profileRow } = await supabase
           .from("profiles")
           .select("lichess_username, coach_lichess_username")
-          .eq("id", user.id)
+          .eq("user_id", user.id)
           .maybeSingle();
         if (profileRow) {
           if (!lichess && typeof profileRow.lichess_username === "string") {

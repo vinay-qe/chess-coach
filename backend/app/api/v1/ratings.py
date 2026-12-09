@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/ratings", tags=["ratings"])
 
-USER_AGENT = "AIChessCoach/1.0 (+https://chess-coach-eight-jet.vercel.app)"
+USER_AGENT = "VyuhamChess/1.0 (+https://chess-coach-eight-jet.vercel.app)"
 NUMERIC_ID_RE = re.compile(r"^[0-9]{1,12}$")
 
 

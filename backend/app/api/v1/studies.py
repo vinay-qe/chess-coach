@@ -368,7 +368,7 @@ def parse_pgn_into_study(
 def _lichess_headers(token: str | None, accept: str) -> dict[str, str]:
     headers = {
         "Accept": accept,
-        "User-Agent": "AIChessCoach/1.0 (+https://chess-coach-eight-jet.vercel.app)",
+        "User-Agent": "VyuhamChess/1.0 (+https://chess-coach-eight-jet.vercel.app)",
     }
     if token and token.strip():
         headers["Authorization"] = f"Bearer {token.strip()}"

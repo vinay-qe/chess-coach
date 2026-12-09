@@ -160,9 +160,9 @@ export default function LoginPage() {
             <CrownedKingEmblem className="h-7 w-7" />
           </div>
           <div>
-            <span className="text-lg font-bold tracking-tight">AIChessCoach</span>
+            <span className="text-lg font-bold tracking-tight">Vyuham</span>
             <span className="block text-[11px] font-medium uppercase tracking-widest text-gold-light">
-              Mastery training loop
+              Structured Chess Mastery
             </span>
           </div>
         </div>
@@ -196,7 +196,7 @@ export default function LoginPage() {
             <CrownedKingEmblem className="h-7 w-7" />
           </div>
           <span className="text-xs font-semibold uppercase tracking-widest text-midnight">
-            AIChessCoach
+            Vyuham Chess
           </span>
         </div>
 
@@ -406,6 +406,10 @@ export default function LoginPage() {
             )}
           </div>
         </div>
+        <footer className="mt-8 text-center text-[11px] text-stone-400">
+          Vyuham Chess ·{" "}
+          <span className="uppercase tracking-widest">Structured Chess Mastery</span>
+        </footer>
       </main>
     </div>
   );

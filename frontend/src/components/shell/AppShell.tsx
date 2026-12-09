@@ -114,7 +114,7 @@ export function AppShell({
       const { data: profileRow } = await supabase
         .from("profiles")
         .select("display_name, lichess_username")
-        .eq("id", user.id)
+        .eq("user_id", user.id)
         .maybeSingle();
 
       if (!active) return;
@@ -189,9 +189,10 @@ export function AppShell({
     });
     if (userId) {
       await supabase.from("profiles").upsert({
-        id: userId,
+        user_id: userId,
         display_name: displayName || null,
         lichess_username: clean || null,
+        lichess_handles: clean ? [clean] : [],
       });
     }
 
@@ -323,10 +324,10 @@ export function AppShell({
             </div>
             <div className="min-w-0">
               <p className="truncate text-[15px] font-bold tracking-tight text-white">
-                AIChessCoach
+                Vyuham
               </p>
               <p className="truncate text-[11px] font-medium text-[#F59E0B]">
-                Competitive Training
+                Structured Chess Mastery
               </p>
             </div>
           </Link>
@@ -437,7 +438,7 @@ export function AppShell({
               <Link
                 href="/dashboard"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
-                aria-label="AIChessCoach Home"
+                aria-label="Vyuham Chess Home"
               >
                 <CrownedKingEmblem className="h-4 w-4" />
               </Link>
@@ -450,7 +451,7 @@ export function AppShell({
                   href="/dashboard"
                   className="shrink-0 font-medium text-slate-400 transition-colors hover:text-slate-700"
                 >
-                  AIChessCoach
+                  Vyuham
                 </Link>
                 <span className="shrink-0 text-slate-300" aria-hidden="true">
                   /
