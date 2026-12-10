@@ -105,6 +105,10 @@ export default function StudiesPage() {
     Record<string, ChapterDrillStats>
   >({});
   const [toast, setToast] = useState<string | null>(null);
+  const [postImportNotice, setPostImportNotice] = useState<{
+    studyName: string;
+    chapterCount: number;
+  } | null>(null);
 
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
 
@@ -325,6 +329,10 @@ export default function StudiesPage() {
       window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
       selectStudyAndChapter(stored, 0);
       setImporterOpen(false);
+      setPostImportNotice({
+        studyName: imported.name,
+        chapterCount: imported.chapters.length,
+      });
 
       if (userId && imported.lichess_study_id) {
         const supabase = createClient();
@@ -1286,6 +1294,77 @@ export default function StudiesPage() {
                 })}
               </div>
             </section>
+
+            {postImportNotice && currentChapter && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 text-xs text-slate-800 shadow-2xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-[#0B0F1A]">
+                    Study loaded: {postImportNotice.studyName} ({postImportNotice.chapterCount}{" "}
+                    {postImportNotice.chapterCount === 1 ? "chapter" : "chapters"})
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Studies don&apos;t include a preset game or training type — choose a chapter above and select how you want to practice:
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("learn");
+                      setHintSquare(null);
+                      setDrillFeedback(null);
+                      setPostImportNotice(null);
+                    }}
+                    className="rounded-lg bg-white px-2.5 py-1.5 font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50"
+                  >
+                    Study Lesson
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrientation("white");
+                      startDrillLine(currentChapter, mainlineIds, "white");
+                      setPostImportNotice(null);
+                    }}
+                    className="rounded-lg bg-[#4338CA] px-2.5 py-1.5 font-semibold text-white hover:bg-[#3730A3]"
+                  >
+                    Drill White
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrientation("black");
+                      startDrillLine(currentChapter, mainlineIds, "black");
+                      setPostImportNotice(null);
+                    }}
+                    className="rounded-lg bg-[#0B0F1A] px-2.5 py-1.5 font-semibold text-white hover:bg-slate-800"
+                  >
+                    Drill Black
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      startDrillLine(currentChapter, mainlineIds, "both");
+                      setPostImportNotice(null);
+                    }}
+                    className="rounded-lg bg-white px-2.5 py-1.5 font-semibold text-[#4338CA] ring-1 ring-indigo-200 hover:bg-indigo-50"
+                  >
+                    Both Sides
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss notification"
+                    onClick={() => setPostImportNotice(null)}
+                    className="rounded-lg px-2 py-1 text-slate-400 hover:bg-indigo-100/70 hover:text-slate-700"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Studio Lesson Grid */}
             <div className="grid items-start gap-7 lg:grid-cols-12">
