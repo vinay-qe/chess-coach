@@ -167,7 +167,23 @@ export default function OpeningTreePage() {
     outcome: Sm2ReviewOutcome;
     avgResponseMs: number | null;
     syncedToCloud: boolean;
+    recallDelta: number;
   } | null>(null);
+  const [autoSaveToast, setAutoSaveToast] = useState<string | null>(null);
+  const [sessionAccurate, setSessionAccurate] = useState(0);
+  const [sessionTotal, setSessionTotal] = useState(0);
+  const [sessionStreak, setSessionStreak] = useState(0);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showGreenToast = useCallback((msg: string) => {
+    setAutoSaveToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setAutoSaveToast((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
   const [syncToken, setSyncToken] = useState(0);
   const [drillSessionId, setDrillSessionId] = useState(0);
 
@@ -672,7 +688,7 @@ export default function OpeningTreePage() {
     const unlocked = sortedNodes.filter((n) => !n.locked);
     if (unlocked.length === 0) return;
     const dueFirst = unlocked.filter(
-      (n) => n.id !== activeTarget?.id && n.dueAt <= Date.now(),
+      (n) => n.id !== activeTarget?.id && Date.parse(n.dueAt) <= Date.now(),
     );
     const curIdx = unlocked.findIndex((n) => n.id === activeTarget?.id);
     const nextNode =
@@ -1334,144 +1350,178 @@ export default function OpeningTreePage() {
               </div>
 
               <div className="mx-auto mt-4 max-w-[540px] space-y-3">
-                <div className="rounded-xl bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-800 ring-1 ring-indigo-200/70">
-                  <p>{feedback}</p>
-                  {lastOutcome && isCompleted && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-indigo-200/60 pt-2 text-[11px] text-slate-600">
-                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
-                        Recall {lastOutcome.outcome.quality}/5
-                      </span>
-                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
-                        Next: {lastOutcome.outcome.next.intervalDays}d
-                      </span>
-                      {formatLatencySeconds(lastOutcome.avgResponseMs) && (
-                        <span className="rounded bg-white px-2 py-0.5 font-mono text-slate-700">
-                          {formatLatencySeconds(lastOutcome.avgResponseMs)}
-                        </span>
-                      )}
-                      <span className="ml-auto font-semibold text-emerald-700">
-                        {lastOutcome.syncedToCloud
-                          ? "✓ Saved & synced"
-                          : "✓ Saved offline"}
-                      </span>
+                {isCompleted ? (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-[#0B0F1A]">
+                          {firstTryHits} / {userStepCount} Moves Accurate
+                          {lastOutcome && (
+                            <>
+                              {" "}
+                              •{" "}
+                              <span className="text-emerald-700">
+                                {lastOutcome.recallDelta > 0
+                                  ? `+${lastOutcome.recallDelta}% Recall`
+                                  : `${Math.round((firstTryHits / Math.max(1, userStepCount)) * 100)}% Recall`}
+                              </span>
+                            </>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          {sessionTotal > userStepCount
+                            ? `Session total: ${sessionAccurate} / ${sessionTotal} accurate`
+                            : "Progress auto-saved"}
+                          {sessionStreak >= 2 ? ` · 🔥 ${sessionStreak} streak` : ""}
+                          {lastOutcome
+                            ? ` · Next review in ${lastOutcome.outcome.next.intervalDays} ${
+                                lastOutcome.outcome.next.intervalDays === 1
+                                  ? "day"
+                                  : "days"
+                              }`
+                            : ""}
+                        </p>
+                      </div>
+                      {lastOutcome &&
+                        formatLatencySeconds(lastOutcome.avgResponseMs) && (
+                          <span className="rounded-lg bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-emerald-200/80">
+                            {formatLatencySeconds(lastOutcome.avgResponseMs)}
+                          </span>
+                        )}
                     </div>
-                  )}
-                </div>
 
-                {/* Compact review schedule line when drilling an existing node */}
-                {activeTargetSm2Node && !isCompleted && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
-                    <span>
-                      Review Schedule:{" "}
-                      <strong className="text-slate-800">
-                        {formatDueLabel(activeTargetSm2Node).label}
-                      </strong>
-                    </span>
-                    <span className="font-mono">
-                      Sessions {activeTargetSm2Node.repetitions} · Best{" "}
-                      {activeTargetSm2Node.masteryPct}%
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isCompleted || !derived.isUsersTurn}
-                      onClick={() => {
-                        const exp = steps[stepIdx];
-                        if (exp) {
-                          const orig = exp.uci.slice(0, 2) as Key;
-                          const dest = exp.uci.slice(2, 4) as Key;
-                          setHintMove({ orig, dest, san: exp.san });
-                          setStepMissed(true);
-                          setFeedback(
-                            `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
-                          );
-                        }
-                      }}
-                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                      Hint
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        resetDrillCounters(
-                          `${activeTarget.eco} ${activeTarget.name}`,
-                          activeTarget.color,
-                        )
-                      }
-                      className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
-                        isCompleted
-                          ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                          : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
-                      }`}
-                    >
-                      {activeTarget.isWarmupMode
-                        ? "Repeat Warm-Up"
-                        : "Restart Gate Drill"}
-                    </button>
-                    {!activeTarget.isWarmupMode &&
-                      (() => {
-                        const unlocked = sortedNodes.filter((n) => !n.locked);
-                        if (unlocked.length <= 1) return null;
-                        const curIdx = unlocked.findIndex(
-                          (n) => n.id === activeTarget.id,
-                        );
-                        const nextNode =
-                          unlocked[(curIdx + 1) % unlocked.length];
-                        if (!nextNode) return null;
-                        return (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              selectOpeningNode(nextNode, {
-                                clearWarmupUrl: true,
-                              })
-                            }
-                            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
-                              isCompleted
-                                ? "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
-                                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                            }`}
-                          >
-                            Next Due Opening →
-                          </button>
-                        );
-                      })()}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={handleAnalyzeInStudio}
-                      className="text-xs font-semibold text-slate-600 hover:text-[#4338CA] hover:underline"
-                    >
-                      Analyze in Studio →
-                    </button>
-                    {!activeTarget.isWarmupMode && (
+                    <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                      {sortedNodes.some((n) => !n.locked) && (
+                        <button
+                          type="button"
+                          onClick={handleNextDueLine}
+                          className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                        >
+                          Next Due Line →
+                        </button>
+                      )}
+                      <Link
+                        href="/dashboard"
+                        className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                      >
+                        Back to Dashboard
+                      </Link>
                       <button
                         type="button"
-                        onClick={handleCopyWarmupLink}
-                        className="text-xs font-semibold text-slate-500 hover:text-[#4338CA] hover:underline"
+                        onClick={() =>
+                          resetDrillCounters(
+                            `${activeTarget.eco} ${activeTarget.name}`,
+                            activeTarget.color,
+                          )
+                        }
+                        className="ml-auto text-xs font-semibold text-slate-500 hover:text-[#4338CA]"
                       >
-                        {copiedLink ? "✓ Warm-Up Copied" : "Share Warm-Up Link"}
+                        Repeat Line
                       </button>
-                    )}
-                    {activeTarget.studyId && (
-                      <Link
-                        href="/studies"
-                        className="text-xs font-semibold text-[#4338CA] hover:underline"
-                      >
-                        Study ({activeTarget.studyId}) →
-                      </Link>
-                    )}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="rounded-xl bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-800 ring-1 ring-indigo-200/70">
+                      <p>{feedback}</p>
+                    </div>
+
+                    {/* Compact review schedule line when drilling an existing node */}
+                    {activeTargetSm2Node && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
+                        <span>
+                          Review Schedule:{" "}
+                          <strong className="text-slate-800">
+                            {formatDueLabel(activeTargetSm2Node).label}
+                          </strong>
+                        </span>
+                        <span className="font-mono">
+                          Sessions {activeTargetSm2Node.repetitions} · Best{" "}
+                          {activeTargetSm2Node.masteryPct}%
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!derived.isUsersTurn}
+                          onClick={() => {
+                            const exp = steps[stepIdx];
+                            if (exp) {
+                              const orig = exp.uci.slice(0, 2) as Key;
+                              const dest = exp.uci.slice(2, 4) as Key;
+                              setHintMove({ orig, dest, san: exp.san });
+                              setStepMissed(true);
+                              setSessionStreak(0);
+                              setFeedback(
+                                `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
+                              );
+                            }
+                          }}
+                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        >
+                          Hint
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            resetDrillCounters(
+                              `${activeTarget.eco} ${activeTarget.name}`,
+                              activeTarget.color,
+                            )
+                          }
+                          className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
+                        >
+                          {activeTarget.isWarmupMode
+                            ? "Restart Warm-Up"
+                            : "Restart Drill"}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleAnalyzeInStudio}
+                          className="text-xs font-semibold text-slate-600 hover:text-[#4338CA] hover:underline"
+                        >
+                          Analyze in Studio →
+                        </button>
+                        {!activeTarget.isWarmupMode && (
+                          <button
+                            type="button"
+                            onClick={handleCopyWarmupLink}
+                            className="text-xs font-semibold text-slate-500 hover:text-[#4338CA] hover:underline"
+                          >
+                            {copiedLink ? "✓ Warm-Up Copied" : "Share Warm-Up Link"}
+                          </button>
+                        )}
+                        {activeTarget.studyId && (
+                          <Link
+                            href="/studies"
+                            className="text-xs font-semibold text-[#4338CA] hover:underline"
+                          >
+                            Study ({activeTarget.studyId}) →
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </section>
+          </div>
+        )}
+
+        {autoSaveToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-6"
+          >
+            <span aria-hidden="true">✓</span>
+            <span>{autoSaveToast}</span>
           </div>
         )}
       </main>
