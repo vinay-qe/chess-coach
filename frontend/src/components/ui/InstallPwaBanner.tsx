@@ -80,14 +80,14 @@ export function InstallPwaBanner() {
   }
 
   return (
-    <div className="border-b border-indigo-200/70 bg-indigo-50/80 px-3 py-2 sm:px-6 lg:px-8">
+    <div className="border-b border-[#334155] bg-[#1E293B] px-3 py-2 sm:px-6 lg:px-8">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 text-xs">
-        <span className="min-w-0 truncate font-medium text-slate-800">
+        <span className="min-w-0 truncate font-medium text-[#E2E8F0]">
           {deferredPrompt ? (
-            <>Install <strong>Vyuham Chess</strong> on your home screen for quick access.</>
+            <>Install <strong className="text-[#F8FAFC]">Vyuham Chess</strong> on your home screen for offline tournament hall access.</>
           ) : (
             <>
-              Install <strong>Vyuham Chess</strong>: tap <strong>Share</strong> →{" "}
+              Install <strong className="text-[#F8FAFC]">Vyuham Chess</strong>: tap <strong>Share</strong> →{" "}
               <strong>Add to Home Screen</strong>.
             </>
           )}
@@ -97,7 +97,7 @@ export function InstallPwaBanner() {
             <button
               type="button"
               onClick={() => void handleInstall()}
-              className="rounded-lg bg-[#4338CA] px-3 py-1 text-xs font-semibold text-white hover:bg-[#3730A3]"
+              className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
             >
               Install App
             </button>
@@ -106,7 +106,7 @@ export function InstallPwaBanner() {
             type="button"
             onClick={dismiss}
             aria-label="Dismiss install banner"
-            className="rounded-lg px-2 py-1 text-slate-500 hover:bg-indigo-100 hover:text-slate-800"
+            className="rounded-lg px-2 py-1 text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
           >
             ✕
           </button>

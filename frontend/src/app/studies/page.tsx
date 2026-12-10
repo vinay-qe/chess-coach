@@ -944,10 +944,10 @@ export default function StudiesPage() {
         {/* Header */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">
+            <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-[26px]">
               Studies &amp; Notebooks
             </h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-[#94A3B8]">
               Organize OTB tournaments, coaching notes, and repertoires from Analysis Studio, Lichess, Chess.com, or any PGN — and drill lines from memory.
             </p>
           </div>
@@ -955,7 +955,7 @@ export default function StudiesPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/studio"
-              className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-100"
+              className="rounded-xl border border-violet-400/35 bg-violet-500/15 px-3.5 py-2 text-xs font-semibold text-violet-300 transition-colors hover:bg-violet-500/25"
             >
               + New Chapter in Studio
             </Link>
@@ -965,8 +965,8 @@ export default function StudiesPage() {
               onClick={() => setImporterOpen((o) => !o)}
               className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
                 importerOpen
-                  ? "bg-white text-slate-700 ring-1 ring-stone-200 hover:bg-stone-50"
-                  : "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
+                  ? "bg-[#1E293B] text-[#E2E8F0] ring-1 ring-stone-200 hover:bg-[#0F172A]/80"
+                  : "bg-[#F59E0B] text-[#0F172A] shadow-xs hover:bg-[#D97706]"
               }`}
             >
               {importerOpen ? "Close Importer" : "+ Import Study"}
@@ -978,13 +978,13 @@ export default function StudiesPage() {
         {importerOpen && (
           <section
             aria-label="Import study from any platform"
-            className="mb-7 rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80 sm:p-6"
+            className="mb-7 rounded-3xl bg-[#1E293B] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80 sm:p-6"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div
                 role="tablist"
                 aria-label="Study import source"
-                className="inline-flex flex-wrap rounded-2xl bg-stone-100 p-1"
+                className="inline-flex flex-wrap rounded-2xl bg-[#0F172A] p-1"
               >
                 {(
                   [
@@ -1005,8 +1005,8 @@ export default function StudiesPage() {
                     }}
                     className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
                       importTab === t.id
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-500 hover:text-slate-900"
+                        ? "bg-[#1E293B] text-[#F8FAFC] shadow-xs"
+                        : "text-[#94A3B8] hover:text-[#F8FAFC]"
                     }`}
                   >
                     {t.label}
@@ -1015,14 +1015,14 @@ export default function StudiesPage() {
               </div>
 
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-400">Collection:</span>
+                <span className="text-[#94A3B8]">Collection:</span>
                 <button
                   type="button"
                   onClick={() => setRelation("own")}
                   className={`rounded-xl px-3 py-1.5 font-semibold transition-colors ${
                     relation === "own"
-                      ? "bg-emerald-50 text-[#4338CA] ring-1 ring-emerald-500/30"
-                      : "text-slate-600 hover:bg-stone-100"
+                      ? "bg-emerald-500/15 text-[#FBBF24] ring-1 ring-emerald-500/30"
+                      : "text-[#CBD5E1] hover:bg-[#0F172A]"
                   }`}
                 >
                   My Study
@@ -1032,8 +1032,8 @@ export default function StudiesPage() {
                   onClick={() => setRelation("coach")}
                   className={`rounded-xl px-3 py-1.5 font-semibold transition-colors ${
                     relation === "coach"
-                      ? "bg-amber-50 text-amber-900 ring-1 ring-amber-500/30"
-                      : "text-slate-600 hover:bg-stone-100"
+                      ? "bg-[#F59E0B]/12 text-[#FBBF24] ring-1 ring-amber-500/30"
+                      : "text-[#CBD5E1] hover:bg-[#0F172A]"
                   }`}
                 >
                   Coach&apos;s Study
@@ -1050,7 +1050,7 @@ export default function StudiesPage() {
                     value={queryUsername}
                     onChange={(e) => setQueryUsername(e.target.value)}
                     placeholder="Enter Lichess username"
-                    className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#4338CA]/15"
+                    className="flex-1 rounded-xl border border-[#475569] bg-[#0F172A]/75 px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none focus:ring-4 focus:ring-[#F59E0B]/20"
                   />
                   <button
                     id="fetch-user-studies-btn"
@@ -1065,7 +1065,7 @@ export default function StudiesPage() {
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   {(ownHandle || coachHandle) && (
-                    <span className="text-slate-400">Saved handles:</span>
+                    <span className="text-[#94A3B8]">Saved handles:</span>
                   )}
                   {ownHandle && (
                     <button
@@ -1075,7 +1075,7 @@ export default function StudiesPage() {
                         setRelation("own");
                         void handleListUserStudies(ownHandle);
                       }}
-                      className="rounded-xl bg-stone-100 px-3 py-1 font-semibold text-slate-700 hover:bg-indigo-50 hover:text-[#4338CA]"
+                      className="rounded-xl bg-[#0F172A] px-3 py-1 font-semibold text-[#E2E8F0] hover:bg-[#334155] hover:text-[#FBBF24]"
                     >
                       @{ownHandle}
                     </button>
@@ -1088,7 +1088,7 @@ export default function StudiesPage() {
                         setRelation("coach");
                         void handleListUserStudies(coachHandle);
                       }}
-                      className="rounded-xl bg-amber-50 px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                      className="rounded-xl bg-[#F59E0B]/12 px-3 py-1 font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20"
                     >
                       @{coachHandle} (Coach)
                     </button>
@@ -1096,7 +1096,7 @@ export default function StudiesPage() {
                   <button
                     type="button"
                     onClick={() => setShowTokenField((s) => !s)}
-                    className="ml-auto text-xs font-medium text-[#4338CA] underline underline-offset-2"
+                    className="ml-auto text-xs font-medium text-[#FBBF24] underline underline-offset-2"
                   >
                     {showTokenField
                       ? "Hide private token"
@@ -1105,8 +1105,8 @@ export default function StudiesPage() {
                 </div>
 
                 {listedStudies.length > 0 && (
-                  <div className="mt-2 rounded-2xl bg-[#faf9f5] p-4 ring-1 ring-stone-200/80">
-                    <p className="mb-3 text-xs font-semibold text-slate-600">
+                  <div className="mt-2 rounded-2xl bg-[#0F172A]/75 p-4 ring-1 ring-stone-200/80">
+                    <p className="mb-3 text-xs font-semibold text-[#CBD5E1]">
                       @{listedUser}&apos;s studies on Lichess ({listedStudies.length})
                     </p>
                     <ul className="grid gap-2.5 sm:grid-cols-2">
@@ -1118,13 +1118,13 @@ export default function StudiesPage() {
                         return (
                           <li
                             key={st.id}
-                            className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-2xs ring-1 ring-stone-200/80"
+                            className="flex items-center justify-between gap-3 rounded-2xl bg-[#1E293B] px-4 py-3 shadow-2xs ring-1 ring-stone-200/80"
                           >
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-slate-900">
+                              <p className="truncate text-sm font-bold text-[#F8FAFC]">
                                 {st.name}
                               </p>
-                              <p className="font-mono text-[11px] text-slate-400">
+                              <p className="font-mono text-[11px] text-[#94A3B8]">
                                 lichess.org/study/{st.id}
                               </p>
                             </div>
@@ -1135,8 +1135,8 @@ export default function StudiesPage() {
                               onClick={() => handleFetchLichessStudy(st.id)}
                               className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                                 already
-                                  ? "bg-emerald-50 text-[#4338CA] hover:bg-emerald-100"
-                                  : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
+                                  ? "bg-emerald-500/15 text-[#FBBF24] hover:bg-emerald-500/20"
+                                  : "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
                               } disabled:opacity-60`}
                             >
                               {busy ? "Syncing…" : already ? "Re-sync" : "Import"}
@@ -1158,14 +1158,14 @@ export default function StudiesPage() {
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder="https://lichess.org/study/... or 8-character Study ID"
-                  className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                  className="flex-1 rounded-xl border border-[#475569] bg-[#0F172A]/75 px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                 />
                 <button
                   id="import-study-url-btn"
                   type="button"
                   disabled={Boolean(fetchingId)}
                   onClick={() => handleFetchLichessStudy(urlInput)}
-                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3730A3] disabled:opacity-60"
+                  className="rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#D97706] disabled:opacity-60"
                 >
                   {fetchingId ? "Importing…" : "Import Study"}
                 </button>
@@ -1181,9 +1181,9 @@ export default function StudiesPage() {
                     value={pgnNameInput}
                     onChange={(e) => setPgnNameInput(e.target.value)}
                     placeholder="Study title (e.g. Chess.com Repertoire, ChessBase Prep, OTB Tournament)"
-                    className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#475569] bg-[#0F172A]/75 px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                   />
-                  <label className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100">
+                  <label className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/12 px-3.5 py-2.5 text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25">
                     <span>Upload .pgn File</span>
                     <input
                       type="file"
@@ -1193,7 +1193,7 @@ export default function StudiesPage() {
                     />
                   </label>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-[#94A3B8]">
                   Works with multi-chapter PGN exports from <strong>Chess.com</strong>, <strong>ChessBase</strong>, <strong>Chessable</strong>, <strong>SCID</strong>, <strong>Lichess</strong>, or OTB tournament collections.
                 </p>
                 <textarea
@@ -1202,14 +1202,14 @@ export default function StudiesPage() {
                   value={pgnInput}
                   onChange={(e) => setPgnInput(e.target.value)}
                   placeholder="Paste single or multi-chapter PGN from any platform, or upload a .pgn file above..."
-                  className="w-full rounded-2xl border border-stone-300 bg-[#faf9f5] p-3.5 font-mono text-xs text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                  className="w-full rounded-2xl border border-[#475569] bg-[#0F172A]/75 p-3.5 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                 />
                 <button
                   id="import-manual-pgn-btn"
                   type="button"
                   disabled={fetchingId === "manual-pgn"}
                   onClick={handleImportManualPgn}
-                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3730A3] disabled:opacity-60"
+                  className="rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#D97706] disabled:opacity-60"
                 >
                   {fetchingId === "manual-pgn"
                     ? "Parsing chapters…"
@@ -1219,20 +1219,20 @@ export default function StudiesPage() {
             )}
 
             {showTokenField && importTab !== "pgn" && (
-              <div className="mt-3.5 rounded-2xl bg-[#faf9f5] p-3.5 ring-1 ring-stone-200">
+              <div className="mt-3.5 rounded-2xl bg-[#0F172A]/75 p-3.5 ring-1 ring-stone-200">
                 <label
                   htmlFor="lichess-token-input"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-[#E2E8F0]"
                 >
                   Lichess Personal Token (<code className="font-mono">study:read</code>)
                 </label>
-                <p className="mb-2 text-[11px] text-slate-500">
+                <p className="mb-2 text-[11px] text-[#94A3B8]">
                   Generate a read-only token at{" "}
                   <a
                     href="https://lichess.org/account/oauth/token/create?scopes[]=study:read&description=Chess+Coach+Studio"
                     target="_blank"
                     rel="noreferrer"
-                    className="font-semibold text-[#4338CA] underline"
+                    className="font-semibold text-[#FBBF24] underline"
                   >
                     lichess.org/account/oauth/token/create
                   </a>{" "}
@@ -1244,7 +1244,7 @@ export default function StudiesPage() {
                   value={lichessToken}
                   onChange={(e) => setLichessToken(e.target.value)}
                   placeholder="lip_..."
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
+                  className="w-full rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 font-mono text-xs text-[#F8FAFC]"
                 />
               </div>
             )}
@@ -1254,8 +1254,8 @@ export default function StudiesPage() {
                 role="alert"
                 className={`mt-3.5 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
                   importNotice.kind === "error"
-                    ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200"
-                    : "bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200"
+                    ? "bg-rose-500/15 text-rose-200 ring-1 ring-rose-500/35"
+                    : "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/35"
                 }`}
               >
                 {importNotice.text}
@@ -1266,17 +1266,17 @@ export default function StudiesPage() {
 
         {/* Empty State */}
         {!currentStudy || !currentChapter ? (
-          <section className="rounded-3xl bg-white px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80">
-            <h2 className="text-lg font-bold text-slate-900">
+          <section className="rounded-3xl bg-[#1E293B] px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80">
+            <h2 className="text-lg font-bold text-[#F8FAFC]">
               Build or import your Chess Studies
             </h2>
-            <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-500">
+            <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-[#94A3B8]">
               Create OTB tournament notebooks directly from Analysis Studio, sync studies from Lichess, or upload multi-chapter PGNs from Chess.com, ChessBase, or SCID.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <Link
                 href="/studio"
-                className="rounded-xl bg-violet-700 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-800"
+                className="rounded-xl bg-violet-700 px-5 py-2.5 text-xs font-semibold text-[#0F172A] shadow-sm hover:bg-violet-800"
               >
                 Create Study in Analysis Studio →
               </Link>
@@ -1289,7 +1289,7 @@ export default function StudiesPage() {
                     setQueryUsername(ownHandle);
                     void handleListUserStudies(ownHandle);
                   }}
-                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+                  className="rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#0F172A] shadow-sm hover:bg-[#D97706]"
                 >
                   Find @{ownHandle}&apos;s Lichess Studies
                 </button>
@@ -1300,7 +1300,7 @@ export default function StudiesPage() {
                     setImporterOpen(true);
                     setImportTab("pgn");
                   }}
-                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+                  className="rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-semibold text-[#0F172A] shadow-sm hover:bg-[#D97706]"
                 >
                   Upload / Paste PGN
                 </button>
@@ -1310,7 +1310,7 @@ export default function StudiesPage() {
         ) : (
           <div className="space-y-6">
             {/* Tactile Study Shelf & Chapter Selector */}
-            <section className="rounded-3xl bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_12px_28px_-14px_rgba(15,23,42,0.07)] ring-1 ring-stone-200/80 sm:p-5">
+            <section className="rounded-3xl bg-[#1E293B] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_12px_28px_-14px_rgba(15,23,42,0.07)] ring-1 ring-stone-200/80 sm:p-5">
               {/* Study Cards Shelf */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1324,7 +1324,7 @@ export default function StudiesPage() {
                         className={`inline-flex items-center gap-2 rounded-2xl px-3.5 py-2 text-left text-xs font-bold transition-all ${
                           active
                             ? "bg-[#0B0F1A] text-white shadow-sm"
-                            : "bg-stone-100 text-slate-700 hover:bg-stone-200/75"
+                            : "bg-[#0F172A] text-[#E2E8F0] hover:bg-[#334155]"
                         }`}
                       >
                         <span>{st.name}</span>
@@ -1333,8 +1333,8 @@ export default function StudiesPage() {
                             active
                               ? "bg-white/15 text-emerald-300"
                               : st.relation === "coach"
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-white text-slate-500"
+                                ? "bg-[#F59E0B]/20 text-[#FBBF24]"
+                                : "bg-[#1E293B] text-[#94A3B8]"
                           }`}
                         >
                           {st.relation === "coach"
@@ -1350,7 +1350,7 @@ export default function StudiesPage() {
                   <button
                     type="button"
                     onClick={openChapterInStudio}
-                    className="rounded-xl bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
+                    className="rounded-xl bg-[#F59E0B]/12 px-3 py-1.5 font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A]"
                   >
                     Analyze in Studio →
                   </button>
@@ -1364,7 +1364,7 @@ export default function StudiesPage() {
                           currentStudy.relation === "coach" ? "coach" : "own",
                         )
                       }
-                      className="rounded-xl bg-stone-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-stone-200/80 disabled:opacity-50"
+                      className="rounded-xl bg-[#0F172A] px-3 py-1.5 font-semibold text-[#E2E8F0] hover:bg-[#334155] disabled:opacity-50"
                     >
                       {fetchingId === currentStudy.lichess_study_id
                         ? "Syncing…"
@@ -1374,7 +1374,7 @@ export default function StudiesPage() {
                   <button
                     type="button"
                     onClick={() => deleteStudy(currentStudy.local_id)}
-                    className="rounded-xl px-2.5 py-1.5 font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    className="rounded-xl px-2.5 py-1.5 font-medium text-[#94A3B8] hover:bg-rose-500/15 hover:text-[#F87171]"
                   >
                     Remove
                   </button>
@@ -1397,8 +1397,8 @@ export default function StudiesPage() {
                       onClick={() => selectStudyAndChapter(currentStudy, idx)}
                       className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                         active
-                          ? "bg-[#4338CA] text-white shadow-xs"
-                          : "bg-[#faf9f5] text-slate-700 ring-1 ring-stone-200/80 hover:bg-stone-100"
+                          ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
+                          : "bg-[#0F172A]/75 text-[#E2E8F0] ring-1 ring-stone-200/80 hover:bg-[#0F172A]"
                       }`}
                     >
                       <span>
@@ -1409,7 +1409,7 @@ export default function StudiesPage() {
                           className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
                             active
                               ? "bg-white/20 text-white"
-                              : "bg-emerald-50 text-[#4338CA]"
+                              : "bg-emerald-500/15 text-[#FBBF24]"
                           }`}
                         >
                           {stats.bestAccuracy}%
@@ -1424,14 +1424,14 @@ export default function StudiesPage() {
             {postImportNotice && currentChapter && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 text-xs text-slate-800 shadow-2xs"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/35 bg-[#F59E0B]/15 px-4 py-3 text-xs text-[#F8FAFC] shadow-2xs"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold text-[#0B0F1A]">
+                  <p className="font-bold text-[#F8FAFC]">
                     Study loaded: {postImportNotice.studyName} ({postImportNotice.chapterCount}{" "}
                     {postImportNotice.chapterCount === 1 ? "chapter" : "chapters"})
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-600">
+                  <p className="mt-0.5 text-[11px] text-[#CBD5E1]">
                     Studies don&apos;t include a preset game or training type — choose a chapter above and select how you want to practice:
                   </p>
                 </div>
@@ -1444,7 +1444,7 @@ export default function StudiesPage() {
                       setDrillFeedback(null);
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-white px-2.5 py-1.5 font-semibold text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50"
+                    className="rounded-lg bg-[#1E293B] px-2.5 py-1.5 font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-[#334155]/60"
                   >
                     Study Lesson
                   </button>
@@ -1455,7 +1455,7 @@ export default function StudiesPage() {
                       startDrillLine(currentChapter, mainlineIds, "white");
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-[#4338CA] px-2.5 py-1.5 font-semibold text-white hover:bg-[#3730A3]"
+                    className="rounded-lg bg-[#F59E0B] px-2.5 py-1.5 font-semibold text-[#0F172A] hover:bg-[#D97706]"
                   >
                     Drill White
                   </button>
@@ -1466,7 +1466,7 @@ export default function StudiesPage() {
                       startDrillLine(currentChapter, mainlineIds, "black");
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-[#0B0F1A] px-2.5 py-1.5 font-semibold text-white hover:bg-slate-800"
+                    className="rounded-lg bg-[#0B0F1A] px-2.5 py-1.5 font-semibold text-[#0F172A] hover:bg-slate-800"
                   >
                     Drill Black
                   </button>
@@ -1476,7 +1476,7 @@ export default function StudiesPage() {
                       startDrillLine(currentChapter, mainlineIds, "both");
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-white px-2.5 py-1.5 font-semibold text-[#4338CA] ring-1 ring-indigo-200 hover:bg-indigo-50"
+                    className="rounded-lg bg-[#1E293B] px-2.5 py-1.5 font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#334155]"
                   >
                     Both Sides
                   </button>
@@ -1484,7 +1484,7 @@ export default function StudiesPage() {
                     type="button"
                     aria-label="Dismiss notification"
                     onClick={() => setPostImportNotice(null)}
-                    className="rounded-lg px-2 py-1 text-slate-400 hover:bg-indigo-100/70 hover:text-slate-700"
+                    className="rounded-lg px-2 py-1 text-[#94A3B8] hover:bg-[#F59E0B]/20 hover:text-[#F8FAFC]"
                   >
                     ✕
                   </button>
@@ -1495,13 +1495,13 @@ export default function StudiesPage() {
             {/* Studio Lesson Grid */}
             <div className="grid items-start gap-7 lg:grid-cols-12">
               {/* Left: Board Stage */}
-              <section className="rounded-3xl bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-7">
+              <section className="rounded-3xl bg-[#1E293B] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-7">
                 {/* Top Mode & Sides Bar */}
                 <div className="mx-auto mb-4 flex max-w-[560px] flex-wrap items-center justify-between gap-2">
                   <div
                     role="tablist"
                     aria-label="Study training mode"
-                    className="inline-flex rounded-2xl bg-stone-100 p-1"
+                    className="inline-flex rounded-2xl bg-[#0F172A] p-1"
                   >
                     <button
                       id="mode-learn-btn"
@@ -1515,8 +1515,8 @@ export default function StudiesPage() {
                       }}
                       className={`rounded-xl px-4 py-1.5 text-xs font-semibold transition-all ${
                         mode === "learn"
-                          ? "bg-white text-slate-900 shadow-xs"
-                          : "text-slate-500 hover:text-slate-900"
+                          ? "bg-[#1E293B] text-[#F8FAFC] shadow-xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
                       Study Lesson
@@ -1531,8 +1531,8 @@ export default function StudiesPage() {
                       }
                       className={`rounded-xl px-4 py-1.5 text-xs font-semibold transition-all ${
                         mode === "drill"
-                          ? "bg-[#4338CA] text-white shadow-xs"
-                          : "text-slate-500 hover:text-slate-900"
+                          ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
                       Memory Drill
@@ -1540,7 +1540,7 @@ export default function StudiesPage() {
                   </div>
 
                   {mode === "drill" ? (
-                    <div className="inline-flex rounded-xl bg-stone-100 p-0.5 text-xs">
+                    <div className="inline-flex rounded-xl bg-[#0F172A] p-0.5 text-xs">
                       {(
                         [
                           { id: "both", label: "Both sides" },
@@ -1561,8 +1561,8 @@ export default function StudiesPage() {
                           }
                           className={`rounded-lg px-2.5 py-1 font-semibold transition-all ${
                             drillSides === opt.id
-                              ? "bg-white text-slate-900 shadow-2xs"
-                              : "text-slate-500 hover:text-slate-900"
+                              ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
+                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
                           }`}
                         >
                           {opt.label}
@@ -1570,7 +1570,7 @@ export default function StudiesPage() {
                       ))}
                     </div>
                   ) : (
-                    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                    <span className="rounded-full bg-[#0F172A] px-3 py-1 text-xs font-semibold text-[#E2E8F0]">
                       {boardDerived.statusText}
                     </span>
                   )}
@@ -1579,15 +1579,15 @@ export default function StudiesPage() {
                 {/* Visual Drill Progress Meter */}
                 {mode === "drill" && (
                   <div className="mx-auto mb-3.5 max-w-[560px]">
-                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#94A3B8]">
                       <span>
                         Move {drillStep} of {Math.max(0, drillLineIds.length - 1)}
                       </span>
-                      <span className="text-[#4338CA]">{drillPct}%</span>
+                      <span className="text-[#FBBF24]">{drillPct}%</span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                       <div
-                        className="h-full rounded-full bg-[#4338CA] transition-all duration-300"
+                        className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
                         style={{ width: `${drillPct}%` }}
                       />
                     </div>
@@ -1616,8 +1616,8 @@ export default function StudiesPage() {
                       aria-label="Choose promotion piece"
                       className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/55 p-4 backdrop-blur-xs"
                     >
-                      <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
-                        <p className="mb-3 text-center text-sm font-bold text-slate-900">
+                      <div className="w-full max-w-xs rounded-2xl bg-[#1E293B] p-5 shadow-2xl">
+                        <p className="mb-3 text-center text-sm font-bold text-[#F8FAFC]">
                           Promote pawn
                         </p>
                         <div className="grid grid-cols-2 gap-2">
@@ -1632,7 +1632,7 @@ export default function StudiesPage() {
                                   choice.piece,
                                 )
                               }
-                              className="flex items-center justify-center gap-1.5 rounded-xl bg-stone-50 px-3 py-2.5 text-sm font-semibold text-slate-800 ring-1 ring-stone-200 hover:bg-emerald-50 hover:ring-emerald-500"
+                              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A]/80 px-3 py-2.5 text-sm font-semibold text-[#F8FAFC] ring-1 ring-stone-200 hover:bg-emerald-500/15 hover:ring-emerald-500"
                             >
                               <span>{choice.glyph}</span>
                               {choice.label}
@@ -1645,7 +1645,7 @@ export default function StudiesPage() {
                             setPendingPromotion(null);
                             setSyncToken((t) => t + 1);
                           }}
-                          className="mt-3 w-full py-1 text-xs font-medium text-slate-400"
+                          className="mt-3 w-full py-1 text-xs font-medium text-[#94A3B8]"
                         >
                           Cancel
                         </button>
@@ -1688,14 +1688,14 @@ export default function StudiesPage() {
                       onSelectTheme={setBoardTheme}
                     />
                   ) : (
-                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-100/90 px-3 py-2">
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0F172A]/90 px-3 py-2">
                       <div className="flex items-center gap-2">
                         <button
                           id="drill-hint-btn"
                           type="button"
                           disabled={drillStep >= drillLineIds.length - 1}
                           onClick={giveDrillHint}
-                          className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-stone-200/80 hover:bg-stone-50 disabled:opacity-40"
+                          className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-stone-200/80 hover:bg-[#0F172A]/80 disabled:opacity-40"
                         >
                           Hint
                         </button>
@@ -1704,7 +1704,7 @@ export default function StudiesPage() {
                           type="button"
                           disabled={drillStep >= drillLineIds.length - 1}
                           onClick={revealDrillMove}
-                          className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-stone-200/80 hover:bg-stone-50 disabled:opacity-40"
+                          className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-stone-200/80 hover:bg-[#0F172A]/80 disabled:opacity-40"
                         >
                           Show Move
                         </button>
@@ -1717,7 +1717,7 @@ export default function StudiesPage() {
                               o === "white" ? "black" : "white",
                             )
                           }
-                          className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-stone-200/70"
+                          className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#334155]"
                         >
                           Flip
                         </button>
@@ -1742,21 +1742,21 @@ export default function StudiesPage() {
               </section>
 
               {/* Right: Coach's Margin Insight & Figurine Lesson Flow */}
-              <section className="space-y-5 rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-5">
+              <section className="space-y-5 rounded-3xl bg-[#1E293B] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.09)] ring-1 ring-stone-200/80 sm:p-6 lg:col-span-5">
                 {/* Lesson Title & Eval Pill */}
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4338CA]">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
                       {currentStudy.name}
                       {currentStudy.author_username
                         ? ` · @${currentStudy.author_username}`
                         : ""}
                     </p>
-                    <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">
+                    <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[#F8FAFC]">
                       {currentChapter.name}
                     </h2>
                     {(currentChapter.eco || currentChapter.opening) && (
-                      <p className="mt-0.5 text-xs text-slate-500">
+                      <p className="mt-0.5 text-xs text-[#94A3B8]">
                         {currentChapter.eco ? `${currentChapter.eco} · ` : ""}
                         {currentChapter.opening}
                       </p>
@@ -1764,7 +1764,7 @@ export default function StudiesPage() {
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <label
                         htmlFor="study-chapter-result"
-                        className="text-[11px] font-semibold text-slate-500"
+                        className="text-[11px] font-semibold text-[#94A3B8]"
                       >
                         Result:
                       </label>
@@ -1780,10 +1780,10 @@ export default function StudiesPage() {
                             ? "Not set in study PGN — select result"
                             : "Update chapter result"
                         }
-                        className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors focus:border-[#4338CA] focus:outline-none ${
+                        className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors focus:border-[#F59E0B] focus:outline-none ${
                           currentChapterResult === "*"
-                            ? "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400"
-                            : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#4338CA]"
+                            ? "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24] hover:border-amber-400"
+                            : "border-[#334155] bg-[#0F172A]/80 text-[#F8FAFC] hover:border-[#F59E0B]"
                         }`}
                       >
                         <option value="*">Not set (*)</option>
@@ -1801,7 +1801,7 @@ export default function StudiesPage() {
                 </div>
 
                 {currentChapterStats && (
-                  <div className="flex items-center gap-3 rounded-2xl bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
+                  <div className="flex items-center gap-3 rounded-2xl bg-emerald-500/15 px-3.5 py-2 text-xs text-emerald-200">
                     <span>
                       Completed <strong>{currentChapterStats.completed}×</strong>
                     </span>
@@ -1824,10 +1824,10 @@ export default function StudiesPage() {
                     className={`rounded-2xl p-4 text-xs leading-relaxed ${
                       drillFeedback.kind === "ok" ||
                       drillFeedback.kind === "done"
-                        ? "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200"
+                        ? "bg-emerald-500/15 text-emerald-100 ring-1 ring-emerald-500/35"
                         : drillFeedback.kind === "miss"
-                          ? "bg-amber-50 text-amber-950 ring-1 ring-amber-200"
-                          : "bg-[#faf9f5] text-slate-700 ring-1 ring-stone-200/80"
+                          ? "bg-[#F59E0B]/12 text-amber-100 ring-1 ring-[#F59E0B]/35"
+                          : "bg-[#0F172A]/75 text-[#E2E8F0] ring-1 ring-stone-200/80"
                     }`}
                   >
                     {drillFeedback.text}
@@ -1835,18 +1835,18 @@ export default function StudiesPage() {
                 )}
 
                 {mode === "learn" && currentNode?.comment && (
-                  <div className="rounded-2xl bg-[#faf9f5] p-4 ring-1 ring-stone-200/80">
+                  <div className="rounded-2xl bg-[#0F172A]/75 p-4 ring-1 ring-stone-200/80">
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#4338CA]">
+                      <span className="text-xs font-bold text-[#FBBF24]">
                         {currentNode.san
                           ? `${formatMovePrefix(currentNode.ply, true)} ${formatFigurineSan(currentNode.san)}${currentNode.nag ?? ""}`
                           : "Coach Note"}
                       </span>
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                         Coach Insight
                       </span>
                     </div>
-                    <p className="whitespace-pre-line text-[13px] leading-relaxed text-slate-700">
+                    <p className="whitespace-pre-line text-[13px] leading-relaxed text-[#E2E8F0]">
                       {currentNode.comment}
                     </p>
                   </div>
@@ -1855,13 +1855,13 @@ export default function StudiesPage() {
                 {/* Figurine Lesson Flow & Variations */}
                 <div>
                   <div className="mb-2.5 flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                       {mode === "drill"
                         ? "Played so far"
                         : `Lesson Line · ${currentChapter.mainline_ply_count} plies`}
                     </span>
                     {mode === "learn" && currentChapter.comment_count > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#94A3B8]">
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                         {currentChapter.comment_count} notes
                       </span>
@@ -1869,11 +1869,11 @@ export default function StudiesPage() {
                   </div>
 
                   {mainlineIds.length <= 1 ? (
-                    <div className="rounded-2xl bg-[#faf9f5] py-8 text-center text-xs text-slate-500 ring-1 ring-stone-200/70">
+                    <div className="rounded-2xl bg-[#0F172A]/75 py-8 text-center text-xs text-[#94A3B8] ring-1 ring-stone-200/70">
                       Starting position chapter (no moves recorded yet).
                     </div>
                   ) : mode === "drill" ? (
-                    <div className="max-h-[320px] overflow-y-auto rounded-2xl bg-[#faf9f5] p-3.5 ring-1 ring-stone-200/75">
+                    <div className="max-h-[320px] overflow-y-auto rounded-2xl bg-[#0F172A]/75 p-3.5 ring-1 ring-stone-200/75">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {drillLineIds.slice(1, drillStep + 1).map((nid) => {
                           const node = currentChapter.nodes[nid];
@@ -1881,9 +1881,9 @@ export default function StudiesPage() {
                           return (
                             <span
                               key={nid}
-                              className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 ring-1 ring-stone-200/70"
+                              className="rounded-lg bg-[#1E293B] px-2.5 py-1 text-xs font-semibold text-[#F8FAFC] ring-1 ring-stone-200/70"
                             >
-                              <span className="mr-1 font-mono text-[11px] text-slate-400">
+                              <span className="mr-1 font-mono text-[11px] text-[#94A3B8]">
                                 {formatMovePrefix(node.ply)}
                               </span>
                               {formatFigurineSan(node.san ?? "")}
@@ -1891,15 +1891,15 @@ export default function StudiesPage() {
                           );
                         })}
                         {drillStep < drillLineIds.length - 1 && (
-                          <span className="rounded-lg bg-[#4338CA]/12 px-2.5 py-1 text-xs font-semibold text-[#4338CA]">
+                          <span className="rounded-lg bg-[#4338CA]/12 px-2.5 py-1 text-xs font-semibold text-[#FBBF24]">
                             Your turn ({boardDerived.turnColor})…
                           </span>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <div className="max-h-[380px] overflow-y-auto rounded-2xl border border-stone-200/80 bg-white">
-                      <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-stone-200/80 bg-[#faf9f5] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="max-h-[380px] overflow-y-auto rounded-2xl border border-stone-200/80 bg-[#1E293B]">
+                      <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-stone-200/80 bg-[#0F172A]/75 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                         <span className="pr-2 text-right">#</span>
                         <span className="px-2">White</span>
                         <span className="px-2">Black</span>
@@ -1950,10 +1950,10 @@ export default function StudiesPage() {
                                 onClick={() => setActiveNodeId(nid)}
                                 className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-left text-[13px] font-semibold tracking-tight transition-all ${
                                   isSelected
-                                    ? "bg-[#4338CA] text-white shadow-xs"
+                                    ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
                                     : node.comment
-                                      ? "bg-emerald-50/70 text-slate-900 hover:bg-emerald-100/70"
-                                      : "text-slate-800 hover:bg-stone-100"
+                                      ? "bg-emerald-500/15 text-[#F8FAFC] hover:bg-emerald-500/20"
+                                      : "text-[#F8FAFC] hover:bg-[#0F172A]"
                                 }`}
                               >
                                 <span className="truncate">
@@ -1965,7 +1965,7 @@ export default function StudiesPage() {
                                     title="Coach note"
                                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                                       isSelected
-                                        ? "bg-white"
+                                        ? "bg-[#1E293B]"
                                         : "bg-emerald-500"
                                     }`}
                                   />
@@ -1997,7 +1997,7 @@ export default function StudiesPage() {
                             return (
                               <div key={`${row.moveNumber}-${row.whiteId ?? row.blackId}`}>
                                 <div className="grid grid-cols-[2.75rem_1fr_1fr] items-center gap-1 px-2 py-1">
-                                  <span className="pr-2 text-right font-mono text-[11px] text-slate-400">
+                                  <span className="pr-2 text-right font-mono text-[11px] text-[#94A3B8]">
                                     {row.moveNumber}.
                                   </span>
                                   {renderMoveCell(row.whiteId)}
@@ -2012,9 +2012,9 @@ export default function StudiesPage() {
                                   return (
                                     <div
                                       key={varStartId}
-                                      className="mx-2 mb-1.5 flex flex-wrap items-center gap-1 rounded-xl bg-[#faf9f5] p-2 text-xs ring-1 ring-stone-200/80"
+                                      className="mx-2 mb-1.5 flex flex-wrap items-center gap-1 rounded-xl bg-[#0F172A]/75 p-2 text-xs ring-1 ring-stone-200/80"
                                     >
-                                      <span className="mr-1 text-[11px] font-semibold text-slate-400">
+                                      <span className="mr-1 text-[11px] font-semibold text-[#94A3B8]">
                                         Alt line:
                                       </span>
                                       {varLine.map((vid, vIdx) => {
@@ -2029,8 +2029,8 @@ export default function StudiesPage() {
                                             onClick={() => setActiveNodeId(vid)}
                                             className={`rounded-md px-1.5 py-0.5 font-medium transition-colors ${
                                               vSel
-                                                ? "bg-[#4338CA] text-white"
-                                                : "text-slate-700 hover:bg-white"
+                                                ? "bg-[#F59E0B] text-[#0F172A]"
+                                                : "text-[#E2E8F0] hover:bg-[#334155]"
                                             }`}
                                           >
                                             {formatMovePrefix(
@@ -2062,7 +2062,7 @@ export default function StudiesPage() {
                                             drillSides,
                                           );
                                         }}
-                                        className="ml-auto rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#4338CA] hover:bg-emerald-100"
+                                        className="ml-auto rounded-lg bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#FBBF24] hover:bg-emerald-500/20"
                                       >
                                         Drill branch
                                       </button>

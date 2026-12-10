@@ -843,10 +843,10 @@ export default function OpeningTreePage() {
         {/* Header & Primary Controls */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
+            <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Opening Tree &amp; Warm-Up
             </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="mt-0.5 text-sm text-[#94A3B8]">
               Smart Memory Review for your opening repertoire, Tournament Gold
               mastery, pre-round warm-ups, and offline tournament-hall practice.
             </p>
@@ -855,13 +855,13 @@ export default function OpeningTreePage() {
             <button
               type="button"
               onClick={() => setQuickWarmupOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100/70"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-3.5 py-2 text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
             >
               {quickWarmupOpen ? "Close Warm-Up" : "⚡ Quick Warm-Up"}
             </button>
             <Link
               href="/studies"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
             >
               Lichess Studies →
             </Link>
@@ -869,22 +869,22 @@ export default function OpeningTreePage() {
         </div>
 
         {/* Spaced-Repetition & Offline Tournament Readiness Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-1.5">
-              <span className="inline-block h-2 w-2 rounded-full bg-[#4338CA]" />
-              <span className="font-semibold text-slate-700">
+              <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
+              <span className="font-semibold text-[#E2E8F0]">
                 {dueCount} due for review
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
-              <span className="font-semibold text-slate-700">
+              <span className="font-semibold text-[#E2E8F0]">
                 {goldCount} / {nodes.length} Tournament Gold
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-slate-500">
-              <span className="font-mono font-semibold text-slate-700">
+            <div className="flex items-center gap-1.5 text-[#94A3B8]">
+              <span className="font-mono font-semibold text-[#E2E8F0]">
                 {cachedCount}
               </span>
               <span>lines ready offline</span>
@@ -895,8 +895,8 @@ export default function OpeningTreePage() {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                 isOnline
-                  ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70"
-                  : "bg-amber-50 text-amber-900 ring-1 ring-amber-300/70"
+                  ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-200/70"
+                  : "bg-[#F59E0B]/12 text-[#FBBF24] ring-1 ring-amber-300/70"
               }`}
             >
               <span
@@ -915,7 +915,7 @@ export default function OpeningTreePage() {
                 type="button"
                 disabled={!isOnline || syncingNow}
                 onClick={handleManualSync}
-                className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-[#4338CA] ring-1 ring-indigo-200 hover:bg-indigo-100 disabled:opacity-50"
+                className="rounded-full bg-[#F59E0B]/12 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25 disabled:opacity-50"
               >
                 {syncingNow
                   ? "Syncing…"
@@ -927,13 +927,13 @@ export default function OpeningTreePage() {
 
         {/* Collapsible Quick Warm-Up Builder */}
         {quickWarmupOpen && (
-          <section className="rounded-2xl border border-indigo-200/90 bg-indigo-50/35 p-4 shadow-2xs sm:p-5">
+          <section className="rounded-2xl border border-indigo-200/90 bg-[#F59E0B]/10 p-4 shadow-2xs sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-[#0B0F1A]">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
                   Quick Pre-Round Warm-Up
                 </h2>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-[#CBD5E1]">
                   Tap any opening below to start drilling immediately (works offline), or leave moves blank to drill your next due line.
                 </p>
               </div>
@@ -943,7 +943,7 @@ export default function OpeningTreePage() {
                     key={preset.eco}
                     type="button"
                     onClick={() => launchPresetWarmup(preset)}
-                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#4338CA] hover:bg-indigo-50 hover:text-[#4338CA]"
+                    className="rounded-lg border border-[#F59E0B]/35 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B] hover:bg-[#334155] hover:text-[#FBBF24]"
                   >
                     ⚡ {preset.label}
                   </button>
@@ -958,7 +958,7 @@ export default function OpeningTreePage() {
               <div className="sm:col-span-2">
                 <label
                   htmlFor="warmup-eco"
-                  className="block text-[11px] font-semibold text-slate-600"
+                  className="block text-[11px] font-semibold text-[#CBD5E1]"
                 >
                   Opening Code
                 </label>
@@ -969,13 +969,13 @@ export default function OpeningTreePage() {
                   onChange={(e) => setDraftEco(e.target.value)}
                   placeholder="C50"
                   maxLength={6}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs uppercase text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs uppercase text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-4">
                 <label
                   htmlFor="warmup-name"
-                  className="block text-[11px] font-semibold text-slate-600"
+                  className="block text-[11px] font-semibold text-[#CBD5E1]"
                 >
                   Line Name (optional)
                 </label>
@@ -985,13 +985,13 @@ export default function OpeningTreePage() {
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
                   placeholder="Italian Game: Giuoco Piano"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-3">
                 <label
                   htmlFor="warmup-opponent"
-                  className="block text-[11px] font-semibold text-slate-600"
+                  className="block text-[11px] font-semibold text-[#CBD5E1]"
                 >
                   Opponent (optional)
                 </label>
@@ -1001,13 +1001,13 @@ export default function OpeningTreePage() {
                   value={draftOpponent}
                   onChange={(e) => setDraftOpponent(e.target.value)}
                   placeholder="Round 3 opponent"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-3">
                 <label
                   htmlFor="warmup-color"
-                  className="block text-[11px] font-semibold text-slate-600"
+                  className="block text-[11px] font-semibold text-[#CBD5E1]"
                 >
                   Drill As
                 </label>
@@ -1017,7 +1017,7 @@ export default function OpeningTreePage() {
                   onChange={(e) =>
                     setDraftColor(e.target.value as "white" | "black")
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 >
                   <option value="white">White</option>
                   <option value="black">Black</option>
@@ -1027,7 +1027,7 @@ export default function OpeningTreePage() {
               <div className="sm:col-span-9">
                 <label
                   htmlFor="warmup-moves"
-                  className="block text-[11px] font-semibold text-slate-600"
+                  className="block text-[11px] font-semibold text-[#CBD5E1]"
                 >
                   Custom Moves (optional — leave blank to drill your next due line)
                 </label>
@@ -1037,13 +1037,13 @@ export default function OpeningTreePage() {
                   value={draftMoves}
                   onChange={(e) => setDraftMoves(e.target.value)}
                   placeholder="e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
               <div className="flex items-end sm:col-span-3">
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                  className="w-full rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
                 >
                   Start Warm-Up Drill →
                 </button>
@@ -1054,7 +1054,7 @@ export default function OpeningTreePage() {
 
         {/* Warm-Up Parse Error Banner */}
         {warmupError && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-4 py-3 text-xs text-amber-100">
             <div>
               <span className="font-bold">Warm-Up URL notice:</span>{" "}
               {warmupError}
@@ -1062,7 +1062,7 @@ export default function OpeningTreePage() {
             <button
               type="button"
               onClick={handleExitWarmup}
-              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              className="rounded-lg border border-[#F59E0B]/45 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20"
             >
               Dismiss
             </button>
@@ -1071,31 +1071,31 @@ export default function OpeningTreePage() {
 
         {/* Active Pre-Round Warm-Up Banner (when `?eco=&moves=` is active) */}
         {warmupSpec && (
-          <section className="rounded-2xl border border-amber-300/90 bg-gradient-to-r from-amber-50/90 via-white to-indigo-50/60 p-4 shadow-2xs">
+          <section className="rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-amber-950/45 via-[#1E293B] to-[#1E293B] p-4 shadow-md">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                  <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0F172A]">
                     Pre-Round Warm-Up
                   </span>
-                  <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0F172A]">
                     {warmupSpec.eco}
                   </span>
                   {warmupSpec.opponent && (
-                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                    <span className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 text-[11px] font-semibold text-[#FBBF24]">
                       vs {warmupSpec.opponent}
                     </span>
                   )}
                   {warmupSpec.matchedNodeId && (
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/35">
                       In Your Repertoire
                     </span>
                   )}
                 </div>
-                <h2 className="truncate text-base font-bold text-[#0B0F1A]">
+                <h2 className="truncate text-base font-bold text-[#F8FAFC]">
                   {warmupSpec.name}
                 </h2>
-                <p className="truncate font-mono text-[11px] text-slate-600">
+                <p className="truncate font-mono text-[11px] text-[#CBD5E1]">
                   {steps
                     .map(
                       (s) =>
@@ -1109,21 +1109,21 @@ export default function OpeningTreePage() {
                 <button
                   type="button"
                   onClick={handleFlipWarmupColor}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
                 >
                   Side: {warmupSpec.color === "white" ? "White ♔" : "Black ♚"} (Flip)
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyWarmupLink}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
                 >
                   {copiedLink ? "✓ Link Copied" : "Copy Link"}
                 </button>
                 <button
                   type="button"
                   onClick={handleExitWarmup}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155]/60"
                 >
                   Exit Warm-Up
                 </button>
@@ -1134,15 +1134,15 @@ export default function OpeningTreePage() {
 
         {/* Main Workspace: Empty State OR Repertoire Tree + Interactive Board */}
         {!activeTarget ? (
-          <section className="rounded-2xl border border-slate-200/90 bg-white px-6 py-14 text-center shadow-2xs">
-            <h2 className="text-lg font-bold text-[#0B0F1A]">
+          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] px-6 py-14 text-center shadow-2xs">
+            <h2 className="text-lg font-bold text-[#F8FAFC]">
               No opening repertoire gates built yet
             </h2>
-            <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-slate-500">
+            <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-[#94A3B8]">
               Your gated opening tree is generated dynamically from your synced
               Lichess games, imported Lichess studies, recorded OTB scoresheets,
               or any targeted{" "}
-              <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">
+              <code className="rounded bg-[#0F172A] px-1 py-0.5 text-xs">
                 ?eco=&amp;moves=
               </code>{" "}
               warm-up line.
@@ -1151,19 +1151,19 @@ export default function OpeningTreePage() {
               <button
                 type="button"
                 onClick={() => setQuickWarmupOpen(true)}
-                className="rounded-xl bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                className="rounded-xl bg-[#F59E0B] px-4 py-2.5 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
               >
                 ⚡ Launch Quick Warm-Up Line
               </button>
               <Link
                 href="/studies"
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
               >
                 Import Lichess Study →
               </Link>
               <Link
                 href="/games"
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
               >
                 View Games
               </Link>
@@ -1172,20 +1172,20 @@ export default function OpeningTreePage() {
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
-            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
+            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
                   Repertoire Gates ({filteredSortedNodes.length})
                 </h2>
                 {nodes.length > 1 && (
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                  <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[11px] font-semibold">
                     <button
                       type="button"
                       onClick={() => setSortMode("due")}
                       className={`rounded-md px-2 py-0.5 transition-colors ${
                         sortMode === "due"
-                          ? "bg-white text-[#4338CA] shadow-2xs"
-                          : "text-slate-500 hover:text-slate-700"
+                          ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
                       Due First
@@ -1195,8 +1195,8 @@ export default function OpeningTreePage() {
                       onClick={() => setSortMode("gate")}
                       className={`rounded-md px-2 py-0.5 transition-colors ${
                         sortMode === "gate"
-                          ? "bg-white text-[#4338CA] shadow-2xs"
-                          : "text-slate-500 hover:text-slate-700"
+                          ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
                       Stage Order
@@ -1223,8 +1223,8 @@ export default function OpeningTreePage() {
                       onClick={() => setSourceFilter(chip.id)}
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
                         sourceFilter === chip.id
-                          ? "bg-[#4338CA] text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+                          ? "bg-[#F59E0B] text-[#0F172A]"
+                          : "bg-[#0F172A] text-[#CBD5E1] hover:bg-[#334155]"
                       }`}
                     >
                       {chip.label}
@@ -1234,7 +1234,7 @@ export default function OpeningTreePage() {
               )}
 
               {filteredSortedNodes.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
                   {sourceFilter !== "all"
                     ? `No opening lines from ${sourceFilter === "online" ? "online games" : sourceFilter === "study" ? "studies" : "OTB scoresheets"} yet.`
                     : "Your warm-up line is automatically saved as you practice."}
@@ -1260,10 +1260,10 @@ export default function OpeningTreePage() {
                       key={node.id}
                       className={`rounded-xl border p-3 transition-all sm:p-3.5 ${
                         node.locked
-                          ? "border-slate-200 bg-slate-50 opacity-65"
+                          ? "border-[#334155] bg-[#0F172A]/80 opacity-65"
                           : active
-                            ? "border-[#4338CA] bg-indigo-50/40 shadow-2xs"
-                            : "border-slate-200 hover:border-indigo-300"
+                            ? "border-[#F59E0B] bg-[#F59E0B]/10 shadow-2xs"
+                            : "border-[#334155] hover:border-[#F59E0B]/50"
                       }`}
                     >
                       <button
@@ -1281,26 +1281,26 @@ export default function OpeningTreePage() {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                            <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#CBD5E1]">
                               {node.eco} · {node.color}
                             </span>
                             {hasOnline && (
-                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-[#4338CA] ring-1 ring-indigo-200/70">
+                              <span className="rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
                                 {onlineSpeedLabel}
                               </span>
                             )}
                             {hasStudy && (
-                              <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 ring-1 ring-violet-200/80">
+                              <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-300 ring-1 ring-violet-400/35">
                                 Study
                               </span>
                             )}
                             {hasOtb && (
-                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                              <span className="rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
                                 OTB
                               </span>
                             )}
                             {node.isWarmupSaved && (
-                              <span className="rounded bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              <span className="rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24]">
                                 Warm-Up
                               </span>
                             )}
@@ -1309,8 +1309,8 @@ export default function OpeningTreePage() {
                                 title={SMART_MEMORY_REVIEW_TOOLTIP}
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                   dueMeta.isDue
-                                    ? "bg-indigo-100/80 text-[#4338CA]"
-                                    : "bg-slate-100 text-slate-500"
+                                    ? "bg-[#F59E0B]/20 text-[#FBBF24]"
+                                    : "bg-[#0F172A] text-[#94A3B8]"
                                 }`}
                               >
                                 {dueMeta.label}
@@ -1321,49 +1321,49 @@ export default function OpeningTreePage() {
                           {node.locked ? (
                             <span
                               title={getOpeningStageMeta(node.gate).tooltip}
-                              className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600"
+                              className="rounded-full bg-[#334155] px-2 py-0.5 text-[10px] font-bold text-[#CBD5E1]"
                             >
                               🔒 {getOpeningStageMeta(node.gate).label}
                             </span>
                           ) : isGold ? (
                             <span
                               title={getOpeningStageMeta(2).tooltip}
-                              className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50"
+                              className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/50"
                             >
                               ★ {node.masteryPct}% Tournament Gold
                             </span>
                           ) : (
                             <span
                               title={getOpeningStageMeta(node.gate).tooltip}
-                              className="font-mono text-xs font-bold text-[#4338CA]"
+                              className="font-mono text-xs font-bold text-[#FBBF24]"
                             >
                               {node.masteryPct}%
                             </span>
                           )}
                         </div>
 
-                        <p className="mt-1 truncate text-sm font-bold text-slate-900">
+                        <p className="mt-1 truncate text-sm font-bold text-[#F8FAFC]">
                           {node.name}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                        <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
                           {node.unlockRequirement ?? node.gateTitle}
                         </p>
 
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                           <div
                             className={`h-full rounded-full ${
                               node.locked
-                                ? "bg-slate-300"
+                                ? "bg-[#475569]"
                                 : isGold
                                   ? "bg-[#F59E0B]"
-                                  : "bg-[#4338CA]"
+                                  : "bg-[#F59E0B]"
                             }`}
                             style={{ width: `${node.masteryPct}%` }}
                           />
                         </div>
 
                         {!node.locked && (
-                          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3B8]">
                             <span className="font-mono">
                               EF {node.easeFactor.toFixed(2)} ·{" "}
                               {node.intervalDays > 0
@@ -1382,14 +1382,14 @@ export default function OpeningTreePage() {
                       </button>
 
                       {node.isWarmupSaved && (
-                        <div className="mt-2 flex justify-end border-t border-slate-100 pt-1.5">
+                        <div className="mt-2 flex justify-end border-t border-[#334155]/60 pt-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               removeSavedWarmupLineLocal(node.id);
                               setNodes(loadOpeningMastery());
                             }}
-                            className="text-[11px] font-medium text-slate-400 hover:text-rose-600"
+                            className="text-[11px] font-medium text-[#94A3B8] hover:text-[#F87171]"
                           >
                             Remove saved warm-up
                           </button>
@@ -1402,7 +1402,7 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 min-w-0 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7">
+            <section className="order-1 min-w-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7">
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
                 <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
@@ -1416,7 +1416,7 @@ export default function OpeningTreePage() {
                       const found = nodes.find((n) => n.id === e.target.value);
                       if (found) selectOpeningNode(found, { clearWarmupUrl: true });
                     }}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#334155] bg-[#0F172A]/80 px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                   >
                     {sortedNodes.map((n) => (
                       <option key={n.id} value={n.id} disabled={n.locked}>
@@ -1430,16 +1430,16 @@ export default function OpeningTreePage() {
 
               <div className="mx-auto mb-3 max-w-[540px]">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
-                  <span className="min-w-0 truncate text-slate-700">
+                  <span className="min-w-0 truncate text-[#E2E8F0]">
                     {activeTarget.eco} · {activeTarget.name}
                   </span>
-                  <span className="shrink-0 font-mono text-[#4338CA]">
+                  <span className="shrink-0 font-mono text-[#FBBF24]">
                     {stepIdx} / {steps.length} plies ({progressPct}%)
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                   <div
-                    className="h-full rounded-full bg-[#4338CA] transition-all duration-300"
+                    className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -1462,16 +1462,16 @@ export default function OpeningTreePage() {
 
               <div className="mx-auto mt-4 max-w-[540px] space-y-3">
                 {isCompleted ? (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 shadow-2xs">
+                  <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/15 p-4 shadow-2xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-bold text-[#0B0F1A]">
+                        <p className="text-sm font-bold text-[#F8FAFC]">
                           {firstTryHits} / {userStepCount} Moves Accurate
                           {lastOutcome && (
                             <>
                               {" "}
                               •{" "}
-                              <span className="text-emerald-700">
+                              <span className="text-emerald-300">
                                 {lastOutcome.recallDelta > 0
                                   ? `+${lastOutcome.recallDelta}% Recall`
                                   : `${Math.round((firstTryHits / Math.max(1, userStepCount)) * 100)}% Recall`}
@@ -1479,7 +1479,7 @@ export default function OpeningTreePage() {
                             </>
                           )}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-600">
+                        <p className="mt-0.5 text-xs text-[#CBD5E1]">
                           {sessionTotal > userStepCount
                             ? `Session total: ${sessionAccurate} / ${sessionTotal} accurate`
                             : "Progress auto-saved"}
@@ -1495,7 +1495,7 @@ export default function OpeningTreePage() {
                       </div>
                       {lastOutcome &&
                         formatLatencySeconds(lastOutcome.avgResponseMs) && (
-                          <span className="rounded-lg bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-emerald-200/80">
+                          <span className="rounded-lg bg-[#1E293B] px-2 py-1 font-mono text-[11px] font-semibold text-[#E2E8F0] ring-1 ring-emerald-200/80">
                             {formatLatencySeconds(lastOutcome.avgResponseMs)}
                           </span>
                         )}
@@ -1506,14 +1506,14 @@ export default function OpeningTreePage() {
                         <button
                           type="button"
                           onClick={handleNextDueLine}
-                          className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                          className="rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
                         >
                           Next Due Line →
                         </button>
                       )}
                       <Link
                         href="/dashboard"
-                        className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                        className="rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2 text-xs font-semibold text-[#E2E8F0] transition-colors hover:bg-[#334155]/60"
                       >
                         Back to Dashboard
                       </Link>
@@ -1525,7 +1525,7 @@ export default function OpeningTreePage() {
                             activeTarget.color,
                           )
                         }
-                        className="ml-auto text-xs font-semibold text-slate-500 hover:text-[#4338CA]"
+                        className="ml-auto text-xs font-semibold text-[#94A3B8] hover:text-[#FBBF24]"
                       >
                         Repeat Line
                       </button>
@@ -1533,7 +1533,7 @@ export default function OpeningTreePage() {
                   </div>
                 ) : (
                   <>
-                    <div className="rounded-xl bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-800 ring-1 ring-indigo-200/70">
+                    <div className="rounded-xl bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs font-medium text-[#F8FAFC] ring-1 ring-[#F59E0B]/35">
                       <p>{feedback}</p>
                     </div>
 
@@ -1541,11 +1541,11 @@ export default function OpeningTreePage() {
                     {activeTargetSm2Node && (
                       <div
                         title={SMART_MEMORY_REVIEW_TOOLTIP}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155]/60 bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]"
                       >
                         <span>
                           Next Review:{" "}
-                          <strong className="text-slate-800">
+                          <strong className="text-[#F8FAFC]">
                             {formatDueLabel(activeTargetSm2Node).label}
                           </strong>
                         </span>
@@ -1574,7 +1574,7 @@ export default function OpeningTreePage() {
                               );
                             }
                           }}
-                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                          className="rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60 disabled:opacity-40"
                         >
                           Hint
                         </button>
@@ -1586,7 +1586,7 @@ export default function OpeningTreePage() {
                               activeTarget.color,
                             )
                           }
-                          className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
+                          className="rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-[#D97706]"
                         >
                           {activeTarget.isWarmupMode
                             ? "Restart Warm-Up"
@@ -1598,7 +1598,7 @@ export default function OpeningTreePage() {
                         <button
                           type="button"
                           onClick={handleAnalyzeInStudio}
-                          className="text-xs font-semibold text-slate-600 hover:text-[#4338CA] hover:underline"
+                          className="text-xs font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
                         >
                           Analyze in Studio →
                         </button>
@@ -1606,7 +1606,7 @@ export default function OpeningTreePage() {
                           <button
                             type="button"
                             onClick={handleCopyWarmupLink}
-                            className="text-xs font-semibold text-slate-500 hover:text-[#4338CA] hover:underline"
+                            className="text-xs font-semibold text-[#94A3B8] hover:text-[#FBBF24] hover:underline"
                           >
                             {copiedLink ? "✓ Warm-Up Copied" : "Share Warm-Up Link"}
                           </button>
@@ -1614,7 +1614,7 @@ export default function OpeningTreePage() {
                         {activeTarget.studyId && (
                           <Link
                             href="/studies"
-                            className="text-xs font-semibold text-[#4338CA] hover:underline"
+                            className="text-xs font-semibold text-[#FBBF24] hover:underline"
                           >
                             Study ({activeTarget.studyId}) →
                           </Link>
@@ -1632,7 +1632,7 @@ export default function OpeningTreePage() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-6"
+            className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-6"
           >
             <span aria-hidden="true">✓</span>
             <span>{autoSaveToast}</span>

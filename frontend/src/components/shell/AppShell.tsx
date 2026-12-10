@@ -60,7 +60,7 @@ export function AppShell({
   section,
   breadcrumb,
   subBreadcrumb,
-  surface = "alabaster",
+  surface = "dark",
   children,
 }: AppShellProps) {
   const router = useRouter();

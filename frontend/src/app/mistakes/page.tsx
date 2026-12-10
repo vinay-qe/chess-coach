@@ -10,6 +10,14 @@ import {
   type BoardTheme,
 } from "@/components/board/ChessgroundBoard";
 import { AppShell } from "@/components/shell/AppShell";
+import {
+  GoldButton,
+  PaginationBar,
+  SegmentedControl,
+  SlateButton,
+  StatusPill,
+  VyuhamCard,
+} from "@/components/ui/vyuham/VyuhamPrimitives";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
   MISTAKES_EVENT,
@@ -21,30 +29,29 @@ import {
 } from "@/lib/training/hub";
 
 type MistakeSourceFilter = "all" | "online" | "study";
+type QueueTab = "due" | "all";
+
+const PAGE_SIZE = 8;
 
 function formatSourceBadge(item: MistakePuzzleItem): {
   label: string;
-  className: string;
+  tone: "gold" | "slate" | "success";
 } {
   if (item.sourceType === "study") {
-    return {
-      label: "Study",
-      className:
-        "bg-violet-50 text-violet-800 ring-1 ring-violet-200/80",
-    };
+    return { label: "Study / OTB", tone: "gold" };
   }
   const speed = item.sourceDetail
     ? item.sourceDetail.charAt(0).toUpperCase() + item.sourceDetail.slice(1)
-    : "Lichess";
-  return {
-    label: `Online · ${speed}`,
-    className: "bg-indigo-50 text-[#4338CA] ring-1 ring-indigo-200/70",
-  };
+    : "Online";
+  return { label: `Online · ${speed}`, tone: "slate" };
 }
 
 export default function MistakeQueuePage() {
   const [onlyMine, setOnlyMine] = useState(true);
   const [sourceFilter, setSourceFilter] = useState<MistakeSourceFilter>("all");
+  const [queueTab, setQueueTab] = useState<QueueTab>("due");
+  const [page, setPage] = useState(1);
+
   const [allItems, setAllItems] = useState<MistakePuzzleItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [boardFen, setBoardFen] = useState<string>(DEFAULT_POSITION);
@@ -61,13 +68,27 @@ export default function MistakeQueuePage() {
     setSyncToken((t) => t + 1);
   }, []);
 
-  const items = useMemo(
+  const sourceScoped = useMemo(
     () =>
       sourceFilter === "all"
         ? allItems
         : allItems.filter((m) => m.sourceType === sourceFilter),
     [allItems, sourceFilter],
   );
+
+  const dueItems = useMemo(
+    () => sourceScoped.filter((m) => !m.solved),
+    [sourceScoped],
+  );
+
+  const items = queueTab === "due" ? dueItems : sourceScoped;
+
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return items.slice(start, start + PAGE_SIZE);
+  }, [items, safePage]);
 
   const onlineCount = useMemo(
     () => allItems.filter((m) => m.sourceType === "online").length,
@@ -110,8 +131,12 @@ export default function MistakeQueuePage() {
   }, [onlyMine, sourceFilter, selectItem]);
 
   const current = useMemo(
-    () => items.find((m) => m.id === activeId) ?? items[0] ?? null,
-    [activeId, items],
+    () =>
+      sourceScoped.find((m) => m.id === activeId) ??
+      items[0] ??
+      sourceScoped[0] ??
+      null,
+    [activeId, items, sourceScoped],
   );
 
   const derived = useMemo(() => {
@@ -197,309 +222,344 @@ export default function MistakeQueuePage() {
     setAllItems(getMistakeQueue({ onlyMine }));
   }, [current, onlyMine]);
 
-  const unresolvedCount = items.filter((m) => !m.solved).length;
+  function jumpToNextUnsolved() {
+    if (!current || sourceScoped.length === 0) return;
+    const idx = sourceScoped.findIndex((m) => m.id === current.id);
+    const next =
+      sourceScoped.find((m, i) => i > idx && !m.solved) ??
+      sourceScoped.find((m) => !m.solved && m.id !== current.id) ??
+      sourceScoped[(idx + 1) % sourceScoped.length];
+    if (next) selectItem(next);
+  }
 
   return (
     <AppShell
       section="mistakes"
-      breadcrumb="Mistake Queue"
+      breadcrumb="Mistake Queue & Pattern Mastery"
       subBreadcrumb={current?.opening}
+      surface="dark"
     >
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Mistake-to-Puzzle Conversion Queue
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Red arrows show mistakes from your games &amp; studies — play the better move or reveal the solution to resolve.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-semibold">
-              {(
-                [
-                  { id: "all", label: `All (${allItems.length})` },
-                  { id: "online", label: `Online Games (${onlineCount})` },
-                  { id: "study", label: `Studies (${studyCount})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setSourceFilter(tab.id)}
-                  className={`rounded-lg px-2.5 py-1 transition-colors ${
-                    sourceFilter === tab.id
-                      ? "bg-[#4338CA] text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setOnlyMine(true)}
-                className={`rounded-lg px-2.5 py-1 transition-colors ${
-                  onlyMine
-                    ? "bg-[#4338CA] text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                My Mistakes
-              </button>
-              <button
-                type="button"
-                onClick={() => setOnlyMine(false)}
-                className={`rounded-lg px-2.5 py-1 transition-colors ${
-                  !onlyMine
-                    ? "bg-[#4338CA] text-white"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                All Players
-              </button>
-            </div>
-            {items.length > 0 && (
-              <>
-                <span className="rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-                  {unresolvedCount} remaining
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetSolvedMistakes();
-                    const fresh = getMistakeQueue({ onlyMine });
-                    setAllItems(fresh);
-                    const filtered =
-                      sourceFilter === "all"
-                        ? fresh
-                        : fresh.filter((m) => m.sourceType === sourceFilter);
-                    if (filtered[0]) selectItem(filtered[0]);
-                  }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  Reset Progress
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
+      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
         {!current ? (
-          <section className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-            <h2 className="text-base font-bold text-slate-900">
+          <VyuhamCard className="px-6 py-14 text-center">
+            <h1 className="text-lg font-bold text-[#F8FAFC]">
               {allItems.length > 0 && sourceFilter !== "all"
                 ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
                 : "No mistakes queued yet"}
-            </h2>
-            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            </h1>
+            <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
               {allItems.length > 0 && sourceFilter !== "all"
-                ? sourceFilter === "online"
-                  ? "None of your synced online games have Lichess computer-analysis annotations yet. Request computer analysis on Lichess or switch to Studies."
-                  : "No annotated mistakes found in your imported studies. Import an annotated Lichess study or switch to Online Games."
-                : "Sync your Lichess account in the top bar or import an annotated Lichess study to automatically extract blunders, mistakes, and inaccuracies into interactive puzzles."}
+                ? "Try switching back to All sources or import an annotated Study."
+                : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               {allItems.length > 0 && sourceFilter !== "all" && (
-                <button
-                  type="button"
-                  onClick={() => setSourceFilter("all")}
-                  className="inline-flex rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
+                <SlateButton onClick={() => setSourceFilter("all")}>
                   Show All ({allItems.length})
-                </button>
+                </SlateButton>
               )}
               <Link
                 href="/studies"
-                className="inline-flex rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                className="inline-flex min-h-[40px] items-center rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
               >
-                Import Lichess Study →
+                Import Study →
               </Link>
             </div>
-          </section>
+          </VyuhamCard>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-12">
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
-              <div className="mx-auto mb-3 flex max-w-[540px] items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  {(() => {
-                    const badge = formatSourceBadge(current);
-                    return (
-                      <span
-                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${badge.className}`}
-                      >
-                        {badge.label}
-                      </span>
-                    );
-                  })()}
-                  <span className="truncate text-xs font-bold text-slate-800">
-                    {current.sourceGame}
-                  </span>
+            {/* Left Sticky Board & Coach Diagnostic Column (Wireframe 06 / UX Spec §5.2) */}
+            <div className="space-y-4 lg:sticky lg:top-20 lg:col-span-6">
+              <VyuhamCard className="p-4 sm:p-5">
+                <div className="mx-auto w-full max-w-[540px]">
+                  <ChessgroundBoard
+                    fen={boardFen}
+                    orientation={current.sideToMove}
+                    turnColor={derived.turnColor}
+                    dests={derived.dests}
+                    inCheck={derived.inCheck}
+                    theme={theme}
+                    autoShapes={autoShapes}
+                    syncToken={syncToken}
+                    onMove={handleMove}
+                  />
                 </div>
-                <span className="shrink-0 rounded-md bg-rose-50 px-2.5 py-1 font-mono text-xs font-semibold text-rose-700">
-                  Avoid {formatFigurineSan(current.playedSan)}
-                </span>
-              </div>
 
-              <div className="mx-auto w-full max-w-[540px]">
-                <ChessgroundBoard
-                  fen={boardFen}
-                  orientation={current.sideToMove}
-                  turnColor={derived.turnColor}
-                  dests={derived.dests}
-                  inCheck={derived.inCheck}
-                  theme={theme}
-                  autoShapes={autoShapes}
-                  syncToken={syncToken}
-                  onMove={handleMove}
-                />
-              </div>
+                {/* Played Blunder Strip */}
+                <div className="mx-auto mt-4 flex max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-[#F8FAFC]">
+                      {formatFigurineSan(current.playedSan)}
+                    </span>
+                    <span className="font-bold capitalize text-[#F87171]">
+                      {current.severity}
+                    </span>
+                    {current.evalBeforeAfter && (
+                      <span className="font-mono text-[11px] text-[#94A3B8]">
+                        ({current.evalBeforeAfter})
+                      </span>
+                    )}
+                  </div>
+                  <StatusPill tone={formatSourceBadge(current).tone}>
+                    {formatSourceBadge(current).label}
+                  </StatusPill>
+                </div>
 
-              <div className="mx-auto mt-4 flex max-w-[540px] flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={status === "solved"}
-                    onClick={() => setHintOn(true)}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                  >
-                    Hint
-                  </button>
-                  <button
-                    type="button"
+                {/* Coach Diagnostic Summary (Amber Glass Card — Wireframe 06) */}
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`mx-auto mt-3 max-w-[540px] rounded-2xl border p-4 text-xs leading-relaxed ${
+                    status === "solved"
+                      ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
+                      : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
+                  }`}
+                >
+                  <p className="mb-1 text-xs font-bold text-[#F8FAFC]">
+                    {status === "solved"
+                      ? `✓ Resolved — Best Move: ${formatFigurineSan(current.bestSan)}`
+                      : "Coach Diagnostic Summary"}
+                  </p>
+                  {status === "solved" ? (
+                    <p className="whitespace-pre-line text-[#E2E8F0]">
+                      {current.coachExplanation}
+                    </p>
+                  ) : hintOn ? (
+                    <p>
+                      Follow the blue arrow — play{" "}
+                      <span className="font-mono font-bold text-[#FBBF24]">
+                        {formatFigurineSan(current.bestSan)}
+                      </span>{" "}
+                      instead of {formatFigurineSan(current.playedSan)}.
+                    </p>
+                  ) : status === "miss" ? (
+                    <p>
+                      Not the strongest reply — avoid the red arrow (
+                      {formatFigurineSan(current.playedSan)}) and try again, or
+                      request a hint below.
+                    </p>
+                  ) : (
+                    <p>
+                      <strong className="text-[#F8FAFC]">
+                        {current.sideToMove === "white" ? "White" : "Black"} to
+                        move:
+                      </strong>{" "}
+                      In {current.sourceGame}, playing{" "}
+                      <span className="font-mono font-bold text-[#F87171]">
+                        {formatFigurineSan(current.playedSan)}
+                      </span>{" "}
+                      gave away the advantage. Play the best continuation on the
+                      board.
+                    </p>
+                  )}
+
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/25 bg-[#0F172A]/65 px-3 py-1.5 text-[11px] text-[#FBBF24]">
+                    <span className="truncate font-semibold">
+                      {current.eco} · {current.opening}
+                    </span>
+                    <span className="shrink-0 text-[#94A3B8]">
+                      {current.sourceGame}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Board Action Buttons */}
+                <div className="mx-auto mt-3.5 grid max-w-[540px] grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <GoldButton
                     disabled={status === "solved"}
                     onClick={revealSolution}
-                    className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#4338CA] hover:bg-indigo-100 disabled:opacity-40"
                   >
-                    Show Solution &amp; Resolve
-                  </button>
-                  <button
-                    type="button"
+                    Show Solution
+                  </GoldButton>
+                  <SlateButton
+                    disabled={status === "solved"}
+                    onClick={() => setHintOn(true)}
+                  >
+                    Request Hint
+                  </SlateButton>
+                  <SlateButton
+                    className="col-span-2 sm:col-span-1"
                     onClick={() => {
                       setBoardFen(current.fen);
                       setStatus("prompt");
                       setHintOn(false);
                       setSyncToken((t) => t + 1);
                     }}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Retry
-                  </button>
+                    Retry Position
+                  </SlateButton>
                 </div>
+              </VyuhamCard>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const idx = items.findIndex((m) => m.id === current.id);
-                    const next =
-                      items.find((m, i) => i > idx && !m.solved) ??
-                      items[(idx + 1) % items.length];
-                    if (next) selectItem(next);
-                  }}
-                  className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
-                >
-                  Next Mistake →
-                </button>
-              </div>
-            </section>
-
-            <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-5">
-              <div
-                role="status"
-                aria-live="polite"
-                className={`rounded-2xl p-4 text-xs leading-relaxed ${
-                  status === "solved"
-                    ? "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200"
-                    : status === "miss"
-                      ? "bg-amber-50 text-amber-950 ring-1 ring-[#F59E0B]/50"
-                      : "bg-indigo-50/70 text-slate-800 ring-1 ring-indigo-200/70"
-                }`}
-              >
-                {status === "solved" ? (
-                  <>
-                    <p className="mb-1 text-sm font-bold text-emerald-900">
-                      ✓ Resolved — Best: {formatFigurineSan(current.bestSan)}
-                    </p>
-                    <p className="whitespace-pre-line">
-                      {current.coachExplanation}
-                    </p>
-                  </>
-                ) : hintOn ? (
-                  <p className="font-medium">
-                    <strong>Hint:</strong> Follow the blue arrow — play{" "}
-                    <span className="font-mono font-bold text-[#4338CA]">
-                      {formatFigurineSan(current.bestSan)}
-                    </span>{" "}
-                    instead of {formatFigurineSan(current.playedSan)}.
+            {/* Right Column: Paginated Mistake Queue (Wireframe 06) */}
+            <VyuhamCard className="space-y-4 p-5 sm:p-6 lg:col-span-6">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h1 className="text-lg font-bold text-[#F8FAFC]">
+                    My Mistake Queue
+                  </h1>
+                  <p className="mt-0.5 text-xs text-[#94A3B8]">
+                    Solve your real game blunders and inaccuracies on the board.
                   </p>
-                ) : status === "miss" ? (
-                  <p className="font-medium">
-                    Not the best continuation here — avoid the red arrow ({formatFigurineSan(current.playedSan)}) and try again, or click <strong>Hint</strong> / <strong>Show Solution &amp; Resolve</strong>.
-                  </p>
-                ) : (
-                  <p>
-                    <strong>
-                      {current.sideToMove === "white" ? "White" : "Black"} to move:
-                    </strong>{" "}
-                    In {current.sourceGame}, playing{" "}
-                    <span className="font-semibold text-rose-700">
-                      {formatFigurineSan(current.playedSan)}
-                    </span>{" "}
-                    was flagged. Play the stronger move on the board to resolve.
-                  </p>
+                </div>
+                {allItems.length > 0 && (
+                  <SlateButton
+                    className="min-h-[34px] px-2.5 py-1 text-[11px]"
+                    onClick={() => {
+                      resetSolvedMistakes();
+                      const fresh = getMistakeQueue({ onlyMine });
+                      setAllItems(fresh);
+                      const filtered =
+                        sourceFilter === "all"
+                          ? fresh
+                          : fresh.filter((m) => m.sourceType === sourceFilter);
+                      if (filtered[0]) selectItem(filtered[0]);
+                    }}
+                  >
+                    Reset Progress
+                  </SlateButton>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Queued Leaks ({items.length})
-                </p>
-                {items.map((m) => {
-                  const active = m.id === current.id;
-                  const badge = formatSourceBadge(m);
-                  return (
+              {/* Due Today vs All Mistakes Tab Switcher */}
+              <SegmentedControl
+                className="grid w-full grid-cols-2"
+                accent="slate"
+                options={[
+                  { id: "due", label: "Due Today", count: dueItems.length },
+                  {
+                    id: "all",
+                    label: "All Mistakes",
+                    count: sourceScoped.length,
+                  },
+                ]}
+                value={queueTab}
+                onChange={(next) => {
+                  setQueueTab(next);
+                  setPage(1);
+                }}
+              />
+
+              {/* Source & Player Filter Chips */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `All (${allItems.length})` },
+                      { id: "study", label: `Studies / OTB (${studyCount})` },
+                      { id: "online", label: `Online (${onlineCount})` },
+                    ] as const
+                  ).map((f) => (
                     <button
-                      key={m.id}
+                      key={f.id}
                       type="button"
-                      onClick={() => selectItem(m)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs transition-all ${
-                        active
-                          ? "border-[#4338CA] bg-indigo-50/40"
-                          : "border-slate-200 hover:bg-slate-50"
+                      onClick={() => {
+                        setSourceFilter(f.id);
+                        setPage(1);
+                      }}
+                      className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                        sourceFilter === f.id
+                          ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${badge.className}`}
-                          >
-                            {badge.label}
-                          </span>
-                          <p className="truncate font-bold text-slate-900">
-                            {m.eco} · {m.opening}
-                          </p>
-                        </div>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                          {m.sourceGame} · Played {formatFigurineSan(m.playedSan)}
-                        </p>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          m.solved
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-900"
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <SegmentedControl
+                  options={[
+                    { id: "mine", label: "Mine" },
+                    { id: "both", label: "All Players" },
+                  ]}
+                  value={onlyMine ? "mine" : "both"}
+                  onChange={(v) => {
+                    setOnlyMine(v === "mine");
+                    setPage(1);
+                  }}
+                />
+              </div>
+
+              {/* Paginated Mistake List */}
+              {pagedItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-4 py-10 text-center">
+                  <p className="text-sm font-bold text-emerald-300">
+                    ✓ All due mistakes cleared!
+                  </p>
+                  <p className="mt-1 text-xs text-[#94A3B8]">
+                    Switch to <strong>All Mistakes</strong> to review solved positions or reset progress.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {pagedItems.map((m) => {
+                    const active = m.id === current.id;
+                    const badge = formatSourceBadge(m);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => selectItem(m)}
+                        className={`w-full rounded-2xl border p-3.5 text-left transition-all ${
+                          active
+                            ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/25"
+                            : "border-[#334155] bg-[#0F172A]/70 hover:border-[#475569] hover:bg-[#1E293B]"
                         }`}
                       >
-                        {m.solved ? "Solved" : m.severity}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                              {m.sourceGame} · Played{" "}
+                              <span className="font-mono text-[#F87171]">
+                                {formatFigurineSan(m.playedSan)}
+                              </span>{" "}
+                              · {m.eco} {m.opening}
+                            </p>
+                            <p className="mt-1 text-[11px] text-[#94A3B8]">
+                              {badge.label} ·{" "}
+                              {m.solved
+                                ? "Resolved (100%)"
+                                : `Pending · ${m.severity}`}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 font-mono text-[11px] font-bold ${
+                              m.solved ? "text-emerald-400" : "text-[#FBBF24]"
+                            }`}
+                          >
+                            {m.solved ? "100%" : m.severity}
+                          </span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#1E293B]">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              m.solved ? "bg-[#10B981]" : "bg-[#F59E0B]"
+                            }`}
+                            style={{ width: m.solved ? "100%" : "22%" }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <PaginationBar
+                page={safePage}
+                totalPages={totalPages}
+                onPageChange={setPage}
+              />
+
+              {/* Persistent Full-Width Gold CTA (Wireframe 06) */}
+              <GoldButton
+                onClick={jumpToNextUnsolved}
+                className="min-h-[46px] w-full text-sm"
+              >
+                Next Unsolved →
+              </GoldButton>
+            </VyuhamCard>
           </div>
         )}
       </main>

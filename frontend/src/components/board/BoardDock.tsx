@@ -36,14 +36,14 @@ export function BoardDock({
   onSelectTheme,
 }: BoardDockProps) {
   const navBtn =
-    "inline-flex h-9 w-10 items-center justify-center text-slate-700 transition-colors hover:bg-indigo-50 hover:text-[#4338CA] active:bg-indigo-100 disabled:pointer-events-none disabled:opacity-30";
+    "inline-flex h-9 w-10 items-center justify-center text-[#E2E8F0] transition-colors hover:bg-[#334155] hover:text-[#FBBF24] active:bg-[#475569] disabled:pointer-events-none disabled:opacity-30";
   const iconBtn =
-    "inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-200/70 hover:text-slate-950 disabled:pointer-events-none disabled:opacity-30";
+    "inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC] disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5">
       {/* Segmented Transport Controls */}
-      <div className="inline-flex items-center divide-x divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="inline-flex items-center divide-x divide-[#334155] overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]">
         <button
           id="ply-first-btn"
           type="button"
@@ -119,7 +119,7 @@ export function BoardDock({
           type="button"
           onClick={onClearArrows}
           title="Clear drawn arrows (right-drag on board to draw)"
-          className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-stone-200/70 hover:text-slate-900"
+          className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
         >
           Clear arrows
         </button>
@@ -130,13 +130,13 @@ export function BoardDock({
             type="button"
             onClick={onCopyFen}
             title="Copy current FEN position"
-            className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-stone-200/70 hover:text-slate-900"
+            className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
           >
             FEN
           </button>
         )}
 
-        <div className="ml-1 flex items-center gap-1.5 border-l border-stone-300/70 pl-2.5">
+        <div className="ml-1 flex items-center gap-1.5 border-l border-[#334155] pl-2.5">
           {SWATCHES.map((sw) => (
             <button
               key={sw.id}
@@ -146,7 +146,7 @@ export function BoardDock({
               aria-label={sw.label}
               className={`h-4 w-4 rounded-full transition-transform ${sw.colorClass} ${
                 theme === sw.id
-                  ? "scale-125 ring-2 ring-slate-900 ring-offset-2 ring-offset-stone-100"
+                  ? "scale-125 ring-2 ring-[#F59E0B] ring-offset-2 ring-offset-[#0F172A]"
                   : "opacity-65 hover:opacity-100"
               }`}
             />
