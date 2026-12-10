@@ -66,9 +66,11 @@ class ScoutOpeningLine(BaseModel):
 
 
 class OpponentScoutResponse(BaseModel):
-    platform: Literal["lichess", "chesscom"]
+    platform: Literal["lichess", "chesscom", "otb"]
     username: str
     profile_url: str
+    federation: str | None = None
+    federation_id: str | None = None
     ratings: ScoutRatings
     total_games_sampled: int
     recent_30d_games: int
@@ -254,11 +256,13 @@ def _build_style_notes(
 
 def aggregate_scout_report(
     *,
-    platform: Literal["lichess", "chesscom"],
+    platform: Literal["lichess", "chesscom", "otb"],
     username: str,
     profile_url: str,
     ratings: ScoutRatings,
     games: list[_NormalizedGame],
+    federation: str | None = None,
+    federation_id: str | None = None,
     now: datetime | None = None,
 ) -> OpponentScoutResponse:
     now_dt = now or datetime.now(tz=UTC)
@@ -291,6 +295,8 @@ def aggregate_scout_report(
         platform=platform,
         username=username,
         profile_url=profile_url,
+        federation=federation,
+        federation_id=federation_id,
         ratings=ratings,
         total_games_sampled=len(games),
         recent_30d_games=len(recent_30d),
@@ -528,6 +534,345 @@ async def _scout_chesscom(
     )
 
 
+NUMERIC_ID_RE = re.compile(r"^[0-9]{1,12}$")
+
+
+class FederationPlayerMatch(BaseModel):
+    source: Literal["FIDE", "CFC"]
+    player_id: str
+    name: str
+    title: str | None = None
+    federation: str | None = None
+    year: int | None = None
+    standard_rating: int | None = None
+    rapid_rating: int | None = None
+    blitz_rating: int | None = None
+    fide_id: str | None = None
+    profile_url: str
+
+
+class OnlineHandleCandidate(BaseModel):
+    platform: Literal["lichess", "chesscom"]
+    username: str
+    title: str | None = None
+    rating: int | None = None
+
+
+class OpponentLookupResponse(BaseModel):
+    query: str
+    players: list[FederationPlayerMatch]
+    handle_candidates: list[OnlineHandleCandidate]
+
+
+class ScoutPgnRequest(BaseModel):
+    opponent_name: str = Field(..., min_length=1, max_length=80)
+    pgn_text: str = Field(..., min_length=8, max_length=500_000)
+    rating: int | None = Field(default=None, ge=100, le=3500)
+    federation: str | None = Field(default=None, max_length=24)
+    federation_id: str | None = Field(default=None, max_length=24)
+
+
+def _int_or_none(val: Any) -> int | None:
+    if isinstance(val, int):
+        return val if val > 0 else None
+    if isinstance(val, str) and val.strip().isdigit():
+        num = int(val.strip())
+        return num if num > 0 else None
+    return None
+
+
+def _name_tokens(raw: str) -> list[str]:
+    return [tok for tok in re.split(r"[^a-z0-9]+", raw.lower()) if len(tok) >= 2]
+
+
+def _header_matches_opponent(header_name: str, opp_tokens: list[str], opp_lower: str) -> bool:
+    clean_hdr = header_name.strip().lower()
+    if not clean_hdr or clean_hdr == "?":
+        return False
+    if opp_lower in clean_hdr:
+        return True
+    if not opp_tokens:
+        return False
+    hdr_tokens = set(_name_tokens(clean_hdr))
+    if all(t in hdr_tokens for t in opp_tokens):
+        return True
+    # Match surname when user supplies "First Last" and PGN has "Last, F."
+    if len(opp_tokens) >= 2 and opp_tokens[-1] in hdr_tokens:
+        first_initial = opp_tokens[0][0]
+        if any(t.startswith(first_initial) for t in hdr_tokens if t != opp_tokens[-1]):
+            return True
+    return False
+
+
+def _parse_pgn_date(raw_date: str | None) -> datetime | None:
+    if not raw_date:
+        return None
+    m = re.match(r"^(\d{4})\.(\d{2}|\?\?)\.(\d{2}|\?\?)$", raw_date.strip())
+    if not m:
+        return None
+    year = int(m.group(1))
+    month = int(m.group(2)) if m.group(2).isdigit() else 1
+    day = int(m.group(3)) if m.group(3).isdigit() else 1
+    try:
+        return datetime(year, max(1, min(12, month)), max(1, min(28, day)), tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+async def _lookup_players_and_handles(
+    client: httpx.AsyncClient,
+    query: str,
+    federation: Literal["auto", "CFC", "FIDE"] = "auto",
+) -> OpponentLookupResponse:
+    players: list[FederationPlayerMatch] = []
+    candidates: list[OnlineHandleCandidate] = []
+    headers = {"User-Agent": VYUHAM_USER_AGENT, "Accept": "application/json"}
+
+    if NUMERIC_ID_RE.match(query):
+        if federation in ("auto", "CFC"):
+            try:
+                cfc_res = await client.get(
+                    f"https://server.chess.ca/api/player/v1/{query}",
+                    headers=headers,
+                )
+                if cfc_res.status_code == 200:
+                    data = cfc_res.json()
+                    pl = data.get("player")
+                    if isinstance(pl, dict) and pl.get("cfc_id"):
+                        first = str(pl.get("name_first") or "").strip()
+                        last = str(pl.get("name_last") or "").strip()
+                        full_name = f"{first} {last}".strip() or f"CFC #{query}"
+                        fide_num = _int_or_none(pl.get("fide_id"))
+                        players.append(
+                            FederationPlayerMatch(
+                                source="CFC",
+                                player_id=str(pl.get("cfc_id")),
+                                name=full_name,
+                                federation="CAN",
+                                standard_rating=_int_or_none(pl.get("regular_rating")),
+                                rapid_rating=_int_or_none(pl.get("quick_rating")),
+                                fide_id=str(fide_num) if fide_num else None,
+                                profile_url=f"https://www.chess.ca/en/ratings/p/?id={pl.get('cfc_id')}",
+                            )
+                        )
+            except (httpx.HTTPError, ValueError):
+                pass
+
+        if federation in ("auto", "FIDE"):
+            try:
+                fide_res = await client.get(
+                    f"{LICHESS_API_BASE}/api/fide/player/{query}",
+                    headers=headers,
+                )
+                if fide_res.status_code == 200:
+                    item = fide_res.json()
+                    if isinstance(item, dict) and item.get("id"):
+                        fid = str(item["id"])
+                        players.append(
+                            FederationPlayerMatch(
+                                source="FIDE",
+                                player_id=fid,
+                                name=str(item.get("name") or f"FIDE #{fid}"),
+                                title=item.get("title") or None,
+                                federation=item.get("federation") or None,
+                                year=_int_or_none(item.get("year")),
+                                standard_rating=_int_or_none(item.get("standard")),
+                                rapid_rating=_int_or_none(item.get("rapid")),
+                                blitz_rating=_int_or_none(item.get("blitz")),
+                                fide_id=fid,
+                                profile_url=f"https://ratings.fide.com/profile/{fid}",
+                            )
+                        )
+            except (httpx.HTTPError, ValueError):
+                pass
+    else:
+        # Player name search via Lichess FIDE index (global + Canadian FIDE players)
+        try:
+            fide_search = await client.get(
+                f"{LICHESS_API_BASE}/api/fide/player",
+                params={"q": query},
+                headers=headers,
+            )
+            if fide_search.status_code == 200:
+                raw_list = fide_search.json()
+                if isinstance(raw_list, list):
+                    for item in raw_list[:10]:
+                        if not isinstance(item, dict) or not item.get("id"):
+                            continue
+                        fid = str(item["id"])
+                        players.append(
+                            FederationPlayerMatch(
+                                source="FIDE",
+                                player_id=fid,
+                                name=str(item.get("name") or f"FIDE #{fid}"),
+                                title=item.get("title") or None,
+                                federation=item.get("federation") or None,
+                                year=_int_or_none(item.get("year")),
+                                standard_rating=_int_or_none(item.get("standard")),
+                                rapid_rating=_int_or_none(item.get("rapid")),
+                                blitz_rating=_int_or_none(item.get("blitz")),
+                                fide_id=fid,
+                                profile_url=f"https://ratings.fide.com/profile/{fid}",
+                            )
+                        )
+        except (httpx.HTTPError, ValueError):
+            pass
+
+        # Suggest possible Lichess accounts matching the compact name (never auto-assumed)
+        compact = re.sub(r"[^a-zA-Z0-9_-]", "", query)
+        if len(compact) >= 3:
+            try:
+                auto_res = await client.get(
+                    f"{LICHESS_API_BASE}/api/player/autocomplete",
+                    params={"term": compact[:20], "object": "true"},
+                    headers=headers,
+                )
+                if auto_res.status_code == 200:
+                    payload = auto_res.json()
+                    entries = (
+                        payload.get("result", [])
+                        if isinstance(payload, dict)
+                        else payload
+                        if isinstance(payload, list)
+                        else []
+                    )
+                    for entry in entries[:5]:
+                        if isinstance(entry, dict) and entry.get("name"):
+                            candidates.append(
+                                OnlineHandleCandidate(
+                                    platform="lichess",
+                                    username=str(entry["name"]),
+                                    title=entry.get("title") or None,
+                                )
+                            )
+                        elif isinstance(entry, str) and HANDLE_RE.match(entry):
+                            candidates.append(
+                                OnlineHandleCandidate(
+                                    platform="lichess",
+                                    username=entry,
+                                )
+                            )
+            except (httpx.HTTPError, ValueError):
+                pass
+
+    return OpponentLookupResponse(
+        query=query,
+        players=players,
+        handle_candidates=candidates,
+    )
+
+
+@router.get("/lookup", response_model=OpponentLookupResponse)
+async def lookup_opponent_by_name_or_id(
+    q: str = Query(..., min_length=2, max_length=80),
+    federation: Literal["auto", "CFC", "FIDE"] = Query(default="auto"),
+    _user: AuthUser = Depends(current_user),
+) -> OpponentLookupResponse:
+    """Search for an OTB opponent by full name, CFC ID, or FIDE ID, plus optional handle suggestions."""
+    clean = q.strip()
+    if len(clean) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter at least 2 characters (a player name, CFC ID, or FIDE ID).",
+        )
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            return await _lookup_players_and_handles(client, clean, federation=federation)
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach player directory: {exc}",
+        ) from exc
+
+
+@router.post("/pgn", response_model=OpponentScoutResponse)
+async def scout_opponent_from_pgn(
+    body: ScoutPgnRequest,
+    _user: AuthUser = Depends(current_user),
+) -> OpponentScoutResponse:
+    """Build a recency-weighted opponent repertoire dossier from uploaded/pasted OTB PGN games."""
+    opp_name = body.opponent_name.strip()
+    opp_lower = opp_name.lower()
+    opp_tokens = _name_tokens(opp_name)
+
+    stream = io.StringIO(body.pgn_text)
+    games: list[_NormalizedGame] = []
+    parsed_total = 0
+
+    while parsed_total < 100:
+        game = chess.pgn.read_game(stream)
+        if game is None:
+            break
+        parsed_total += 1
+        white_hdr = str(game.headers.get("White") or "")
+        black_hdr = str(game.headers.get("Black") or "")
+        w_match = _header_matches_opponent(white_hdr, opp_tokens, opp_lower)
+        b_match = _header_matches_opponent(black_hdr, opp_tokens, opp_lower)
+        if not w_match and not b_match:
+            continue
+
+        color: Literal["white", "black"] = "white" if w_match else "black"
+        raw_res = str(game.headers.get("Result") or "*").strip()
+        if raw_res == "1/2-1/2":
+            res: Literal["win", "draw", "loss"] = "draw"
+        elif (raw_res == "1-0" and color == "white") or (raw_res == "0-1" and color == "black"):
+            res = "win"
+        elif raw_res in ("1-0", "0-1"):
+            res = "loss"
+        else:
+            res = "draw"
+
+        board = game.board()
+        san_moves: list[str] = []
+        for node in game.mainline():
+            if len(san_moves) >= 16:
+                break
+            san_moves.append(board.san(node.move))
+            board.push(node.move)
+
+        games.append(
+            _NormalizedGame(
+                color=color,
+                result_for_opp=res,
+                played_at=_parse_pgn_date(game.headers.get("Date")),
+                eco=game.headers.get("ECO"),
+                opening_name=game.headers.get("Opening"),
+                san_moves=san_moves,
+            )
+        )
+
+    if parsed_total == 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No valid PGN games found. Paste or upload standard PGN text.",
+        )
+    if not games:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"Parsed {parsed_total} game(s), but none matched '{opp_name}' in White/Black headers. "
+                "Check the spelling or use the player's last name."
+            ),
+        )
+
+    profile_url = (
+        f"https://www.chess.ca/en/ratings/p/?id={body.federation_id}"
+        if body.federation == "CFC" and body.federation_id
+        else f"https://ratings.fide.com/profile/{body.federation_id}"
+        if body.federation == "FIDE" and body.federation_id
+        else ""
+    )
+    return aggregate_scout_report(
+        platform="otb",
+        username=opp_name,
+        profile_url=profile_url,
+        federation=body.federation,
+        federation_id=body.federation_id,
+        ratings=ScoutRatings(classical=body.rating),
+        games=games,
+    )
+
+
 @router.get("/{platform}/{username}", response_model=OpponentScoutResponse)
 async def scout_opponent(
     platform: Literal["lichess", "chesscom"],
@@ -537,9 +882,17 @@ async def scout_opponent(
 ) -> OpponentScoutResponse:
     clean = username.strip()
     if not HANDLE_RE.match(clean):
+        if " " in clean:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"'{clean}' looks like a player name rather than a {platform} handle. "
+                    "Switch to 'Name / CFC / FIDE' search to look up OTB players."
+                ),
+            )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Enter a valid Lichess or Chess.com username.",
+            detail="Enter a valid Lichess or Chess.com username (letters, numbers, _ or -).",
         )
 
     try:
