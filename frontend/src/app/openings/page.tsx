@@ -788,8 +788,8 @@ export default function OpeningTreePage() {
               Gated Opening Tree &amp; Warm-Up
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Spaced-repetition opening recall with Tournament Gold gates,
-              pre-round warm-ups, and offline tournament-hall practice.
+              Smart Memory Review for your opening repertoire, Tournament Gold
+              gates, pre-round warm-ups, and offline tournament-hall practice.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1430,7 +1430,7 @@ export default function OpeningTreePage() {
                     {activeTargetSm2Node && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
                         <span>
-                          Review Schedule:{" "}
+                          Next Review:{" "}
                           <strong className="text-slate-800">
                             {formatDueLabel(activeTargetSm2Node).label}
                           </strong>
