@@ -55,7 +55,7 @@ export function EvalBar({
 
   const sourceTitle =
     score.source === "stockfish"
-      ? `Local Stockfish 19 WASM${score.depth ? ` (depth ${score.depth})` : ""}`
+      ? `Stockfish 19${score.depth ? ` (depth ${score.depth})` : ""}`
       : score.source === "cloud"
         ? "Lichess Cloud Stockfish eval"
         : score.source === "pgn"

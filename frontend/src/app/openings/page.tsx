@@ -508,7 +508,7 @@ export default function OpeningTreePage() {
         const intervalText = nextDays === 1 ? "tomorrow" : `in ${nextDays}d`;
         setFeedback(
           pct >= 85
-            ? `★ ${pct}% Tournament Gold! SM-2 scheduled next review ${intervalText} (EF ${res.outcome.next.easeFactor.toFixed(2)}).`
+            ? `★ ${pct}% Tournament Gold! Next review scheduled ${intervalText}.`
             : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${intervalText}.`,
         );
       });
@@ -734,14 +734,11 @@ export default function OpeningTreePage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Gated Opening Tree &amp; SM-2 Warm-Up
+              Gated Opening Tree &amp; Warm-Up
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Spaced-repetition opening recall with Tournament Gold gates, targeted{" "}
-              <code className="rounded bg-slate-100 px-1 py-0.5 text-[11px] text-slate-700">
-                ?eco=&amp;moves=
-              </code>{" "}
-              pre-round warm-ups, and offline IndexedDB caching.
+              Spaced-repetition opening recall with Tournament Gold gates,
+              pre-round warm-ups, and offline tournament-hall practice.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -761,13 +758,13 @@ export default function OpeningTreePage() {
           </div>
         </div>
 
-        {/* SM-2 & Offline Tournament Readiness Strip */}
+        {/* Spaced-Repetition & Offline Tournament Readiness Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-2xs">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-[#4338CA]" />
               <span className="font-semibold text-slate-700">
-                {dueCount} due for SM-2 review
+                {dueCount} due for review
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -780,7 +777,7 @@ export default function OpeningTreePage() {
               <span className="font-mono font-semibold text-slate-700">
                 {cachedCount}
               </span>
-              <span>lines cached in IndexedDB</span>
+              <span>lines ready offline</span>
             </div>
           </div>
 
@@ -800,8 +797,8 @@ export default function OpeningTreePage() {
               {isOnline
                 ? cloudSynced
                   ? "Online · Cloud & Offline Ready"
-                  : "Online · IndexedDB Ready"
-                : "Offline Hall Mode · Local Cache Active"}
+                  : "Online · Offline Ready"
+                : "Offline Hall Mode · Ready"}
             </span>
             {pendingSyncCount > 0 && (
               <button
@@ -991,7 +988,7 @@ export default function OpeningTreePage() {
                   )}
                   {warmupSpec.matchedNodeId && (
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                      Linked to Repertoire SM-2
+                      In Your Repertoire
                     </span>
                   )}
                 </div>
@@ -1320,10 +1317,7 @@ export default function OpeningTreePage() {
                   {lastOutcome && isCompleted && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-indigo-200/60 pt-2 text-[11px] text-slate-600">
                       <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
-                        SM-2 Q={lastOutcome.outcome.quality}/5
-                      </span>
-                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
-                        EF {lastOutcome.outcome.next.easeFactor.toFixed(2)}
+                        Recall {lastOutcome.outcome.quality}/5
                       </span>
                       <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
                         Next: {lastOutcome.outcome.next.intervalDays}d
@@ -1335,25 +1329,24 @@ export default function OpeningTreePage() {
                       )}
                       <span className="ml-auto font-semibold text-emerald-700">
                         {lastOutcome.syncedToCloud
-                          ? "✓ Saved locally & synced"
-                          : "✓ Saved offline (queued for sync)"}
+                          ? "✓ Saved & synced"
+                          : "✓ Saved offline"}
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* Compact SM-2 status line when drilling an existing node */}
+                {/* Compact review schedule line when drilling an existing node */}
                 {activeTargetSm2Node && !isCompleted && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
                     <span>
-                      SM-2 Schedule:{" "}
+                      Review Schedule:{" "}
                       <strong className="text-slate-800">
                         {formatDueLabel(activeTargetSm2Node).label}
                       </strong>
                     </span>
                     <span className="font-mono">
-                      EF {activeTargetSm2Node.easeFactor.toFixed(2)} · Rep{" "}
-                      {activeTargetSm2Node.repetitions} · Best{" "}
+                      Sessions {activeTargetSm2Node.repetitions} · Best{" "}
                       {activeTargetSm2Node.masteryPct}%
                     </span>
                   </div>

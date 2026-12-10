@@ -1547,14 +1547,14 @@ export default function StudioPage() {
                     }`}
                   />
                   <span className="text-xs font-bold text-slate-900">
-                    Stockfish 19 WASM
+                    Stockfish 19
                   </span>
                   <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
                     {!engineEnabled
                       ? "Paused"
                       : activeSfResult
                         ? `d${activeSfResult.depth}`
-                        : "Booting…"}
+                        : "Loading…"}
                   </span>
                   {engineEnabled && activeSfResult && (
                     <span className="rounded-md bg-[#0B0F1A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
@@ -1567,7 +1567,7 @@ export default function StudioPage() {
                     <button
                       type="button"
                       onClick={() => void runFullGameAnalysis()}
-                      title="Analyze every move in this game locally with Stockfish 19 WASM"
+                      title="Analyze every move in this game with Stockfish 19"
                       className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
                         batchProgress
                           ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
@@ -1639,7 +1639,7 @@ export default function StudioPage() {
                 </div>
               ) : engineEnabled ? (
                 <p className="mt-2 text-[11px] text-slate-500">
-                  Running locally in your browser ($0 cloud compute, works offline)…
+                  Analyzing locally on your device (works offline)…
                 </p>
               ) : null}
             </div>
