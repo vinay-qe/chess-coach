@@ -17,6 +17,7 @@ import {
   SYNC_EVENT,
   computeDynamicErrorRate,
   getMistakeQueue,
+  getOpeningStageMeta,
   loadCachedLichessSync,
   loadOpeningMastery,
   loadOtbConfig,
@@ -789,14 +790,14 @@ export default function DashboardPage() {
             )}
           </section>
 
-          {/* (c) Gated Opening Mastery */}
+          {/* (c) Opening Mastery */}
           <section
-            aria-label="Gated Opening Mastery"
+            aria-label="Opening Mastery"
             className="min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-5"
           >
             <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
               <h2 className="min-w-0 truncate text-sm font-bold tracking-tight text-[#0B0F1A]">
-                Gated Opening Mastery
+                Opening Mastery
               </h2>
               <Link
                 href="/openings"
@@ -812,13 +813,14 @@ export default function DashboardPage() {
                   No opening lines indexed yet
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Sync games or import a study/OTB game to build your gates.
+                  Sync games or import a study/OTB game to build your repertoire.
                 </p>
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border-t border-slate-100">
                 {openings.slice(0, 6).map((node) => {
                   const isGold = !node.locked && node.masteryPct >= 85;
+                  const stageMeta = getOpeningStageMeta(node.gate);
                   const row = (
                     <>
                       <div className="flex items-center justify-between gap-2">
@@ -835,6 +837,7 @@ export default function DashboardPage() {
                           </span>
                         </div>
                         <span
+                          title={isGold ? getOpeningStageMeta(2).tooltip : stageMeta.tooltip}
                           className={`shrink-0 font-mono text-[11px] font-bold ${
                             node.locked
                               ? "text-slate-400"
@@ -844,7 +847,7 @@ export default function DashboardPage() {
                           }`}
                         >
                           {node.locked
-                            ? `🔒 Gate ${node.gate}`
+                            ? `🔒 ${stageMeta.label}`
                             : isGold
                               ? `★ ${node.masteryPct}%`
                               : `${node.masteryPct}%`}

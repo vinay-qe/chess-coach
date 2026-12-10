@@ -105,6 +105,40 @@ export interface MistakePuzzleItem {
   solved: boolean;
 }
 
+export const SMART_MEMORY_REVIEW_TOOLTIP =
+  "Schedules each opening line right before you would forget it—easy moves wait longer, tricky moves return sooner.";
+
+export function getOpeningStageMeta(gate: number): {
+  label: string;
+  tooltip: string;
+} {
+  if (gate <= 0) {
+    return {
+      label: "Chess Fundamentals",
+      tooltip:
+        "Core rules, opening principles, and essential tactical patterns.",
+    };
+  }
+  if (gate === 1) {
+    return {
+      label: "My Core Lines",
+      tooltip: "Openings you already play in your OTB and online games.",
+    };
+  }
+  if (gate === 2) {
+    return {
+      label: "Tournament Gold",
+      tooltip:
+        "Unlocked after playing this line cleanly with zero early mistakes in real games.",
+    };
+  }
+  return {
+    label: "Master & Club Extensions",
+    tooltip:
+      "Explore deeper responses played at your rating level once your main line is Tournament Gold.",
+  };
+}
+
 export interface OpeningMasteryNode {
   id: string;
   eco: string;
@@ -777,7 +811,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     (a, b) => b[1].sourceGames - a[1].sourceGames,
   );
 
-  // Build progressive gates: first 4 lines are unlocked Gate 1/2; subsequent deeper gates unlock when earlier gates reach >=85% Gold.
+  // Build progressive stages: first 4 lines are unlocked My Core Lines / Tournament Gold; subsequent Master & Club Extensions unlock once a line reaches >=85% Gold.
   const nodes: OpeningMasteryNode[] = [];
   const seenIds = new Set<string>();
   let goldCount = 0;
@@ -792,6 +826,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     const gate: 1 | 2 | 3 = idx < 2 ? 1 : idx < 4 ? 2 : 3;
     const requiredGolds = gate === 1 ? 0 : gate === 2 ? 0 : 1;
     const locked = goldCount < requiredGolds;
+    const stage = getOpeningStageMeta(gate);
 
     nodes.push({
       id,
@@ -800,8 +835,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       color: item.color,
       gate,
       gateTitle: locked
-        ? `Gate ${gate} · Locked (Earn 1 Gold Gate ≥85% to unlock)`
-        : `Gate ${gate} · ${item.sourceGames} ${item.sourceGames === 1 ? "game/chapter" : "games/chapters"}`,
+        ? `${stage.label} · Locked`
+        : `${stage.label} · ${item.sourceGames} ${item.sourceGames === 1 ? "game/chapter" : "games/chapters"}`,
       masteryPct,
       drilledCount: sm2.drilledCount,
       correctCount: sm2.correctCount,
@@ -817,7 +852,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       sourceGames: item.sourceGames,
       locked,
       unlockRequirement: locked
-        ? "Earn ≥85% Gold on at least one Gate 1–2 opening to unlock Gate 3."
+        ? "Reach ≥85% Tournament Gold on a Core Line to unlock Master & Club Extensions."
         : undefined,
       keyLinePgn: item.pgn,
       studyId: item.studyId,

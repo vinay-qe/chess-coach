@@ -16,7 +16,9 @@ import {
 } from "@/lib/chess/warmupParser";
 import {
   OPENINGS_EVENT,
+  SMART_MEMORY_REVIEW_TOOLTIP,
   SYNC_EVENT,
+  getOpeningStageMeta,
   loadOpeningMastery,
   removeSavedWarmupLineLocal,
   saveWarmupLineLocal,
@@ -1150,7 +1152,7 @@ export default function OpeningTreePage() {
                           : "text-slate-500 hover:text-slate-700"
                       }`}
                     >
-                      Gate Order
+                      Stage Order
                     </button>
                   </div>
                 )}
@@ -1205,6 +1207,7 @@ export default function OpeningTreePage() {
                             )}
                             {!node.locked && (
                               <span
+                                title={SMART_MEMORY_REVIEW_TOOLTIP}
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                   dueMeta.isDue
                                     ? "bg-indigo-100/80 text-[#4338CA]"
@@ -1217,15 +1220,24 @@ export default function OpeningTreePage() {
                           </div>
 
                           {node.locked ? (
-                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                              Locked · Gate {node.gate}
+                            <span
+                              title={getOpeningStageMeta(node.gate).tooltip}
+                              className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600"
+                            >
+                              🔒 {getOpeningStageMeta(node.gate).label}
                             </span>
                           ) : isGold ? (
-                            <span className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50">
-                              ★ {node.masteryPct}% Gold
+                            <span
+                              title={getOpeningStageMeta(2).tooltip}
+                              className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50"
+                            >
+                              ★ {node.masteryPct}% Tournament Gold
                             </span>
                           ) : (
-                            <span className="font-mono text-xs font-bold text-[#4338CA]">
+                            <span
+                              title={getOpeningStageMeta(node.gate).tooltip}
+                              className="font-mono text-xs font-bold text-[#4338CA]"
+                            >
                               {node.masteryPct}%
                             </span>
                           )}
@@ -1428,7 +1440,10 @@ export default function OpeningTreePage() {
 
                     {/* Compact review schedule line when drilling an existing node */}
                     {activeTargetSm2Node && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
+                      <div
+                        title={SMART_MEMORY_REVIEW_TOOLTIP}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600"
+                      >
                         <span>
                           Next Review:{" "}
                           <strong className="text-slate-800">
