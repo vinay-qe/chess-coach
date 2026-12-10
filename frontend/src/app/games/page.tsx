@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import {
+  PaginationBar,
+  SegmentedControl,
+  VyuhamCard,
+} from "@/components/ui/vyuham/VyuhamPrimitives";
+import {
   isBlankStudyChapter,
   loadStoredStudies,
   type StoredStudy,
@@ -251,74 +256,84 @@ export default function GamesAndScoresheetsPage() {
     });
   }, [filter, onlineGames, q, speedFilter]);
 
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 15;
+
+  const unifiedRows = useMemo(() => {
+    type LedgerRow =
+      | { kind: "otb"; key: string; game: SavedWorkbenchGame }
+      | { kind: "study"; key: string; row: StudyChapterRow }
+      | { kind: "online"; key: string; game: SyncedLichessGame };
+    return [
+      ...filteredOtb.map((g): LedgerRow => ({ kind: "otb", key: g.id, game: g })),
+      ...filteredStudies.map((r): LedgerRow => ({ kind: "study", key: r.key, row: r })),
+      ...filteredLichess.map((g): LedgerRow => ({ kind: "online", key: g.id, game: g })),
+    ];
+  }, [filteredOtb, filteredStudies, filteredLichess]);
+
+  const totalPages = Math.max(1, Math.ceil(unifiedRows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return unifiedRows.slice(start, start + PAGE_SIZE);
+  }, [unifiedRows, safePage]);
+
   const totalCount = onlineGames.length + studyChapters.length + otbGames.length;
 
   return (
-    <AppShell section="games" breadcrumb="Games">
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <AppShell section="games" breadcrumb="Games Ledger" surface="dark">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Games
+            <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
+              Games Ledger
             </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="mt-0.5 text-xs text-[#94A3B8] sm:text-sm">
               {syncedHandle
                 ? `Online games from @${syncedHandle}, Study chapters, and recorded OTB scoresheets kept clearly separated.`
                 : "Connect your Lichess handle in the top bar to sync online games, import Studies from any platform, or record OTB scoresheets."}
             </p>
           </div>
+          <span className="font-mono text-xs text-[#94A3B8] tabular-nums">
+            Showing {pagedRows.length} of {unifiedRows.length} games
+          </span>
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+        <VyuhamCard className="space-y-3 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
-              {(
-                [
-                  { id: "all", label: `All (${totalCount})` },
-                  {
-                    id: "online",
-                    label: `Online Games (${onlineGames.length})`,
-                  },
-                  {
-                    id: "study",
-                    label: `Studies (${studyChapters.length})`,
-                  },
-                  { id: "otb", label: `OTB & Saved (${otbGames.length})` },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setFilter(f.id);
-                    if (f.id !== "online") setSpeedFilter("all");
-                  }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                    filter === f.id
-                      ? "bg-white text-[#0B0F1A] shadow-2xs"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              options={[
+                { id: "all", label: "All", count: totalCount },
+                { id: "online", label: "Online", count: onlineGames.length },
+                { id: "study", label: "Studies", count: studyChapters.length },
+                { id: "otb", label: "OTB", count: otbGames.length },
+              ]}
+              value={filter}
+              onChange={(next) => {
+                setFilter(next);
+                setPage(1);
+                if (next !== "online") setSpeedFilter("all");
+              }}
+            />
 
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Filter by opponent, study, ECO, or opening…"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none sm:max-w-xs"
+              className="min-h-[38px] w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:max-w-xs sm:text-xs"
             />
           </div>
 
           {/* Online Time-Control Breakdown & Sub-filter */}
           {onlineGames.length > 0 && (filter === "online" || filter === "all") && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] pt-2.5 text-[11px]">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                   Online format:
                 </span>
                 <button
@@ -326,11 +341,12 @@ export default function GamesAndScoresheetsPage() {
                   onClick={() => {
                     setFilter("online");
                     setSpeedFilter("all");
+                    setPage(1);
                   }}
                   className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     filter === "online" && speedFilter === "all"
-                      ? "bg-[#4338CA] text-white"
-                      : "bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : "border border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
                   }`}
                 >
                   All Online ({onlineGames.length})
@@ -342,11 +358,12 @@ export default function GamesAndScoresheetsPage() {
                     onClick={() => {
                       setFilter("online");
                       setSpeedFilter(speed);
+                      setPage(1);
                     }}
                     className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                       filter === "online" && speedFilter === speed
-                        ? "bg-[#4338CA] text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+                        ? "bg-[#F59E0B] text-[#0F172A]"
+                        : "border border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
                     }`}
                   >
                     {formatSpeedLabel(speed)} ({count})
@@ -354,20 +371,20 @@ export default function GamesAndScoresheetsPage() {
                 ))}
               </div>
               {syncData && syncData.total_games > onlineGames.length && (
-                <span className="text-slate-400">
-                  Showing latest {onlineGames.length} of {syncData.total_games} Lichess online games
+                <span className="text-[#94A3B8]">
+                  Showing latest {onlineGames.length} of {syncData.total_games} online games
                 </span>
               )}
             </div>
           )}
-        </div>
+        </VyuhamCard>
 
         {/* Unified Archive Table */}
-        <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <VyuhamCard className="p-4 sm:p-5">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-[#334155] text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                   <th className="py-2.5 pr-3">Source</th>
                   <th className="px-3 py-2.5">Result</th>
                   <th className="px-3 py-2.5">Players</th>
@@ -376,157 +393,173 @@ export default function GamesAndScoresheetsPage() {
                   <th className="py-2.5 pl-3 text-right">Studio</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredOtb.map((g) => (
-                  <tr key={g.id} className="align-middle hover:bg-slate-50/80">
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-                        OTB
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-800">
-                        {g.result === "1/2-1/2" ? "½-½" : g.result}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">
-                      {g.white} vs. {g.black}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600">
-                      {g.title} ({g.plyCount} plies)
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
-                      {g.date}
-                    </td>
-                    <td className="py-3 pl-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
+              <tbody className="divide-y divide-[#334155]/80">
+                {pagedRows.map((entry) => {
+                  if (entry.kind === "otb") {
+                    const g = entry.game;
+                    return (
+                      <tr key={entry.key} className="align-middle hover:bg-[#334155]/35">
+                        <td className="py-3 pr-3 whitespace-nowrap">
+                          <span className="rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                            OTB
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <span className="inline-flex min-w-[2.5rem] justify-center rounded-md border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F8FAFC]">
+                            {g.result === "1/2-1/2" ? "½-½" : g.result}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 font-semibold text-[#F8FAFC]">
+                          {g.white} vs. {g.black}
+                        </td>
+                        <td className="px-3 py-3 text-[#E2E8F0]">
+                          {g.title} ({g.plyCount} plies)
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap text-[#94A3B8]">
+                          {g.date}
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openOtbInStudio(g)}
+                              className="rounded-lg bg-[#F59E0B] px-3 py-1.5 font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                            >
+                              Analyze →
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteOtbGame(g.id)}
+                              className="rounded-lg px-2 py-1.5 text-[#94A3B8] hover:bg-rose-500/15 hover:text-[#F87171]"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  if (entry.kind === "study") {
+                    const row = entry.row;
+                    return (
+                      <tr key={entry.key} className="align-middle hover:bg-[#334155]/35">
+                        <td className="py-3 pr-3 whitespace-nowrap">
+                          <span className="rounded-md border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-300">
+                            Study
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          {row.result === "*" ? (
+                            <Link
+                              href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
+                              title="Result not set in study — click to set in Studies"
+                              className="inline-flex min-w-[2.5rem] justify-center rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                            >
+                              *
+                            </Link>
+                          ) : (
+                            <span className="inline-flex min-w-[2.5rem] justify-center rounded-md border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-bold text-[#F8FAFC]">
+                              {row.result === "1/2-1/2" ? "½-½" : row.result}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 font-semibold text-[#F8FAFC]">
+                          {row.white || row.black
+                            ? `${row.white || "White"} vs. ${row.black || "Black"}`
+                            : row.chapter.name}
+                        </td>
+                        <td className="px-3 py-3 text-[#E2E8F0]">
+                          <p className="font-medium text-[#F8FAFC]">
+                            {row.chapter.eco ? `${row.chapter.eco} · ` : ""}
+                            {row.chapter.opening ?? row.chapter.name}
+                          </p>
+                          <p className="text-[11px] text-[#94A3B8]">
+                            {row.studyName}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap text-[#94A3B8]">
+                          {row.date || "—"}
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openStudyChapterInStudio(row)}
+                            className="rounded-lg border border-[#334155] bg-[#0F172A] px-3 py-1.5 font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B] hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                          >
+                            Analyze →
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  const g = entry.game;
+                  return (
+                    <tr key={entry.key} className="align-middle hover:bg-[#334155]/35">
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-300">
+                          Online · {formatSpeedLabel(g.speed)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex min-w-[2.5rem] justify-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            g.result_for_user === "win"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : g.result_for_user === "loss"
+                                ? "bg-rose-500/20 text-[#F87171]"
+                                : "bg-[#334155] text-[#94A3B8]"
+                          }`}
+                        >
+                          {g.result_for_user}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 font-semibold text-[#F8FAFC]">
+                        {g.user_color === "white"
+                          ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
+                          : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
+                      </td>
+                      <td className="px-3 py-3 text-[#E2E8F0]">
+                        {g.eco ? `${g.eco} · ` : ""}
+                        {g.opening_name ?? "Standard"}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap text-[#94A3B8]">
+                        {formatDate(g.created_at)}
+                      </td>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => openOtbInStudio(g)}
-                          className="rounded-lg bg-[#4338CA] px-3 py-1.5 font-semibold text-white hover:bg-[#3730A3]"
+                          onClick={() => openLichessInStudio(g)}
+                          className="rounded-lg border border-[#334155] bg-[#0F172A] px-3 py-1.5 font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B] hover:bg-[#F59E0B] hover:text-[#0F172A]"
                         >
                           Analyze →
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteOtbGame(g.id)}
-                          className="rounded-lg px-2 py-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredStudies.map((row) => (
-                  <tr key={row.key} className="align-middle hover:bg-slate-50/80">
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-800 ring-1 ring-violet-200/80">
-                        Study
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {row.result === "*" ? (
-                        <Link
-                          href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
-                          title="Result not set in study — click to set in Studies"
-                          className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/80 hover:bg-amber-100"
-                        >
-                          *
-                        </Link>
-                      ) : (
-                        <span className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-800">
-                          {row.result === "1/2-1/2" ? "½-½" : row.result}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">
-                      {row.white || row.black
-                        ? `${row.white || "White"} vs. ${row.black || "Black"}`
-                        : row.chapter.name}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600">
-                      <p className="font-medium text-slate-700">
-                        {row.chapter.eco ? `${row.chapter.eco} · ` : ""}
-                        {row.chapter.opening ?? row.chapter.name}
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        {row.studyName}
-                      </p>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
-                      {row.date || "—"}
-                    </td>
-                    <td className="py-3 pl-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openStudyChapterInStudio(row)}
-                        className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
-                      >
-                        Analyze →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredLichess.map((g) => (
-                  <tr key={g.id} className="align-middle hover:bg-slate-50/80">
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA] ring-1 ring-indigo-200/70">
-                        Online · {formatSpeedLabel(g.speed)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex min-w-[2.5rem] justify-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          g.result_for_user === "win"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : g.result_for_user === "loss"
-                              ? "bg-rose-50 text-rose-700"
-                              : "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {g.result_for_user}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 font-semibold text-slate-900">
-                      {g.user_color === "white"
-                        ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
-                        : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600">
-                      {g.eco ? `${g.eco} · ` : ""}
-                      {g.opening_name ?? "Standard"}
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
-                      {formatDate(g.created_at)}
-                    </td>
-                    <td className="py-3 pl-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openLichessInStudio(g)}
-                        className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
-                      >
-                        Analyze →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredOtb.length === 0 &&
-                  filteredStudies.length === 0 &&
-                  filteredLichess.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        No matching games found. Click <strong>Sync Games</strong> in the top bar, import a study, or record an OTB scoresheet.
                       </td>
                     </tr>
-                  )}
+                  );
+                })}
+
+                {pagedRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-[#94A3B8]">
+                      No matching games found. Click{" "}
+                      <strong className="text-[#F8FAFC]">Sync Games</strong> in the top bar, import a study, or record an OTB scoresheet.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-        </section>
+
+          <div className="mt-3 border-t border-[#334155] pt-2">
+            <PaginationBar
+              page={safePage}
+              totalPages={totalPages}
+              onPageChange={setPage}
+            />
+          </div>
+        </VyuhamCard>
       </main>
     </AppShell>
   );
