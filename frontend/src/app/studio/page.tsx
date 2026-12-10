@@ -31,8 +31,10 @@ import {
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import {
+  OPENINGS_EVENT,
   STUDIO_HANDOFF_EVENT,
   consumeStudioHandoff,
+  type StudioSourceKind,
 } from "@/lib/training/hub";
 
 type MoveQuality = "brilliant" | "great" | "inaccuracy" | "mistake" | "blunder";
@@ -325,6 +327,29 @@ function buildPgnFromTimeline(timeline: PlySnapshot[], meta: GameMeta): string {
   return chess.pgn();
 }
 
+function extractRawPgnHeaders(rawText: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /^\s*\[([A-Za-z0-9_]+)\s+"([^"]*)"\]\s*$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(rawText)) !== null) {
+    out[match[1]] = match[2].trim();
+  }
+  return out;
+}
+
+function timelineMoveSignature(tl: PlySnapshot[]): string {
+  return tl
+    .slice(1)
+    .map((s) => s.san ?? "")
+    .join(" ");
+}
+
+function isPlaceholderName(name?: string | null): boolean {
+  if (!name) return true;
+  const clean = name.trim().toLowerCase();
+  return !clean || clean === "?" || clean === "white" || clean === "black";
+}
+
 function parseTextToTimeline(rawText: string): {
   timeline: PlySnapshot[];
   meta: GameMeta;
@@ -340,6 +365,7 @@ function parseTextToTimeline(rawText: string): {
     };
   }
 
+  const rawHeaders = extractRawPgnHeaders(trimmed);
   const parsed = new Chess();
   try {
     parsed.loadPgn(trimmed);
@@ -355,6 +381,13 @@ function parseTextToTimeline(rawText: string): {
       .replace(/\d+\.+/g, " ")
       .split(/\s+/)
       .filter((t) => t && !["1-0", "0-1", "1/2-1/2", "*"].includes(t));
+    if (rawHeaders.FEN) {
+      try {
+        parsed.load(rawHeaders.FEN);
+      } catch {
+        // fallback to default starting position
+      }
+    }
     for (const tok of tokens) {
       try {
         parsed.move(tok);
@@ -363,7 +396,10 @@ function parseTextToTimeline(rawText: string): {
       }
     }
   }
-  const headers = parsed.getHeaders();
+  const headers: Record<string, string | undefined> = {
+    ...rawHeaders,
+    ...parsed.getHeaders(),
+  };
   const commentByFen = new Map<string, string>();
   for (const entry of parsed.getComments()) {
     commentByFen.set(entry.fen, entry.comment);
@@ -405,8 +441,14 @@ function parseTextToTimeline(rawText: string): {
     });
   }
 
-  const white = headers.White && headers.White !== "?" ? headers.White : "White";
-  const black = headers.Black && headers.Black !== "?" ? headers.Black : "Black";
+  const white =
+    headers.White && !isPlaceholderName(headers.White)
+      ? headers.White
+      : "White";
+  const black =
+    headers.Black && !isPlaceholderName(headers.Black)
+      ? headers.Black
+      : "Black";
   const event = headers.Event && headers.Event !== "?" ? headers.Event : "";
 
   return {
@@ -431,6 +473,9 @@ export default function StudioPage() {
   ]);
   const [currentPly, setCurrentPly] = useState(0);
   const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
+  const [sourceKind, setSourceKind] = useState<StudioSourceKind>("scratchpad");
+  const [sourceGameId, setSourceGameId] = useState<string | null>(null);
+  const [loadedMoveSig, setLoadedMoveSig] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<Color>("white");
   const [boardTheme, setBoardTheme] = useState<BoardTheme>("indigo");
   const [clearShapesToken, setClearShapesToken] = useState(0);
@@ -466,11 +511,33 @@ export default function StudioPage() {
       if (handoff?.pgn) {
         try {
           const parsed = parseTextToTimeline(handoff.pgn);
+          const resolvedWhite = !isPlaceholderName(parsed.meta.white)
+            ? parsed.meta.white
+            : !isPlaceholderName(handoff.white)
+              ? handoff.white!.trim()
+              : "White";
+          const resolvedBlack = !isPlaceholderName(parsed.meta.black)
+            ? parsed.meta.black
+            : !isPlaceholderName(handoff.black)
+              ? handoff.black!.trim()
+              : "Black";
+          const resolvedResult =
+            parsed.meta.result && parsed.meta.result !== "*"
+              ? parsed.meta.result
+              : handoff.result || "*";
+          const resolvedDate = parsed.meta.date || handoff.date || "";
           setTimeline(parsed.timeline);
           setMeta({
             ...parsed.meta,
             title: handoff.title || parsed.meta.title,
+            white: resolvedWhite,
+            black: resolvedBlack,
+            result: resolvedResult,
+            date: resolvedDate,
           });
+          setSourceKind(handoff.source ?? "scratchpad");
+          setSourceGameId(handoff.sourceGameId ?? null);
+          setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
           setCurrentPly(0);
           setTab("moves");
           if (handoff.orientation) setOrientation(handoff.orientation);
@@ -785,6 +852,9 @@ export default function StudioPage() {
 
     setTimeline(parsed.timeline);
     setMeta(parsed.meta);
+    setSourceKind("scratchpad");
+    setSourceGameId(null);
+    setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
     setCurrentPly(0);
     setPendingPromotion(null);
     setClearShapesToken((t) => t + 1);
@@ -812,6 +882,7 @@ export default function StudioPage() {
   }
 
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveMode, setSaveMode] = useState<"create" | "update">("create");
   const [saveDraft, setSaveDraft] = useState({
     title: "",
     white: "",
@@ -820,7 +891,23 @@ export default function StudioPage() {
     date: "",
   });
 
-  function openSaveModal() {
+  const existingSavedOtb = useMemo(
+    () =>
+      sourceKind === "otb" && sourceGameId
+        ? savedGames.find((g) => g.id === sourceGameId) ?? null
+        : null,
+    [savedGames, sourceGameId, sourceKind],
+  );
+
+  const hasUnsavedMoveEdits = useMemo(() => {
+    if (loadedMoveSig === null) return false;
+    return timelineMoveSignature(timeline) !== loadedMoveSig;
+  }, [loadedMoveSig, timeline]);
+
+  function openSaveModal(mode: "create" | "update" = "create") {
+    const effectiveMode =
+      mode === "update" && existingSavedOtb ? "update" : "create";
+    setSaveMode(effectiveMode);
     setSaveDraft({
       title: meta.title || "OTB Scoresheet",
       white: meta.white === "White" ? "" : meta.white || "",
@@ -834,7 +921,10 @@ export default function StudioPage() {
     setSaveModalOpen(true);
   }
 
-  function saveCurrentGame(e?: React.FormEvent) {
+  function saveCurrentGame(
+    e?: React.FormEvent,
+    forceNewCopy: boolean = false,
+  ) {
     e?.preventDefault();
     const nextMeta: GameMeta = {
       ...meta,
@@ -846,8 +936,14 @@ export default function StudioPage() {
     };
     setMeta(nextMeta);
     const pgn = buildPgnFromTimeline(timeline, nextMeta);
+    const isUpdatingExisting =
+      !forceNewCopy && saveMode === "update" && Boolean(existingSavedOtb);
+    const targetId = isUpdatingExisting
+      ? existingSavedOtb!.id
+      : `otb-${Date.now()}`;
+
     const entry: SavedWorkbenchGame = {
-      id: `${Date.now()}`,
+      id: targetId,
       title: nextMeta.title,
       white: nextMeta.white,
       black: nextMeta.black,
@@ -857,11 +953,22 @@ export default function StudioPage() {
       plyCount: Math.max(0, timeline.length - 1),
       savedAt: new Date().toISOString(),
     };
-    const next = [entry, ...savedGames];
+
+    const next = isUpdatingExisting
+      ? savedGames.map((g) => (g.id === targetId ? entry : g))
+      : [entry, ...savedGames];
     setSavedGames(next);
     persistSavedWorkbenchGames(next);
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    setSourceKind("otb");
+    setSourceGameId(targetId);
+    setLoadedMoveSig(timelineMoveSignature(timeline));
     setSaveModalOpen(false);
-    showToast(`Saved "${entry.white} vs ${entry.black}" (${entry.result})`);
+    showToast(
+      isUpdatingExisting
+        ? `Updated "${entry.white} vs ${entry.black}" (${entry.result})`
+        : `Saved "${entry.white} vs ${entry.black}" to Games & Scoresheets`,
+    );
   }
 
   async function copyToClipboard(text: string, label: string) {
@@ -1050,26 +1157,68 @@ export default function StudioPage() {
               Interactive 8×8 Chessground board with legal move validation, arrow sketching, and PGN inspection.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 setTimeline([{ fen: DEFAULT_POSITION }]);
                 setCurrentPly(0);
                 setMeta(DEFAULT_META);
+                setSourceKind("scratchpad");
+                setSourceGameId(null);
+                setLoadedMoveSig(null);
                 setClearShapesToken((t) => t + 1);
               }}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Reset Board
             </button>
-            <button
-              type="button"
-              onClick={openSaveModal}
-              className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
-            >
-              Save to Archive
-            </button>
+
+            {existingSavedOtb ? (
+              hasUnsavedMoveEdits ? (
+                <button
+                  type="button"
+                  onClick={() => openSaveModal("update")}
+                  className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                >
+                  Update Saved Game
+                </button>
+              ) : (
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
+                    ✓ Saved in Games
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openSaveModal("update")}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Edit Info
+                  </button>
+                </div>
+              )
+            ) : sourceKind === "lichess" ? (
+              <div className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#4338CA] ring-1 ring-indigo-200/80">
+                  ✓ Synced in Games (Lichess)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openSaveModal("create")}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Save Analysis Copy
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openSaveModal("create")}
+                className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+              >
+                Save to Games
+              </button>
+            )}
           </div>
         </div>
 
@@ -1077,20 +1226,30 @@ export default function StudioPage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Save game to archive"
+            aria-label={
+              saveMode === "update"
+                ? "Update saved game"
+                : "Save to Games and Scoresheets"
+            }
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
           >
             <form
-              onSubmit={saveCurrentGame}
+              onSubmit={(e) => saveCurrentGame(e, false)}
               className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
             >
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Save Game to Archive
+                    {saveMode === "update"
+                      ? "Update Saved Game"
+                      : sourceKind === "lichess"
+                        ? "Save Analysis Copy to Games"
+                        : "Save to Games & Scoresheets"}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Enter OTB player names and result before archiving ({Math.max(0, timeline.length - 1)} plies).
+                    {saveMode === "update"
+                      ? `Updates your existing record in Games & Scoresheets (${Math.max(0, timeline.length - 1)} plies).`
+                      : `Confirm player names and result before saving to Games & Scoresheets (${Math.max(0, timeline.length - 1)} plies).`}
                   </p>
                 </div>
                 <button
@@ -1206,7 +1365,7 @@ export default function StudioPage() {
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-end gap-2">
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setSaveModalOpen(false)}
@@ -1214,11 +1373,20 @@ export default function StudioPage() {
                 >
                   Cancel
                 </button>
+                {saveMode === "update" && existingSavedOtb && (
+                  <button
+                    type="button"
+                    onClick={() => saveCurrentGame(undefined, true)}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Save as New Copy
+                  </button>
+                )}
                 <button
                   type="submit"
                   className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
                 >
-                  Save Game
+                  {saveMode === "update" ? "Update Game" : "Save to Games"}
                 </button>
               </div>
             </form>
@@ -1850,7 +2018,7 @@ export default function StudioPage() {
               <div className="space-y-2.5">
                 {savedGames.length === 0 ? (
                   <p className="py-8 text-center text-xs text-slate-500">
-                    No saved analyses yet. Click <strong>Save to Archive</strong> above to store a game.
+                    No saved games yet. Click <strong>Save to Games</strong> above to store a game in Games &amp; Scoresheets.
                   </p>
                 ) : (
                   savedGames.map((g) => (
@@ -1871,7 +2039,28 @@ export default function StudioPage() {
                         onClick={() => {
                           const parsed = parseTextToTimeline(g.pgn);
                           setTimeline(parsed.timeline);
-                          setMeta(parsed.meta);
+                          setMeta({
+                            ...parsed.meta,
+                            title: g.title || parsed.meta.title,
+                            white: !isPlaceholderName(parsed.meta.white)
+                              ? parsed.meta.white
+                              : !isPlaceholderName(g.white)
+                                ? g.white
+                                : "White",
+                            black: !isPlaceholderName(parsed.meta.black)
+                              ? parsed.meta.black
+                              : !isPlaceholderName(g.black)
+                                ? g.black
+                                : "Black",
+                            result:
+                              parsed.meta.result && parsed.meta.result !== "*"
+                                ? parsed.meta.result
+                                : g.result || "*",
+                            date: parsed.meta.date || g.date || "",
+                          });
+                          setSourceKind("otb");
+                          setSourceGameId(g.id);
+                          setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
                           setCurrentPly(0);
                           setTab("moves");
                         }}

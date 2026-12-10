@@ -879,10 +879,18 @@ export function bumpOpeningMastery(
 
 export const STUDIO_HANDOFF_EVENT = "vyuham:studio-handoff";
 
+export type StudioSourceKind = "scratchpad" | "otb" | "lichess" | "opening";
+
 export interface StudioHandoffPayload {
   pgn: string;
   title?: string;
+  white?: string;
+  black?: string;
+  result?: string;
+  date?: string;
   orientation?: "white" | "black";
+  source?: StudioSourceKind;
+  sourceGameId?: string;
 }
 
 export function setStudioHandoff(payload: StudioHandoffPayload): void {

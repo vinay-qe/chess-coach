@@ -310,24 +310,46 @@ export default function DashboardPage() {
   }
 
   function openLichessGameInStudio(g: SyncedLichessGame) {
-    const playerName = syncData?.username ?? "Player";
+    const playerName = syncData?.username?.trim() || "Player";
+    const white = g.user_color === "white" ? playerName : g.opponent_name;
+    const black = g.user_color === "black" ? playerName : g.opponent_name;
+    const result =
+      g.result_for_user === "draw"
+        ? "1/2-1/2"
+        : (g.result_for_user === "win") === (g.user_color === "white")
+          ? "1-0"
+          : "0-1";
+    const date = g.created_at
+      ? new Date(g.created_at).toISOString().slice(0, 10)
+      : "";
     const pgn =
       g.pgn ||
-      `[Event "Lichess ${g.speed}"]\n[Site "${g.url}"]\n[White "${
-        g.user_color === "white" ? playerName : g.opponent_name
-      }"]\n[Black "${
-        g.user_color === "black" ? playerName : g.opponent_name
-      }"]\n\n*`;
+      `[Event "Lichess ${g.speed}"]\n[Site "${g.url}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n*`;
     setStudioHandoff({
       pgn,
       title: `${g.opening_name ?? "Lichess Game"} vs ${g.opponent_name}`,
+      white,
+      black,
+      result,
+      date,
       orientation: g.user_color,
+      source: "lichess",
+      sourceGameId: g.id,
     });
     router.push("/studio");
   }
 
   function openOtbGameInStudio(g: SavedWorkbenchGame) {
-    setStudioHandoff({ pgn: g.pgn, title: g.title });
+    setStudioHandoff({
+      pgn: g.pgn,
+      title: g.title,
+      white: g.white,
+      black: g.black,
+      result: g.result,
+      date: g.date,
+      source: "otb",
+      sourceGameId: g.id,
+    });
     router.push("/studio");
   }
 

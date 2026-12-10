@@ -688,6 +688,7 @@ export default function OpeningTreePage() {
       pgn: activeTarget.keyLinePgn,
       title: `${activeTarget.eco} · ${activeTarget.name}`,
       orientation: activeTarget.color,
+      source: "opening",
     });
     router.push("/studio");
   };
