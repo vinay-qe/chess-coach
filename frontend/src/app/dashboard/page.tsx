@@ -715,7 +715,7 @@ export default function DashboardPage() {
                       className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 sm:px-5"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={`shrink-0 rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${
                               item.solved
@@ -728,6 +728,22 @@ export default function DashboardPage() {
                             }`}
                           >
                             {item.solved ? "Resolved" : item.severity}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-px text-[9px] font-bold uppercase ${
+                              item.sourceType === "study"
+                                ? "bg-violet-50 text-violet-800 ring-1 ring-violet-200/80"
+                                : "bg-indigo-50 text-[#4338CA] ring-1 ring-indigo-200/70"
+                            }`}
+                          >
+                            {item.sourceType === "study"
+                              ? "Study"
+                              : `Online · ${
+                                  item.sourceDetail
+                                    ? item.sourceDetail.charAt(0).toUpperCase() +
+                                      item.sourceDetail.slice(1)
+                                    : "Lichess"
+                                }`}
                           </span>
                           <span className="font-mono text-[11px] text-slate-400">
                             {item.eco}
@@ -943,8 +959,10 @@ export default function DashboardPage() {
                       <td className="max-w-[8rem] truncate px-2 py-2.5 text-slate-600 sm:max-w-[16rem] sm:px-3">
                         {row.game.title}
                       </td>
-                      <td className="hidden px-3 py-2.5 text-slate-500 sm:table-cell">
-                        OTB
+                      <td className="hidden px-3 py-2.5 sm:table-cell">
+                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                          OTB
+                        </span>
                       </td>
                       <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
                         {row.game.date}
@@ -1002,8 +1020,10 @@ export default function DashboardPage() {
                         )}
                         {row.game.opening_name ?? "Standard Chess"}
                       </td>
-                      <td className="hidden px-3 py-2.5 capitalize text-slate-500 sm:table-cell">
-                        {row.game.speed}
+                      <td className="hidden px-3 py-2.5 sm:table-cell">
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA] ring-1 ring-indigo-200/70">
+                          Online · {row.game.speed}
+                        </span>
                       </td>
                       <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
                         {formatShortDate(row.game.created_at)}

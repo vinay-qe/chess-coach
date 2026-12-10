@@ -91,6 +91,9 @@ export interface OtbRatingConfig {
 export interface MistakePuzzleItem {
   id: string;
   sourceGame: string;
+  sourceType: "study" | "online";
+  /** For online games: time-control speed (e.g. "rapid"). For studies: study name. */
+  sourceDetail?: string;
   opening: string;
   eco: string;
   severity: "blunder" | "mistake" | "inaccuracy";
@@ -139,6 +142,8 @@ export function getOpeningStageMeta(gate: number): {
   };
 }
 
+export type OpeningSourceKind = "online" | "study" | "otb" | "warmup";
+
 export interface OpeningMasteryNode {
   id: string;
   eco: string;
@@ -164,6 +169,9 @@ export interface OpeningMasteryNode {
   keyLinePgn: string;
   studyId?: string;
   isWarmupSaved?: boolean;
+  sourceKind?: OpeningSourceKind;
+  sourceKinds?: OpeningSourceKind[];
+  onlineSpeeds?: string[];
 }
 
 export interface SavedWarmupLine {
@@ -479,6 +487,8 @@ export function getMistakeQueue(options?: {
         items.push({
           id,
           sourceGame: `${study.name} · ${ch.name}`,
+          sourceType: "study",
+          sourceDetail: study.name,
           opening: ch.opening ?? study.name,
           eco: ch.eco ?? "STD",
           severity,
@@ -563,6 +573,8 @@ export function getMistakeQueue(options?: {
                     items.push({
                       id,
                       sourceGame: `Lichess ${g.speed} vs ${g.opponent_name}`,
+                      sourceType: "online",
+                      sourceDetail: g.speed,
                       opening: g.opening_name ?? "Lichess Game",
                       eco: g.eco ?? "STD",
                       severity,
@@ -742,6 +754,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       pgn: string;
       sourceGames: number;
       studyId?: string;
+      sources: Set<OpeningSourceKind>;
+      onlineSpeeds: Set<string>;
     }
   >();
 
@@ -757,6 +771,10 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       const existing = candidates.get(key);
       if (existing) {
         existing.sourceGames += 1;
+        existing.sources.add("study");
+        if (!existing.studyId && st.lichess_study_id) {
+          existing.studyId = st.lichess_study_id;
+        }
       } else {
         candidates.set(key, {
           eco,
@@ -765,6 +783,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
           pgn: trimmed,
           sourceGames: 1,
           studyId: st.lichess_study_id ?? undefined,
+          sources: new Set<OpeningSourceKind>(["study"]),
+          onlineSpeeds: new Set<string>(),
         });
       }
     }
@@ -780,6 +800,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     const existing = candidates.get(key);
     if (existing) {
       existing.sourceGames += 1;
+      existing.sources.add("online");
+      if (g.speed) existing.onlineSpeeds.add(g.speed);
     } else {
       candidates.set(key, {
         eco,
@@ -787,6 +809,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
         color: g.user_color,
         pgn: trimmed,
         sourceGames: 1,
+        sources: new Set<OpeningSourceKind>(["online"]),
+        onlineSpeeds: new Set<string>(g.speed ? [g.speed] : []),
       });
     }
   }
@@ -796,13 +820,18 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     const trimmed = trimPgnToPlies(g.pgn, 14);
     if (!trimmed) continue;
     const key = `OTB::${g.title}::white`;
-    if (!candidates.has(key)) {
+    const existing = candidates.get(key);
+    if (existing) {
+      existing.sources.add("otb");
+    } else {
       candidates.set(key, {
         eco: "OTB",
         name: g.title,
         color: "white",
         pgn: trimmed,
         sourceGames: 1,
+        sources: new Set<OpeningSourceKind>(["otb"]),
+        onlineSpeeds: new Set<string>(),
       });
     }
   }
@@ -827,6 +856,30 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     const requiredGolds = gate === 1 ? 0 : gate === 2 ? 0 : 1;
     const locked = goldCount < requiredGolds;
     const stage = getOpeningStageMeta(gate);
+    const sourceKinds = Array.from(item.sources);
+    const onlineSpeeds = Array.from(item.onlineSpeeds);
+    const primarySource: OpeningSourceKind = item.sources.has("study")
+      ? "study"
+      : item.sources.has("online")
+        ? "online"
+        : "otb";
+
+    const sourceUnit =
+      sourceKinds.length > 1
+        ? item.sourceGames === 1
+          ? "source"
+          : "games & study"
+        : primarySource === "study"
+          ? item.sourceGames === 1
+            ? "study chapter"
+            : "study chapters"
+          : primarySource === "online"
+            ? item.sourceGames === 1
+              ? "online game"
+              : "online games"
+            : item.sourceGames === 1
+              ? "OTB game"
+              : "OTB games";
 
     nodes.push({
       id,
@@ -836,7 +889,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       gate,
       gateTitle: locked
         ? `${stage.label} · Locked`
-        : `${stage.label} · ${item.sourceGames} ${item.sourceGames === 1 ? "game/chapter" : "games/chapters"}`,
+        : `${stage.label} · ${item.sourceGames} ${sourceUnit}`,
       masteryPct,
       drilledCount: sm2.drilledCount,
       correctCount: sm2.correctCount,
@@ -856,6 +909,9 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
         : undefined,
       keyLinePgn: item.pgn,
       studyId: item.studyId,
+      sourceKind: primarySource,
+      sourceKinds,
+      onlineSpeeds,
     });
   });
 
@@ -887,6 +943,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       locked: false,
       keyLinePgn: w.keyLinePgn,
       isWarmupSaved: true,
+      sourceKind: "warmup",
+      sourceKinds: ["warmup"],
     });
   }
 
@@ -914,7 +972,12 @@ export function bumpOpeningMastery(
 
 export const STUDIO_HANDOFF_EVENT = "vyuham:studio-handoff";
 
-export type StudioSourceKind = "scratchpad" | "otb" | "lichess" | "opening";
+export type StudioSourceKind =
+  | "scratchpad"
+  | "otb"
+  | "lichess"
+  | "study"
+  | "opening";
 
 export interface StudioHandoffPayload {
   pgn: string;

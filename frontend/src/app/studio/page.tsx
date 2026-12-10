@@ -899,6 +899,8 @@ export default function StudioPage() {
     [savedGames, sourceGameId, sourceKind],
   );
 
+  const hasMoves = timeline.length > 1;
+
   const hasUnsavedMoveEdits = useMemo(() => {
     if (loadedMoveSig === null) return false;
     return timelineMoveSignature(timeline) !== loadedMoveSig;
@@ -907,6 +909,7 @@ export default function StudioPage() {
   function openSaveModal(mode: "create" | "update" = "create") {
     const effectiveMode =
       mode === "update" && existingSavedOtb ? "update" : "create";
+    if (effectiveMode === "create" && !hasMoves) return;
     setSaveMode(effectiveMode);
     setSaveDraft({
       title: meta.title || "OTB Scoresheet",
@@ -1197,15 +1200,29 @@ export default function StudioPage() {
                   </button>
                 </div>
               )
-            ) : sourceKind === "lichess" ? (
+            ) : sourceKind === "lichess" || sourceKind === "study" ? (
               <div className="inline-flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#4338CA] ring-1 ring-indigo-200/80">
-                  ✓ Synced in Games (Lichess)
+                <span
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold ring-1 ${
+                    sourceKind === "study"
+                      ? "bg-violet-50 text-violet-800 ring-violet-200/80"
+                      : "bg-indigo-50 text-[#4338CA] ring-indigo-200/80"
+                  }`}
+                >
+                  {sourceKind === "study"
+                    ? "✓ Lichess Study"
+                    : "✓ Online Game (Lichess)"}
                 </span>
                 <button
                   type="button"
+                  disabled={!hasMoves}
                   onClick={() => openSaveModal("create")}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  title={
+                    hasMoves
+                      ? "Save a copy of this game to Games & Scoresheets"
+                      : "Play a move or load a game with moves before saving"
+                  }
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   Save Analysis Copy
                 </button>
@@ -1213,8 +1230,14 @@ export default function StudioPage() {
             ) : (
               <button
                 type="button"
+                disabled={!hasMoves}
                 onClick={() => openSaveModal("create")}
-                className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                title={
+                  hasMoves
+                    ? "Save this game to Games & Scoresheets"
+                    : "Play at least one move or load a PGN before saving"
+                }
+                className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
               >
                 Save to Games
               </button>
@@ -1242,7 +1265,7 @@ export default function StudioPage() {
                   <h2 className="text-base font-bold text-slate-900">
                     {saveMode === "update"
                       ? "Update Saved Game"
-                      : sourceKind === "lichess"
+                      : sourceKind === "lichess" || sourceKind === "study"
                         ? "Save Analysis Copy to Games"
                         : "Save to Games & Scoresheets"}
                   </h2>

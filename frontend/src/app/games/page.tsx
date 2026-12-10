@@ -1,14 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
+import {
+  loadStoredStudies,
+  type StoredStudy,
+  type StudyChapterData,
+} from "@/lib/chess/studies";
 import {
   loadSavedWorkbenchGames,
   persistSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import {
+  MISTAKES_EVENT,
   OPENINGS_EVENT,
   SYNC_EVENT,
   loadCachedLichessSync,
@@ -17,7 +24,19 @@ import {
   type SyncedLichessGame,
 } from "@/lib/training/hub";
 
-type FilterKind = "all" | "lichess" | "otb";
+type FilterKind = "all" | "online" | "study" | "otb";
+
+interface StudyChapterRow {
+  key: string;
+  studyLocalId: string;
+  studyName: string;
+  studyRelation: StoredStudy["relation"];
+  chapter: StudyChapterData;
+  white: string;
+  black: string;
+  result: string;
+  date: string;
+}
 
 function formatDate(epochMs: number): string {
   if (!epochMs) return "—";
@@ -32,36 +51,89 @@ function formatDate(epochMs: number): string {
   }
 }
 
+function formatSpeedLabel(speed: string): string {
+  const clean = (speed || "online").trim();
+  return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+}
+
+function extractPgnHeader(pgn: string, header: string): string {
+  const re = new RegExp(`\\[${header}\\s+"([^"]*)"\\]`, "i");
+  const val = pgn.match(re)?.[1]?.trim() ?? "";
+  if (!val || val === "?" || val === "????.??.??") return "";
+  return val;
+}
+
 export default function GamesAndScoresheetsPage() {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [speedFilter, setSpeedFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
+  const [studies, setStudies] = useState<StoredStudy[]>([]);
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setSyncData(loadCachedLichessSync());
+      setStudies(loadStoredStudies());
       setOtbGames(loadSavedWorkbenchGames());
     }, 0);
 
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
       setSyncData(detail ?? loadCachedLichessSync());
+      setStudies(loadStoredStudies());
     }
     function onGamesUpdated() {
       setOtbGames(loadSavedWorkbenchGames());
+      setStudies(loadStoredStudies());
     }
     window.addEventListener(SYNC_EVENT, onSync);
     window.addEventListener(OPENINGS_EVENT, onGamesUpdated);
+    window.addEventListener(MISTAKES_EVENT, onGamesUpdated);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener(SYNC_EVENT, onSync);
       window.removeEventListener(OPENINGS_EVENT, onGamesUpdated);
+      window.removeEventListener(MISTAKES_EVENT, onGamesUpdated);
     };
   }, []);
 
   const syncedHandle = syncData?.username?.trim() || "";
+  const onlineGames = useMemo(() => syncData?.recent_games ?? [], [syncData]);
+
+  const studyChapters = useMemo<StudyChapterRow[]>(() => {
+    const rows: StudyChapterRow[] = [];
+    for (const st of studies) {
+      for (const ch of st.chapters) {
+        const white = extractPgnHeader(ch.pgn, "White");
+        const black = extractPgnHeader(ch.pgn, "Black");
+        const result = extractPgnHeader(ch.pgn, "Result") || "*";
+        const date = extractPgnHeader(ch.pgn, "Date") || st.imported_at.slice(0, 10);
+        rows.push({
+          key: `${st.local_id}-${ch.index}`,
+          studyLocalId: st.local_id,
+          studyName: st.name,
+          studyRelation: st.relation,
+          chapter: ch,
+          white,
+          black,
+          result,
+          date,
+        });
+      }
+    }
+    return rows;
+  }, [studies]);
+
+  const speedCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const g of onlineGames) {
+      const key = (g.speed || "other").toLowerCase();
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [onlineGames]);
 
   function openLichessInStudio(g: SyncedLichessGame) {
     const selfName = syncedHandle || "Player";
@@ -92,6 +164,21 @@ export default function GamesAndScoresheetsPage() {
     router.push("/studio");
   }
 
+  function openStudyChapterInStudio(row: StudyChapterRow) {
+    setStudioHandoff({
+      pgn: row.chapter.pgn,
+      title: `${row.studyName} · ${row.chapter.name}`,
+      white: row.white || "White",
+      black: row.black || "Black",
+      result: row.result,
+      date: row.date,
+      orientation: row.chapter.orientation,
+      source: "study",
+      sourceGameId: row.key,
+    });
+    router.push("/studio");
+  }
+
   function openOtbInStudio(g: SavedWorkbenchGame) {
     setStudioHandoff({
       pgn: g.pgn,
@@ -116,7 +203,7 @@ export default function GamesAndScoresheetsPage() {
   const q = query.trim().toLowerCase();
 
   const filteredOtb = useMemo(() => {
-    if (filter === "lichess") return [];
+    if (filter !== "all" && filter !== "otb") return [];
     return otbGames.filter(
       (g) =>
         !q ||
@@ -126,16 +213,41 @@ export default function GamesAndScoresheetsPage() {
     );
   }, [filter, otbGames, q]);
 
-  const filteredLichess = useMemo(() => {
-    if (filter === "otb") return [];
-    return (syncData?.recent_games ?? []).filter(
-      (g) =>
+  const filteredStudies = useMemo(() => {
+    if (filter !== "all" && filter !== "study") return [];
+    return studyChapters.filter(
+      (row) =>
         !q ||
+        row.studyName.toLowerCase().includes(q) ||
+        row.chapter.name.toLowerCase().includes(q) ||
+        row.white.toLowerCase().includes(q) ||
+        row.black.toLowerCase().includes(q) ||
+        (row.chapter.opening ?? "").toLowerCase().includes(q) ||
+        (row.chapter.eco ?? "").toLowerCase().includes(q),
+    );
+  }, [filter, q, studyChapters]);
+
+  const filteredLichess = useMemo(() => {
+    if (filter !== "all" && filter !== "online") return [];
+    return onlineGames.filter((g) => {
+      if (
+        filter === "online" &&
+        speedFilter !== "all" &&
+        (g.speed || "other").toLowerCase() !== speedFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         g.opponent_name.toLowerCase().includes(q) ||
         (g.opening_name ?? "").toLowerCase().includes(q) ||
-        (g.eco ?? "").toLowerCase().includes(q),
-    );
-  }, [filter, q, syncData?.recent_games]);
+        (g.eco ?? "").toLowerCase().includes(q) ||
+        (g.speed ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [filter, onlineGames, q, speedFilter]);
+
+  const totalCount = onlineGames.length + studyChapters.length + otbGames.length;
 
   return (
     <AppShell section="games" breadcrumb="Games & Scoresheets">
@@ -147,48 +259,109 @@ export default function GamesAndScoresheetsPage() {
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
               {syncedHandle
-                ? `Live-synced games from @${syncedHandle} and recorded CFC / FIDE tournament scoresheets. `
-                : "Connect your Lichess handle in the top bar to sync online games, or record CFC / FIDE tournament scoresheets. "}
-              Use <strong>+ Import / Scan OTB</strong> in the top bar to add a new scoresheet.
+                ? `Online Lichess games from @${syncedHandle}, imported Lichess Studies, and recorded OTB scoresheets kept clearly separated.`
+                : "Connect your Lichess handle in the top bar to sync online games and studies, or record CFC / FIDE tournament scoresheets."}
             </p>
           </div>
+          <Link
+            href="/studies"
+            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-100 sm:self-auto"
+          >
+            Manage Lichess Studies ({studies.length}) →
+          </Link>
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
-          <div className="inline-flex rounded-xl bg-slate-100 p-1">
-            {(
-              [
-                { id: "all", label: "All Games" },
-                {
-                  id: "lichess",
-                  label: syncedHandle ? `Lichess (@${syncedHandle})` : "Lichess",
-                },
-                { id: "otb", label: `OTB & Saved (${otbGames.length})` },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFilter(f.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                  filter === f.id
-                    ? "bg-white text-[#0B0F1A] shadow-2xs"
-                    : "text-slate-500 hover:text-slate-900"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+        <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  { id: "all", label: `All (${totalCount})` },
+                  {
+                    id: "online",
+                    label: `Online Games (${onlineGames.length})`,
+                  },
+                  {
+                    id: "study",
+                    label: `Studies (${studyChapters.length})`,
+                  },
+                  { id: "otb", label: `OTB & Saved (${otbGames.length})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(f.id);
+                    if (f.id !== "online") setSpeedFilter("all");
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                    filter === f.id
+                      ? "bg-white text-[#0B0F1A] shadow-2xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by opponent, study, ECO, or opening…"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none sm:max-w-xs"
+            />
           </div>
 
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by opponent, ECO, or opening…"
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none sm:max-w-xs"
-          />
+          {/* Online Time-Control Breakdown & Sub-filter */}
+          {onlineGames.length > 0 && (filter === "online" || filter === "all") && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-slate-400 uppercase tracking-wider text-[10px]">
+                  Online format:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter("online");
+                    setSpeedFilter("all");
+                  }}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    filter === "online" && speedFilter === "all"
+                      ? "bg-[#4338CA] text-white"
+                      : "bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
+                  }`}
+                >
+                  All Online ({onlineGames.length})
+                </button>
+                {speedCounts.map(([speed, count]) => (
+                  <button
+                    key={speed}
+                    type="button"
+                    onClick={() => {
+                      setFilter("online");
+                      setSpeedFilter(speed);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                      filter === "online" && speedFilter === speed
+                        ? "bg-[#4338CA] text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+                    }`}
+                  >
+                    {formatSpeedLabel(speed)} ({count})
+                  </button>
+                ))}
+              </div>
+              {syncData && syncData.total_games > onlineGames.length && (
+                <span className="text-slate-400">
+                  Showing latest {onlineGames.length} of {syncData.total_games} Lichess online games
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Unified Archive Table */}
@@ -199,8 +372,8 @@ export default function GamesAndScoresheetsPage() {
                 <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   <th className="py-2.5 pr-3">Source</th>
                   <th className="px-3 py-2.5">Result</th>
-                  <th className="px-3 py-2.5">Players</th>
-                  <th className="px-3 py-2.5">Opening / Event</th>
+                  <th className="px-3 py-2.5">Players / Chapter</th>
+                  <th className="px-3 py-2.5">Opening / Study</th>
                   <th className="px-3 py-2.5">Date</th>
                   <th className="py-2.5 pl-3 text-right">Studio</th>
                 </tr>
@@ -208,7 +381,7 @@ export default function GamesAndScoresheetsPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredOtb.map((g) => (
                   <tr key={g.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pr-3">
+                    <td className="py-3 pr-3 whitespace-nowrap">
                       <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
                         OTB
                       </span>
@@ -244,11 +417,57 @@ export default function GamesAndScoresheetsPage() {
                   </tr>
                 ))}
 
+                {filteredStudies.map((row) => (
+                  <tr key={row.key} className="hover:bg-slate-50/80">
+                    <td className="py-3 pr-3 whitespace-nowrap">
+                      <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-800 ring-1 ring-violet-200/80">
+                        Study
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 font-mono font-bold text-slate-700">
+                      {row.result}
+                    </td>
+                    <td className="px-3 py-3 font-semibold text-slate-900">
+                      {row.white || row.black
+                        ? `${row.white || "White"} vs. ${row.black || "Black"}`
+                        : row.chapter.name}
+                    </td>
+                    <td className="px-3 py-3 text-slate-600">
+                      <span className="font-semibold text-violet-800">
+                        {row.studyName}
+                      </span>
+                      {" · "}
+                      {row.chapter.eco ? `${row.chapter.eco} · ` : ""}
+                      {row.chapter.opening ?? row.chapter.name}
+                    </td>
+                    <td className="px-3 py-3 text-slate-500">
+                      {row.date || "—"}
+                    </td>
+                    <td className="py-3 pl-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openStudyChapterInStudio(row)}
+                          className="rounded-lg bg-violet-50 px-3 py-1.5 font-semibold text-violet-800 transition-colors hover:bg-violet-700 hover:text-white"
+                        >
+                          Analyze →
+                        </button>
+                        <Link
+                          href="/studies"
+                          className="rounded-lg px-2 py-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                        >
+                          Drill
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+
                 {filteredLichess.map((g) => (
                   <tr key={g.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pr-3">
-                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA]">
-                        {g.speed}
+                    <td className="py-3 pr-3 whitespace-nowrap">
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA] ring-1 ring-indigo-200/70">
+                        Online · {formatSpeedLabel(g.speed)}
                       </span>
                     </td>
                     <td className="px-3 py-3">
@@ -288,13 +507,15 @@ export default function GamesAndScoresheetsPage() {
                   </tr>
                 ))}
 
-                {filteredOtb.length === 0 && filteredLichess.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No matching games found. Click <strong>Sync Games</strong> in the top bar or record an OTB scoresheet.
-                    </td>
-                  </tr>
-                )}
+                {filteredOtb.length === 0 &&
+                  filteredStudies.length === 0 &&
+                  filteredLichess.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        No matching games found. Click <strong>Sync Games</strong> in the top bar, import a Lichess study, or record an OTB scoresheet.
+                      </td>
+                    </tr>
+                  )}
               </tbody>
             </table>
           </div>

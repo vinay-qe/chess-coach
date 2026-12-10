@@ -134,6 +134,9 @@ export default function OpeningTreePage() {
   const [nodes, setNodes] = useState<OpeningMasteryNode[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"due" | "gate">("due");
+  const [sourceFilter, setSourceFilter] = useState<
+    "all" | "online" | "study" | "otb"
+  >("all");
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpec, setWarmupSpec] = useState<WarmupSpec | null>(null);
@@ -388,6 +391,33 @@ export default function OpeningTreePage() {
     }
     return copy;
   }, [nodes, sortMode]);
+
+  const nodeMatchesSource = useCallback(
+    (node: OpeningMasteryNode, kind: "online" | "study" | "otb"): boolean => {
+      if (node.sourceKinds && node.sourceKinds.length > 0) {
+        return node.sourceKinds.includes(kind);
+      }
+      if (node.sourceKind) return node.sourceKind === kind;
+      if (kind === "study") return Boolean(node.studyId);
+      if (kind === "otb") return node.eco === "OTB";
+      return !node.isWarmupSaved && !node.studyId && node.eco !== "OTB";
+    },
+    [],
+  );
+
+  const sourceCounts = useMemo(
+    () => ({
+      online: nodes.filter((n) => nodeMatchesSource(n, "online")).length,
+      study: nodes.filter((n) => nodeMatchesSource(n, "study")).length,
+      otb: nodes.filter((n) => nodeMatchesSource(n, "otb")).length,
+    }),
+    [nodeMatchesSource, nodes],
+  );
+
+  const filteredSortedNodes = useMemo(() => {
+    if (sourceFilter === "all") return sortedNodes;
+    return sortedNodes.filter((n) => nodeMatchesSource(n, sourceFilter));
+  }, [nodeMatchesSource, sortedNodes, sourceFilter]);
 
   const activeNode = useMemo(
     () =>
@@ -1145,7 +1175,7 @@ export default function OpeningTreePage() {
             <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Repertoire Gates ({nodes.length})
+                  Repertoire Gates ({filteredSortedNodes.length})
                 </h2>
                 {nodes.length > 1 && (
                   <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
@@ -1175,12 +1205,42 @@ export default function OpeningTreePage() {
                 )}
               </div>
 
-              {sortedNodes.length === 0 ? (
+              {nodes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `All (${nodes.length})` },
+                      { id: "online", label: `Online (${sourceCounts.online})` },
+                      { id: "study", label: `Studies (${sourceCounts.study})` },
+                      ...(sourceCounts.otb > 0
+                        ? [{ id: "otb" as const, label: `OTB (${sourceCounts.otb})` }]
+                        : []),
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setSourceFilter(chip.id)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                        sourceFilter === chip.id
+                          ? "bg-[#4338CA] text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {filteredSortedNodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                  Your warm-up line is automatically saved as you practice.
+                  {sourceFilter !== "all"
+                    ? `No opening lines from ${sourceFilter === "online" ? "online games" : sourceFilter === "study" ? "studies" : "OTB scoresheets"} yet.`
+                    : "Your warm-up line is automatically saved as you practice."}
                 </div>
               ) : (
-                sortedNodes.map((node) => {
+                filteredSortedNodes.map((node) => {
                   const active =
                     !warmupSpec
                       ? activeTarget.id === node.id
@@ -1188,6 +1248,13 @@ export default function OpeningTreePage() {
                         warmupSpec.id === node.id;
                   const isGold = !node.locked && node.masteryPct >= 85;
                   const dueMeta = formatDueLabel(node);
+                  const hasStudy = nodeMatchesSource(node, "study");
+                  const hasOnline = nodeMatchesSource(node, "online");
+                  const hasOtb = nodeMatchesSource(node, "otb");
+                  const onlineSpeedLabel =
+                    node.onlineSpeeds && node.onlineSpeeds.length === 1
+                      ? `Online · ${node.onlineSpeeds[0].charAt(0).toUpperCase() + node.onlineSpeeds[0].slice(1)}`
+                      : "Online";
                   return (
                     <div
                       key={node.id}
@@ -1213,10 +1280,25 @@ export default function OpeningTreePage() {
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
                               {node.eco} · {node.color}
                             </span>
+                            {hasOnline && (
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-[#4338CA] ring-1 ring-indigo-200/70">
+                                {onlineSpeedLabel}
+                              </span>
+                            )}
+                            {hasStudy && (
+                              <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 ring-1 ring-violet-200/80">
+                                Study
+                              </span>
+                            )}
+                            {hasOtb && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                                OTB
+                              </span>
+                            )}
                             {node.isWarmupSaved && (
                               <span className="rounded bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
                                 Warm-Up
