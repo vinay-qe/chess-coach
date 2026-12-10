@@ -230,12 +230,13 @@ export async function markDrillEventsSynced(
 export async function getOfflineCacheSummary(): Promise<{
   openingCount: number;
   pendingSyncCount: number;
+  watchlistCount: number;
 }> {
   const db = await openOfflineDb();
-  if (!db) return { openingCount: 0, pendingSyncCount: 0 };
+  if (!db) return { openingCount: 0, pendingSyncCount: 0, watchlistCount: 0 };
   try {
     const tx = db.transaction(
-      [OPENING_NODES_STORE, DRILL_EVENTS_STORE],
+      [OPENING_NODES_STORE, DRILL_EVENTS_STORE, SCOUT_WATCHLIST_STORE],
       "readonly",
     );
     const openingCount = await reqResult(
@@ -247,8 +248,109 @@ export async function getOfflineCacheSummary(): Promise<{
         .index("by_synced")
         .count(IDBKeyRange.only(0)),
     );
-    return { openingCount, pendingSyncCount };
+    const watchlistCount = await reqResult(
+      tx.objectStore(SCOUT_WATCHLIST_STORE).count(),
+    );
+    return { openingCount, pendingSyncCount, watchlistCount };
   } catch {
-    return { openingCount: 0, pendingSyncCount: 0 };
+    return { openingCount: 0, pendingSyncCount: 0, watchlistCount: 0 };
   }
+}
+
+const WATCHLIST_FALLBACK_KEY = "vyuham_scout_watchlist_v1";
+
+function readWatchlistFallback(): ScoutWatchlistEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_FALLBACK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ScoutWatchlistEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeWatchlistFallback(entries: ScoutWatchlistEntry[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WATCHLIST_FALLBACK_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export async function getAllScoutWatchlistEntries(): Promise<
+  ScoutWatchlistEntry[]
+> {
+  const db = await openOfflineDb();
+  if (!db) {
+    return readWatchlistFallback().sort((a, b) =>
+      b.cachedAt.localeCompare(a.cachedAt),
+    );
+  }
+  try {
+    const tx = db.transaction(SCOUT_WATCHLIST_STORE, "readonly");
+    const rows = await reqResult(
+      tx
+        .objectStore(SCOUT_WATCHLIST_STORE)
+        .getAll() as IDBRequest<ScoutWatchlistEntry[]>,
+    );
+    const list = Array.isArray(rows) ? rows : [];
+    if (list.length === 0) {
+      const fb = readWatchlistFallback();
+      if (fb.length > 0) return fb;
+    }
+    return list.sort((a, b) => b.cachedAt.localeCompare(a.cachedAt));
+  } catch {
+    return readWatchlistFallback();
+  }
+}
+
+export async function putScoutWatchlistEntry(
+  entry: ScoutWatchlistEntry,
+  maxEntries = 8,
+): Promise<ScoutWatchlistEntry[]> {
+  const existing = await getAllScoutWatchlistEntries();
+  const next = [entry, ...existing.filter((e) => e.id !== entry.id)].slice(
+    0,
+    maxEntries,
+  );
+  writeWatchlistFallback(next);
+
+  const db = await openOfflineDb();
+  if (db) {
+    try {
+      const tx = db.transaction(SCOUT_WATCHLIST_STORE, "readwrite");
+      const store = tx.objectStore(SCOUT_WATCHLIST_STORE);
+      store.clear();
+      for (const item of next) {
+        store.put(item);
+      }
+      await txDone(tx);
+    } catch {
+      // localStorage fallback already persisted
+    }
+  }
+  return next;
+}
+
+export async function deleteScoutWatchlistEntry(
+  id: string,
+): Promise<ScoutWatchlistEntry[]> {
+  const existing = await getAllScoutWatchlistEntries();
+  const next = existing.filter((e) => e.id !== id);
+  writeWatchlistFallback(next);
+
+  const db = await openOfflineDb();
+  if (db) {
+    try {
+      const tx = db.transaction(SCOUT_WATCHLIST_STORE, "readwrite");
+      tx.objectStore(SCOUT_WATCHLIST_STORE).delete(id);
+      await txDone(tx);
+    } catch {
+      // ignore
+    }
+  }
+  return next;
 }

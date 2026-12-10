@@ -370,22 +370,24 @@ export default function GamesAndScoresheetsPage() {
                 <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   <th className="py-2.5 pr-3">Source</th>
                   <th className="px-3 py-2.5">Result</th>
-                  <th className="px-3 py-2.5">Players / Chapter</th>
-                  <th className="px-3 py-2.5">Opening / Study</th>
+                  <th className="px-3 py-2.5">Players</th>
+                  <th className="px-3 py-2.5">Opening</th>
                   <th className="px-3 py-2.5">Date</th>
                   <th className="py-2.5 pl-3 text-right">Studio</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredOtb.map((g) => (
-                  <tr key={g.id} className="hover:bg-slate-50/80">
+                  <tr key={g.id} className="align-middle hover:bg-slate-50/80">
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
                         OTB
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-mono font-bold text-slate-800">
-                      {g.result === "1/2-1/2" ? "½-½" : g.result}
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <span className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-800">
+                        {g.result === "1/2-1/2" ? "½-½" : g.result}
+                      </span>
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {g.white} vs. {g.black}
@@ -393,8 +395,10 @@ export default function GamesAndScoresheetsPage() {
                     <td className="px-3 py-3 text-slate-600">
                       {g.title} ({g.plyCount} plies)
                     </td>
-                    <td className="px-3 py-3 text-slate-500">{g.date}</td>
-                    <td className="py-3 pl-3 text-right">
+                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
+                      {g.date}
+                    </td>
+                    <td className="py-3 pl-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         <button
                           type="button"
@@ -416,25 +420,25 @@ export default function GamesAndScoresheetsPage() {
                 ))}
 
                 {filteredStudies.map((row) => (
-                  <tr key={row.key} className="hover:bg-slate-50/80">
+                  <tr key={row.key} className="align-middle hover:bg-slate-50/80">
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-800 ring-1 ring-violet-200/80">
                         Study
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-mono font-bold text-slate-700">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       {row.result === "*" ? (
                         <Link
                           href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
                           title="Result not set in study — click to set in Studies"
-                          className="text-slate-400 underline decoration-dotted underline-offset-2 hover:text-violet-700"
+                          className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-amber-200/80 hover:bg-amber-100"
                         >
                           *
                         </Link>
-                      ) : row.result === "1/2-1/2" ? (
-                        "½-½"
                       ) : (
-                        row.result
+                        <span className="inline-flex min-w-[2.5rem] justify-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-800">
+                          {row.result === "1/2-1/2" ? "½-½" : row.result}
+                        </span>
                       )}
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
@@ -443,46 +447,39 @@ export default function GamesAndScoresheetsPage() {
                         : row.chapter.name}
                     </td>
                     <td className="px-3 py-3 text-slate-600">
-                      <span className="font-semibold text-violet-800">
+                      <p className="font-medium text-slate-700">
+                        {row.chapter.eco ? `${row.chapter.eco} · ` : ""}
+                        {row.chapter.opening ?? row.chapter.name}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
                         {row.studyName}
-                      </span>
-                      {" · "}
-                      {row.chapter.eco ? `${row.chapter.eco} · ` : ""}
-                      {row.chapter.opening ?? row.chapter.name}
+                      </p>
                     </td>
-                    <td className="px-3 py-3 text-slate-500">
+                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
                       {row.date || "—"}
                     </td>
                     <td className="py-3 pl-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openStudyChapterInStudio(row)}
-                          className="rounded-lg bg-violet-50 px-3 py-1.5 font-semibold text-violet-800 transition-colors hover:bg-violet-700 hover:text-white"
-                        >
-                          Analyze →
-                        </button>
-                        <Link
-                          href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
-                          className="rounded-lg px-2 py-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                        >
-                          Drill
-                        </Link>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openStudyChapterInStudio(row)}
+                        className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
+                      >
+                        Analyze →
+                      </button>
                     </td>
                   </tr>
                 ))}
 
                 {filteredLichess.map((g) => (
-                  <tr key={g.id} className="hover:bg-slate-50/80">
+                  <tr key={g.id} className="align-middle hover:bg-slate-50/80">
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA] ring-1 ring-indigo-200/70">
                         Online · {formatSpeedLabel(g.speed)}
                       </span>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        className={`inline-flex min-w-[2.5rem] justify-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                           g.result_for_user === "win"
                             ? "bg-emerald-50 text-emerald-700"
                             : g.result_for_user === "loss"
@@ -502,10 +499,10 @@ export default function GamesAndScoresheetsPage() {
                       {g.eco ? `${g.eco} · ` : ""}
                       {g.opening_name ?? "Standard"}
                     </td>
-                    <td className="px-3 py-3 text-slate-500">
+                    <td className="px-3 py-3 whitespace-nowrap text-slate-500">
                       {formatDate(g.created_at)}
                     </td>
-                    <td className="py-3 pl-3 text-right">
+                    <td className="py-3 pl-3 text-right whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => openLichessInStudio(g)}

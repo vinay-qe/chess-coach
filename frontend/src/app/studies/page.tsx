@@ -1898,47 +1898,72 @@ export default function StudiesPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="max-h-[370px] overflow-y-auto rounded-2xl bg-[#faf9f5] p-3.5 ring-1 ring-stone-200/75">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {mainlineIds.slice(1).map((nid) => {
-                          const node = currentChapter.nodes[nid];
-                          if (!node) return null;
-                          const parent = node.parent_id
-                            ? currentChapter.nodes[node.parent_id]
-                            : null;
-                          const sideVariations =
-                            parent && parent.children.length > 1
-                              ? parent.children.slice(1)
-                              : [];
-                          const isSelected = activeNodeId === nid;
+                    <div className="max-h-[380px] overflow-y-auto rounded-2xl border border-stone-200/80 bg-white">
+                      <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-stone-200/80 bg-[#faf9f5] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <span className="pr-2 text-right">#</span>
+                        <span className="px-2">White</span>
+                        <span className="px-2">Black</span>
+                      </div>
+                      <div className="divide-y divide-stone-100">
+                        {(() => {
+                          const startIsBlack =
+                            (currentChapter.initial_fen.split(" ")[1] ?? "w") ===
+                            "b";
+                          const rows: {
+                            moveNumber: number;
+                            whiteId?: string;
+                            blackId?: string;
+                          }[] = [];
+                          for (const nid of mainlineIds.slice(1)) {
+                            const node = currentChapter.nodes[nid];
+                            if (!node) continue;
+                            const isWhiteMove = startIsBlack
+                              ? node.ply % 2 === 0
+                              : node.ply % 2 === 1;
+                            if (isWhiteMove) {
+                              rows.push({
+                                moveNumber: rows.length + 1,
+                                whiteId: nid,
+                              });
+                            } else if (
+                              rows.length === 0 ||
+                              rows[rows.length - 1].blackId
+                            ) {
+                              rows.push({
+                                moveNumber: rows.length + 1,
+                                blackId: nid,
+                              });
+                            } else {
+                              rows[rows.length - 1].blackId = nid;
+                            }
+                          }
 
-                          return (
-                            <span key={nid} className="contents">
-                              {node.ply % 2 === 1 && (
-                                <span className="ml-1.5 font-mono text-[11px] text-slate-400">
-                                  {Math.ceil(node.ply / 2)}.
-                                </span>
-                              )}
+                          const renderMoveCell = (nid?: string) => {
+                            if (!nid) return <span className="px-2 py-1" />;
+                            const node = currentChapter.nodes[nid];
+                            if (!node) return <span className="px-2 py-1" />;
+                            const isSelected = activeNodeId === nid;
+                            return (
                               <button
                                 ref={isSelected ? activeMoveRef : null}
                                 type="button"
                                 onClick={() => setActiveNodeId(nid)}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[13px] font-semibold tracking-tight transition-all ${
+                                className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-left text-[13px] font-semibold tracking-tight transition-all ${
                                   isSelected
                                     ? "bg-[#4338CA] text-white shadow-xs"
                                     : node.comment
-                                      ? "bg-emerald-50 text-slate-900 ring-1 ring-emerald-500/25 hover:bg-emerald-100/70"
-                                      : "text-slate-800 hover:bg-white"
+                                      ? "bg-emerald-50/70 text-slate-900 hover:bg-emerald-100/70"
+                                      : "text-slate-800 hover:bg-stone-100"
                                 }`}
                               >
-                                <span>
+                                <span className="truncate">
                                   {formatFigurineSan(node.san ?? "")}
                                   {node.nag ?? ""}
                                 </span>
                                 {node.comment && (
                                   <span
                                     title="Coach note"
-                                    className={`h-1.5 w-1.5 rounded-full ${
+                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                                       isSelected
                                         ? "bg-white"
                                         : "bg-emerald-500"
@@ -1946,75 +1971,108 @@ export default function StudiesPage() {
                                   />
                                 )}
                               </button>
+                            );
+                          };
 
-                              {sideVariations.map((varStartId) => {
-                                const varLine = buildLineFromNode(
-                                  currentChapter.nodes,
-                                  varStartId,
-                                );
-                                return (
-                                  <div
-                                    key={varStartId}
-                                    className="my-1.5 flex w-full flex-wrap items-center gap-1 rounded-xl bg-white p-2.5 text-xs ring-1 ring-stone-200/80"
-                                  >
-                                    <span className="mr-1 text-[11px] font-semibold text-slate-400">
-                                      Alt line:
-                                    </span>
-                                    {varLine.map((vid, vIdx) => {
-                                      const vNode = currentChapter.nodes[vid];
-                                      if (!vNode) return null;
-                                      const vSel = activeNodeId === vid;
-                                      return (
-                                        <button
-                                          key={vid}
-                                          ref={vSel ? activeMoveRef : null}
-                                          type="button"
-                                          onClick={() => setActiveNodeId(vid)}
-                                          className={`rounded-md px-1.5 py-0.5 font-medium transition-colors ${
-                                            vSel
-                                              ? "bg-[#4338CA] text-white"
-                                              : "text-slate-700 hover:bg-stone-100"
-                                          }`}
-                                        >
-                                          {formatMovePrefix(
-                                            vNode.ply,
-                                            vIdx === 0,
-                                          )}{" "}
-                                          {formatFigurineSan(vNode.san ?? "")}
-                                          {vNode.nag ?? ""}
-                                        </button>
-                                      );
-                                    })}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const prefix: string[] = [];
-                                        let cur: StudyNode | undefined =
-                                          parent ?? undefined;
-                                        while (cur) {
-                                          prefix.unshift(cur.id);
-                                          cur = cur.parent_id
-                                            ? currentChapter.nodes[
-                                                cur.parent_id
-                                              ]
-                                            : undefined;
-                                        }
-                                        startDrillLine(
-                                          currentChapter,
-                                          [...prefix, ...varLine],
-                                          drillSides,
-                                        );
-                                      }}
-                                      className="ml-auto rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#4338CA] hover:bg-emerald-100"
+                          return rows.map((row) => {
+                            const rowVariations: {
+                              parent: StudyNode;
+                              varStartId: string;
+                            }[] = [];
+                            for (const nid of [row.whiteId, row.blackId]) {
+                              if (!nid) continue;
+                              const node = currentChapter.nodes[nid];
+                              const parent = node?.parent_id
+                                ? currentChapter.nodes[node.parent_id]
+                                : null;
+                              if (parent && parent.children.length > 1) {
+                                for (const varStartId of parent.children.slice(
+                                  1,
+                                )) {
+                                  rowVariations.push({ parent, varStartId });
+                                }
+                              }
+                            }
+
+                            return (
+                              <div key={`${row.moveNumber}-${row.whiteId ?? row.blackId}`}>
+                                <div className="grid grid-cols-[2.75rem_1fr_1fr] items-center gap-1 px-2 py-1">
+                                  <span className="pr-2 text-right font-mono text-[11px] text-slate-400">
+                                    {row.moveNumber}.
+                                  </span>
+                                  {renderMoveCell(row.whiteId)}
+                                  {renderMoveCell(row.blackId)}
+                                </div>
+
+                                {rowVariations.map(({ parent, varStartId }) => {
+                                  const varLine = buildLineFromNode(
+                                    currentChapter.nodes,
+                                    varStartId,
+                                  );
+                                  return (
+                                    <div
+                                      key={varStartId}
+                                      className="mx-2 mb-1.5 flex flex-wrap items-center gap-1 rounded-xl bg-[#faf9f5] p-2 text-xs ring-1 ring-stone-200/80"
                                     >
-                                      Drill branch
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </span>
-                          );
-                        })}
+                                      <span className="mr-1 text-[11px] font-semibold text-slate-400">
+                                        Alt line:
+                                      </span>
+                                      {varLine.map((vid, vIdx) => {
+                                        const vNode = currentChapter.nodes[vid];
+                                        if (!vNode) return null;
+                                        const vSel = activeNodeId === vid;
+                                        return (
+                                          <button
+                                            key={vid}
+                                            ref={vSel ? activeMoveRef : null}
+                                            type="button"
+                                            onClick={() => setActiveNodeId(vid)}
+                                            className={`rounded-md px-1.5 py-0.5 font-medium transition-colors ${
+                                              vSel
+                                                ? "bg-[#4338CA] text-white"
+                                                : "text-slate-700 hover:bg-white"
+                                            }`}
+                                          >
+                                            {formatMovePrefix(
+                                              vNode.ply,
+                                              vIdx === 0,
+                                            )}{" "}
+                                            {formatFigurineSan(vNode.san ?? "")}
+                                            {vNode.nag ?? ""}
+                                          </button>
+                                        );
+                                      })}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const prefix: string[] = [];
+                                          let cur: StudyNode | undefined =
+                                            parent ?? undefined;
+                                          while (cur) {
+                                            prefix.unshift(cur.id);
+                                            cur = cur.parent_id
+                                              ? currentChapter.nodes[
+                                                  cur.parent_id
+                                                ]
+                                              : undefined;
+                                          }
+                                          startDrillLine(
+                                            currentChapter,
+                                            [...prefix, ...varLine],
+                                            drillSides,
+                                          );
+                                        }}
+                                        className="ml-auto rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#4338CA] hover:bg-emerald-100"
+                                      >
+                                        Drill branch
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          });
+                        })()}
                       </div>
                     </div>
                   )}

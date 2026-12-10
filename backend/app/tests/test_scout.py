@@ -1,0 +1,139 @@
+"""Tests for Task 6.1A: Pre-Round Opponent Scout API & 30-day recency weighting."""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.v1.scout import ScoutRatings, _NormalizedGame, aggregate_scout_report
+from app.core import config
+from app.main import create_app
+
+SECRET = "test-secret-test-secret-test-secret-1234"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", SECRET)
+    config.get_settings.cache_clear()
+    yield TestClient(create_app())
+    config.get_settings.cache_clear()
+
+
+def _auth_headers() -> dict[str, str]:
+    token = jwt.encode(
+        {"sub": "user-1", "email": "a@b.c", "aud": "authenticated", "exp": time.time() + 60},
+        SECRET,
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_30_day_recency_weighting_prioritizes_recent_openings():
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    old_date = now - timedelta(days=150)  # weight 1.0 each (4 games = 4.0)
+    recent_date = now - timedelta(days=5)  # weight 3.0 each (2 games = 6.0)
+
+    games = [
+        *[
+            _NormalizedGame(
+                color="black",
+                result_for_opp="win",
+                played_at=old_date,
+                eco="C50",
+                opening_name="Italian Game",
+                san_moves=["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"],
+                blunders=1,
+                acpl=40,
+            )
+            for _ in range(4)
+        ],
+        *[
+            _NormalizedGame(
+                color="black",
+                result_for_opp="loss",
+                played_at=recent_date,
+                eco="B12",
+                opening_name="Caro-Kann Defense",
+                san_moves=["e4", "c6", "d4", "d5", "e5", "Bf5"],
+                blunders=2,
+                acpl=65,
+            )
+            for _ in range(2)
+        ],
+    ]
+
+    report = aggregate_scout_report(
+        platform="lichess",
+        username="RivalPlayer",
+        profile_url="https://lichess.org/@/RivalPlayer",
+        ratings=ScoutRatings(rapid=1950, classical=1900, blitz=1880),
+        games=games,
+        now=now,
+    )
+
+    assert report.recent_30d_games == 2
+    assert report.as_black[0].eco == "B12"
+    assert report.as_black[0].name == "Caro-Kann Defense"
+    assert report.as_black[0].weighted_share_pct == 60
+    assert report.as_black[0].warmup_color_for_you == "white"
+    assert report.blunder_rate_per_game == 1.33
+    assert report.avg_acpl == 48
+
+
+def test_scout_lichess_endpoint(client, monkeypatch):
+    now_ms = int(datetime.now(tz=UTC).timestamp() * 1000)
+    profile_payload = {
+        "username": "ClubRival",
+        "url": "https://lichess.org/@/ClubRival",
+        "perfs": {
+            "rapid": {"rating": 1920},
+            "classical": {"rating": 1875},
+            "blitz": {"rating": 1810},
+        },
+    }
+    game_ndjson = json.dumps(
+        {
+            "id": "abcd1234",
+            "createdAt": now_ms,
+            "winner": "white",
+            "players": {
+                "white": {
+                    "user": {"name": "ClubRival"},
+                    "analysis": {"blunder": 2, "mistake": 1, "inaccuracy": 3, "acpl": 58},
+                },
+                "black": {"user": {"name": "OpponentB"}},
+            },
+            "opening": {"eco": "D02", "name": "Queen's Pawn Game: London System"},
+            "pgn": '[Event "Rated Rapid"]\n\n1. d4 d5 2. Bf4 Nf6 3. e3 e6 4. Nf3 c5 1-0',
+        }
+    )
+
+    async def fake_get(self, url: str, **kwargs):
+        req = httpx.Request("GET", url)
+        if "/api/user/" in url:
+            return httpx.Response(200, json=profile_payload, request=req)
+        return httpx.Response(200, text=game_ndjson + "\n", request=req)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    res = client.get("/api/v1/scout/lichess/ClubRival", headers=_auth_headers())
+    assert res.status_code == 200
+    body = res.json()
+    assert body["username"] == "ClubRival"
+    assert body["ratings"]["rapid"] == 1920
+    assert body["blunder_rate_per_game"] == 2.0
+    assert body["as_white"][0]["eco"] == "D02"
+    assert body["as_white"][0]["warmup_color_for_you"] == "black"
+    assert body["as_white"][0]["sample_moves_san"][:4] == ["d4", "d5", "Bf4", "Nf6"]
+
+
+def test_scout_invalid_username_returns_422(client):
+    res = client.get("/api/v1/scout/lichess/bad user!", headers=_auth_headers())
+    assert res.status_code == 422

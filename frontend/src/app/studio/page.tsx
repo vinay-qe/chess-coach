@@ -31,9 +31,7 @@ import {
   formatFigurineSan,
   getMaterialDiff,
   isPromotionMove,
-  loadSavedWorkbenchGames,
   toDests,
-  type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
@@ -465,7 +463,7 @@ function parseTextToTimeline(rawText: string): {
   };
 }
 
-type StudioTab = "moves" | "import" | "saved";
+type StudioTab = "moves" | "import";
 
 export default function StudioPage() {
   const [tab, setTab] = useState<StudioTab>("moves");
@@ -489,7 +487,6 @@ export default function StudioPage() {
     kind: "ok" | "error";
     text: string;
   } | null>(null);
-  const [savedGames, setSavedGames] = useState<SavedWorkbenchGame[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeMoveBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -505,7 +502,6 @@ export default function StudioPage() {
 
   useEffect(() => {
     function loadHandoffIfPresent() {
-      setSavedGames(loadSavedWorkbenchGames());
       const handoff = consumeStudioHandoff();
       if (handoff?.pgn) {
         try {
@@ -877,6 +873,7 @@ export default function StudioPage() {
   }
 
   const hasMoves = timeline.length > 1;
+  const canSaveToStudy = hasMoves && sourceKind !== "study";
 
   const [storedStudies, setStoredStudies] = useState<StoredStudy[]>([]);
   const [studyModalOpen, setStudyModalOpen] = useState(false);
@@ -915,7 +912,7 @@ export default function StudioPage() {
   }, []);
 
   function openStudyModal() {
-    if (!hasMoves) return;
+    if (!canSaveToStudy) return;
     const latestStudies = loadStoredStudies();
     setStoredStudies(latestStudies);
     const white = meta.white === "White" ? "" : meta.white || "";
@@ -945,7 +942,7 @@ export default function StudioPage() {
 
   function saveCurrentToStudy(e: React.FormEvent) {
     e.preventDefault();
-    if (!hasMoves) return;
+    if (!canSaveToStudy) return;
 
     const latestStudies = loadStoredStudies();
     const isExisting =
@@ -1268,12 +1265,14 @@ export default function StudioPage() {
 
             <button
               type="button"
-              disabled={!hasMoves}
+              disabled={!canSaveToStudy}
               onClick={openStudyModal}
               title={
-                hasMoves
-                  ? "Create a new Study or add this analysis as a chapter in an existing Study"
-                  : "Play at least one move or load a game before saving to a Study"
+                sourceKind === "study"
+                  ? "Already saved in a Study"
+                  : hasMoves
+                    ? "Create a new Study or add this analysis as a chapter in an existing Study"
+                    : "Play at least one move or load a game before saving to a Study"
               }
               className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
             >
@@ -1798,18 +1797,11 @@ export default function StudioPage() {
               ) : null}
             </div>
 
-            <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+            <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
               {(
                 [
                   { id: "moves", label: "Notation" },
                   { id: "import", label: "Load PGN / FEN" },
-                  {
-                    id: "saved",
-                    label: `Studies (${
-                      storedStudies.reduce((acc, s) => acc + s.chapters.length, 0) +
-                      savedGames.length
-                    })`,
-                  },
                 ] as const
               ).map((item) => (
                 <button
@@ -2171,114 +2163,6 @@ export default function StudioPage() {
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-
-            {tab === "saved" && (
-              <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-0.5">
-                {storedStudies.length === 0 && savedGames.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-slate-500">
-                    No study chapters or OTB scoresheets yet. Click{" "}
-                    <strong>Save to Study</strong> above or open any game from{" "}
-                    <strong>Games</strong>.
-                  </p>
-                ) : (
-                  <>
-                    {storedStudies.flatMap((st) =>
-                      st.chapters.map((ch) => (
-                        <div
-                          key={`${st.local_id}-${ch.index}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-violet-800 ring-1 ring-violet-200/80">
-                                Study
-                              </span>
-                              <p className="truncate text-xs font-bold text-slate-900">
-                                {ch.name}
-                              </p>
-                            </div>
-                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                              {st.name} · {ch.mainline_ply_count} plies
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const parsed = parseTextToTimeline(ch.pgn);
-                              setTimeline(parsed.timeline);
-                              setMeta({
-                                ...parsed.meta,
-                                title: `${st.name} · ${ch.name}`,
-                              });
-                              setSourceKind("study");
-                              setOrientation(ch.orientation);
-                              setCurrentPly(0);
-                              setTab("moves");
-                            }}
-                            className="shrink-0 rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-700 hover:text-white"
-                          >
-                            Load
-                          </button>
-                        </div>
-                      )),
-                    )}
-
-                    {savedGames.map((g) => (
-                      <div
-                        key={g.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-900 ring-1 ring-[#F59E0B]/40">
-                              OTB
-                            </span>
-                            <p className="truncate text-xs font-bold text-slate-900">
-                              {g.title}
-                            </p>
-                          </div>
-                          <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                            {g.white} vs. {g.black} · {g.plyCount} plies
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const parsed = parseTextToTimeline(g.pgn);
-                            setTimeline(parsed.timeline);
-                            setMeta({
-                              ...parsed.meta,
-                              title: g.title || parsed.meta.title,
-                              white: !isPlaceholderName(parsed.meta.white)
-                                ? parsed.meta.white
-                                : !isPlaceholderName(g.white)
-                                  ? g.white
-                                  : "White",
-                              black: !isPlaceholderName(parsed.meta.black)
-                                ? parsed.meta.black
-                                : !isPlaceholderName(g.black)
-                                  ? g.black
-                                  : "Black",
-                              result:
-                                parsed.meta.result && parsed.meta.result !== "*"
-                                  ? parsed.meta.result
-                                  : g.result || "*",
-                              date: parsed.meta.date || g.date || "",
-                            });
-                            setSourceKind("otb");
-                            setCurrentPly(0);
-                            setTab("moves");
-                          }}
-                          className="shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
-                        >
-                          Load
-                        </button>
-                      </div>
-                    ))}
-                  </>
-                )}
               </div>
             )}
           </section>

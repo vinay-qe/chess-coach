@@ -23,12 +23,14 @@ export type NavSection =
   | "dashboard"
   | "mistakes"
   | "openings"
+  | "prep"
   | "studies"
   | "studio"
   | "games";
 
 export type BackendConnectionState =
   | { kind: "loading" }
+  | { kind: "offline" }
   | { kind: "ok"; id: string; email: string | null }
   | { kind: "error"; message: string };
 
@@ -67,6 +69,7 @@ export function AppShell({
   const [handleDraft, setHandleDraft] = useState("");
   const [chesscomDraft, setChesscomDraft] = useState("");
 
+  const [isOnline, setIsOnline] = useState(true);
   const [backendState, setBackendState] = useState<BackendConnectionState>({
     kind: "loading",
   });
@@ -85,15 +88,33 @@ export function AppShell({
     let active = true;
 
     async function bootstrap() {
+      const onlineNow =
+        typeof navigator !== "undefined" ? navigator.onLine : true;
+      setIsOnline(onlineNow);
       refreshMistakeBadge();
       const cached = loadCachedLichessSync();
+      if (cached && active) {
+        setSyncData(cached);
+        setLichessHandle((prev) => prev || cached.username);
+      }
+
+      if (!onlineNow) {
+        if (active) setBackendState({ kind: "offline" });
+        return;
+      }
 
       apiFetch<{ id: string; email: string | null }>("/me")
         .then((me) => {
           if (active) setBackendState({ kind: "ok", ...me });
         })
         .catch((e: Error) => {
-          if (active) setBackendState({ kind: "error", message: e.message });
+          if (active) {
+            setBackendState(
+              typeof navigator !== "undefined" && !navigator.onLine
+                ? { kind: "offline" }
+                : { kind: "error", message: e.message },
+            );
+          }
         });
 
       const supabase = createClient();
@@ -186,13 +207,31 @@ export function AppShell({
     function onMistakesEvent() {
       refreshMistakeBadge();
     }
+    function onOnline() {
+      setIsOnline(true);
+      setSyncError(null);
+      apiFetch<{ id: string; email: string | null }>("/me")
+        .then((me) => {
+          if (active) setBackendState({ kind: "ok", ...me });
+        })
+        .catch(() => {});
+    }
+    function onOffline() {
+      setIsOnline(false);
+      setBackendState({ kind: "offline" });
+      setSyncError(null);
+    }
 
     window.addEventListener(SYNC_EVENT, onSyncEvent);
     window.addEventListener(MISTAKES_EVENT, onMistakesEvent);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
       active = false;
       window.removeEventListener(SYNC_EVENT, onSyncEvent);
       window.removeEventListener(MISTAKES_EVENT, onMistakesEvent);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
   }, [refreshMistakeBadge]);
 
@@ -237,6 +276,7 @@ export function AppShell({
   }
 
   async function handleManualSync() {
+    if (!isOnline) return;
     if (!lichessHandle) {
       setHandleEditorOpen(true);
       return;
@@ -304,6 +344,19 @@ export function AppShell({
       icon: (
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
+        </svg>
+      ),
+    },
+    {
+      id: "prep",
+      href: "/prep",
+      label: "Opponent Prep",
+      shortLabel: "Prep",
+      icon: (
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="4" />
+          <path strokeLinecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3" />
         </svg>
       ),
     },
@@ -409,14 +462,17 @@ export function AppShell({
                   title={
                     backendState.kind === "ok"
                       ? "FastAPI connected"
-                      : backendState.kind === "loading"
-                        ? "Connecting to API…"
-                        : `API error: ${backendState.message}`
+                      : backendState.kind === "offline"
+                        ? "Offline Tournament Mode (cached drills & Stockfish active)"
+                        : backendState.kind === "loading"
+                          ? "Connecting to API…"
+                          : `API error: ${backendState.message}`
                   }
                   className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B0F1A] ${
                     backendState.kind === "ok"
                       ? "bg-emerald-400"
-                      : backendState.kind === "loading"
+                      : backendState.kind === "loading" ||
+                          backendState.kind === "offline"
                         ? "bg-[#F59E0B]"
                         : "bg-rose-400"
                   }`}
@@ -502,9 +558,18 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Dynamic Lichess Handle + Sync Icon + '+ Import' CTA */}
+            {/* Right: Offline Pill or Dynamic Lichess Handle + Sync Icon + '+ Import' CTA */}
             <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-              {lichessHandle ? (
+              {!isOnline ? (
+                <span
+                  title="Offline Tournament Mode: cached Opening Drills, Opponent Prep Watchlist, Studies, and Stockfish 19 work without Wi-Fi."
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 sm:px-3"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" />
+                  <span className="sm:hidden">Offline</span>
+                  <span className="hidden sm:inline">Offline · Tournament Mode</span>
+                </span>
+              ) : lichessHandle ? (
                 <div className="flex items-center rounded-full border border-slate-200 bg-slate-50/90 text-xs transition-colors hover:border-indigo-300">
                   <button
                     type="button"
@@ -542,7 +607,7 @@ export function AppShell({
                   <button
                     id="sync-games-btn"
                     type="button"
-                    disabled={syncing}
+                    disabled={syncing || !isOnline}
                     onClick={handleManualSync}
                     title="Sync Games"
                     aria-label="Sync Games"
@@ -673,7 +738,7 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-slate-200 bg-white/95 px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-0.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const active = section === item.id;
@@ -682,7 +747,7 @@ export function AppShell({
               key={item.id}
               id={`mobile-nav-${item.id}`}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9px] font-semibold transition-colors sm:text-[10px] ${
                 active ? "text-[#4338CA]" : "text-slate-500 hover:text-slate-900"
               }`}
             >
