@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api/client";
 import { AppShell } from "@/components/shell/AppShell";
@@ -46,9 +46,11 @@ interface ScoutOpeningLine {
 }
 
 interface OpponentScoutResponse {
-  platform: "lichess" | "chesscom";
+  platform: "lichess" | "chesscom" | "otb";
   username: string;
   profile_url: string;
+  federation?: string | null;
+  federation_id?: string | null;
   ratings: ScoutRatings;
   total_games_sampled: number;
   recent_30d_games: number;
@@ -63,7 +65,37 @@ interface OpponentScoutResponse {
   scouted_at: string;
 }
 
+interface FederationPlayerMatch {
+  source: "FIDE" | "CFC";
+  player_id: string;
+  name: string;
+  title?: string | null;
+  federation?: string | null;
+  year?: number | null;
+  standard_rating?: number | null;
+  rapid_rating?: number | null;
+  blitz_rating?: number | null;
+  fide_id?: string | null;
+  profile_url: string;
+}
+
+interface OnlineHandleCandidate {
+  platform: "lichess" | "chesscom";
+  username: string;
+  title?: string | null;
+  rating?: number | null;
+}
+
+interface OpponentLookupResponse {
+  query: string;
+  players: FederationPlayerMatch[];
+  handle_candidates: OnlineHandleCandidate[];
+}
+
+type ScoutMode = "directory" | "lichess" | "chesscom" | "pgn";
+
 const WATCHLIST_PAGE_SIZE = 6;
+const NUMERIC_ID_RE = /^[0-9]{1,12}$/;
 
 function formatAge(iso: string): string {
   const diffSec = Math.max(
@@ -80,10 +112,19 @@ function formatAge(iso: string): string {
 }
 
 export default function OpponentPrepPage() {
-  const [platform, setPlatform] = useState<"lichess" | "chesscom">("lichess");
-  const [username, setUsername] = useState("");
+  const [mode, setMode] = useState<ScoutMode>("directory");
+  const [queryInput, setQueryInput] = useState("");
+  const [pgnOpponentName, setPgnOpponentName] = useState("");
+  const [pgnRating, setPgnRating] = useState("");
+  const [pgnFed, setPgnFed] = useState<string>("");
+  const [pgnFedId, setPgnFedId] = useState<string>("");
+  const [pgnText, setPgnText] = useState("");
+  const pgnFileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] =
+    useState<OpponentLookupResponse | null>(null);
   const [report, setReport] = useState<OpponentScoutResponse | null>(null);
   const [watchlist, setWatchlist] = useState<ScoutWatchlistEntry[]>([]);
   const [watchlistPage, setWatchlistPage] = useState(1);
@@ -118,14 +159,15 @@ export default function OpponentPrepPage() {
     };
   }, []);
 
-  async function handleScout(e: React.FormEvent) {
-    e.preventDefault();
-    const clean = username.trim();
+  async function scoutOnlineHandle(
+    platform: "lichess" | "chesscom",
+    handle: string,
+  ) {
+    const clean = handle.trim();
     if (!clean) {
-      setError("Enter an opponent username to scout.");
+      setError("Enter a username to scout.");
       return;
     }
-
     if (!isOnline) {
       const cached = watchlist.find(
         (w) =>
@@ -151,6 +193,7 @@ export default function OpponentPrepPage() {
         `/scout/${platform}/${encodeURIComponent(clean)}?max_games=60`,
       );
       setReport(data);
+      setLookupResult(null);
     } catch (err) {
       setError(
         err instanceof Error
@@ -160,6 +203,181 @@ export default function OpponentPrepPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runDirectoryLookup(rawQuery: string) {
+    const clean = rawQuery.trim();
+    if (clean.length < 2) {
+      setError("Enter a player name, CFC ID, or FIDE ID (at least 2 characters).");
+      return;
+    }
+    if (!isOnline) {
+      const cached = watchlist.find((w) =>
+        w.opponentName.toLowerCase().includes(clean.toLowerCase()),
+      );
+      if (cached?.payload) {
+        setReport(cached.payload as OpponentScoutResponse);
+        setError(null);
+        showToast(`Loaded ${cached.opponentName} from offline cache`);
+        return;
+      }
+      setError("You are offline — select a cached opponent from your Offline Watchlist.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await apiFetch<OpponentLookupResponse>(
+        `/scout/lookup?q=${encodeURIComponent(clean)}`,
+      );
+      setLookupResult(data);
+      if (data.players.length === 0 && data.handle_candidates.length === 0) {
+        setError(
+          `No FIDE/CFC profile or Lichess handle matched "${clean}". You can still upload their OTB games under the "OTB PGN" tab or pin a manual OTB dossier.`,
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not search player directory right now.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = queryInput.trim();
+    if (!clean) {
+      setError("Enter a player name, CFC/FIDE ID, or online handle.");
+      return;
+    }
+
+    // Smart auto-detection: if user typed spaces or a numeric CFC/FIDE ID while on Lichess/Chess.com,
+    // automatically switch to Name / CFC / FIDE lookup instead of throwing a handle validation error!
+    if (
+      mode === "directory" ||
+      ((mode === "lichess" || mode === "chesscom") &&
+        (clean.includes(" ") || NUMERIC_ID_RE.test(clean)))
+    ) {
+      if (mode !== "directory") setMode("directory");
+      await runDirectoryLookup(clean);
+      return;
+    }
+
+    if (mode === "lichess" || mode === "chesscom") {
+      await scoutOnlineHandle(mode, clean);
+    }
+  }
+
+  function openFederationDossier(player: FederationPlayerMatch) {
+    const nowIso = new Date().toISOString();
+    const otbReport: OpponentScoutResponse = {
+      platform: "otb",
+      username: player.name,
+      profile_url: player.profile_url,
+      federation: player.source,
+      federation_id: player.player_id,
+      ratings: {
+        classical: player.standard_rating ?? null,
+        rapid: player.rapid_rating ?? null,
+        blitz: player.blitz_rating ?? null,
+      },
+      total_games_sampled: 0,
+      recent_30d_games: 0,
+      recent_form: { games: 0, wins: 0, draws: 0, losses: 0, win_rate: 0 },
+      blunder_rate_per_game: null,
+      avg_acpl: null,
+      analyzed_games: 0,
+      avg_game_moves: null,
+      style_notes: [
+        `Official ${player.source} #${player.player_id}${player.federation ? ` (${player.federation})` : ""} profile loaded. Attach OTB PGN games or link their online handle below to map their opening repertoire.`,
+      ],
+      as_white: [],
+      as_black: [],
+      scouted_at: nowIso,
+    };
+    setReport(otbReport);
+    setPgnOpponentName(player.name);
+    setPgnRating(
+      player.standard_rating
+        ? String(player.standard_rating)
+        : player.rapid_rating
+          ? String(player.rapid_rating)
+          : "",
+    );
+    setPgnFed(player.source);
+    setPgnFedId(player.player_id);
+    showToast(`Loaded ${player.source} profile for ${player.name}`);
+  }
+
+  function prefillPgnFromFederation(player: FederationPlayerMatch) {
+    setPgnOpponentName(player.name);
+    setPgnRating(
+      player.standard_rating
+        ? String(player.standard_rating)
+        : player.rapid_rating
+          ? String(player.rapid_rating)
+          : "",
+    );
+    setPgnFed(player.source);
+    setPgnFedId(player.player_id);
+    setMode("pgn");
+    setError(null);
+  }
+
+  async function handlePgnScout(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pgnOpponentName.trim() || !pgnText.trim()) {
+      setError("Enter the opponent's name and paste or upload their PGN games.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const parsedRating = Number.parseInt(pgnRating, 10);
+      const data = await apiFetch<OpponentScoutResponse>("/scout/pgn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opponent_name: pgnOpponentName.trim(),
+          pgn_text: pgnText,
+          rating:
+            Number.isFinite(parsedRating) &&
+            parsedRating >= 100 &&
+            parsedRating <= 3500
+              ? parsedRating
+              : null,
+          federation: pgnFed || null,
+          federation_id: pgnFedId || null,
+        }),
+      });
+      setReport(data);
+      setLookupResult(null);
+      showToast(`Built OTB dossier from ${data.total_games_sampled} games`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not parse opponent PGN.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePgnFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setPgnText(text);
+      showToast(`Loaded ${file.name}`);
+    } catch {
+      setError("Could not read the selected PGN file.");
+    }
+    e.target.value = "";
   }
 
   const currentWatchlistId = report
@@ -187,14 +405,14 @@ export default function OpponentPrepPage() {
     await putScoutWatchlistEntry(entry);
     const updated = await getAllScoutWatchlistEntries();
     setWatchlist(updated);
-    showToast(`Pinned @${report.username} to Offline Watchlist`);
+    showToast(`Pinned ${report.username} to Offline Watchlist`);
   }
 
   async function removeFromWatchlist(id: string, name: string) {
     await deleteScoutWatchlistEntry(id);
     const updated = await getAllScoutWatchlistEntries();
     setWatchlist(updated);
-    showToast(`Removed @${name} from Watchlist`);
+    showToast(`Removed ${name} from Watchlist`);
   }
 
   const totalWatchlistPages = Math.max(
@@ -235,7 +453,7 @@ export default function OpponentPrepPage() {
               </StatusPill>
             </div>
             <p className="mt-1 text-xs text-[#94A3B8] sm:text-sm">
-              Targeted pre-game preparation dossiers cached locally for tournament play.
+              Look up pairings by Name, CFC ID, FIDE ID, online handle, or OTB PGN — cached locally for zero-Wi-Fi tournament halls.
             </p>
           </div>
 
@@ -255,44 +473,200 @@ export default function OpponentPrepPage() {
           </div>
         </div>
 
-        {/* Collapsible Scout Lookup Bar */}
+        {/* Unified Multi-Mode Scout Bar */}
         {searchDrawerOpen && (
-          <VyuhamCard className="p-4 sm:p-5">
-            <form
-              onSubmit={handleScout}
-              className="flex flex-col gap-3 md:flex-row md:items-center"
-            >
+          <VyuhamCard className="space-y-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <SegmentedControl
                 options={[
+                  { id: "directory", label: "Name / CFC / FIDE" },
                   { id: "lichess", label: "Lichess" },
                   { id: "chesscom", label: "Chess.com" },
+                  { id: "pgn", label: "OTB PGN" },
                 ]}
-                value={platform}
-                onChange={setPlatform}
+                value={mode}
+                onChange={(next) => {
+                  setMode(next);
+                  setError(null);
+                }}
               />
+              <span className="text-[11px] text-[#94A3B8]">
+                {mode === "directory"
+                  ? "Best when you only have the tournament pairing sheet"
+                  : mode === "pgn"
+                    ? "Upload/paste games from ChessBase, TWIC, or club broadcasts"
+                    : "Direct 30-day recency-weighted handle scan"}
+              </span>
+            </div>
 
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={
-                  platform === "lichess"
-                    ? "Enter opponent Lichess username…"
-                    : "Enter opponent Chess.com username…"
-                }
-                aria-label="Opponent username"
-                className="min-h-[42px] flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-sm"
-              />
-
-              <GoldButton type="submit" disabled={busy}>
-                {busy ? "Scouting Games…" : "Generate Dossier →"}
-              </GoldButton>
-            </form>
+            {mode === "pgn" ? (
+              <form onSubmit={handlePgnScout} className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={pgnOpponentName}
+                    onChange={(e) => setPgnOpponentName(e.target.value)}
+                    placeholder="Opponent Name (e.g. Anish Diganth)"
+                    className="min-h-[42px] rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                  />
+                  <input
+                    type="number"
+                    value={pgnRating}
+                    onChange={(e) => setPgnRating(e.target.value)}
+                    placeholder="OTB Rating (optional)"
+                    className="min-h-[42px] rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={pgnFileInputRef}
+                      type="file"
+                      accept=".pgn,.txt"
+                      onChange={handlePgnFileChange}
+                      className="hidden"
+                    />
+                    <SlateButton
+                      onClick={() => pgnFileInputRef.current?.click()}
+                      className="w-full"
+                    >
+                      ↑ Upload .pgn File
+                    </SlateButton>
+                  </div>
+                </div>
+                <textarea
+                  rows={4}
+                  value={pgnText}
+                  onChange={(e) => setPgnText(e.target.value)}
+                  placeholder="Paste one or more PGN games featuring this opponent (White/Black headers matched automatically)..."
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                />
+                <div className="flex justify-end">
+                  <GoldButton type="submit" disabled={busy}>
+                    {busy ? "Building Dossier…" : "Build OTB Repertoire Dossier →"}
+                  </GoldButton>
+                </div>
+              </form>
+            ) : (
+              <form
+                onSubmit={handleSearchSubmit}
+                className="flex flex-col gap-3 md:flex-row md:items-center"
+              >
+                <input
+                  type="text"
+                  value={queryInput}
+                  onChange={(e) => setQueryInput(e.target.value)}
+                  placeholder={
+                    mode === "directory"
+                      ? "Enter player name (e.g. Anish Diganth), CFC ID, or FIDE ID…"
+                      : mode === "lichess"
+                        ? "Enter Lichess username (no spaces)…"
+                        : "Enter Chess.com username (no spaces)…"
+                  }
+                  aria-label="Opponent search input"
+                  className="min-h-[42px] flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-sm"
+                />
+                <GoldButton type="submit" disabled={busy}>
+                  {busy
+                    ? "Searching…"
+                    : mode === "directory"
+                      ? "Find Opponent →"
+                      : "Generate Dossier →"}
+                </GoldButton>
+              </form>
+            )}
 
             {error && (
-              <p className="mt-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-[#F87171]">
+              <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-[#F87171]">
                 {error}
               </p>
+            )}
+
+            {/* Lookup Matches (FIDE/CFC Official Profiles + Possible Online Handles) */}
+            {lookupResult && (
+              <div className="space-y-4 border-t border-[#334155] pt-4">
+                {lookupResult.players.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                      Official Federation Profiles ({lookupResult.players.length})
+                    </p>
+                    <div className="grid gap-2.5 md:grid-cols-2">
+                      {lookupResult.players.map((pl) => (
+                        <div
+                          key={`${pl.source}-${pl.player_id}`}
+                          className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#0F172A]/80 p-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                                {pl.title ? (
+                                  <span className="mr-1.5 rounded bg-[#F59E0B]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                                    {pl.title}
+                                  </span>
+                                ) : null}
+                                {pl.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
+                                {pl.source} #{pl.player_id}
+                                {pl.federation ? ` · ${pl.federation}` : ""}
+                                {pl.standard_rating
+                                  ? ` · Std ${pl.standard_rating}`
+                                  : ""}
+                                {pl.rapid_rating
+                                  ? ` · Rapid ${pl.rapid_rating}`
+                                  : ""}
+                                {pl.blitz_rating
+                                  ? ` · Blitz ${pl.blitz_rating}`
+                                  : ""}
+                              </p>
+                            </div>
+                            <StatusPill tone="slate">{pl.source}</StatusPill>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <GoldButton
+                              onClick={() => openFederationDossier(pl)}
+                              className="min-h-[34px] px-3 py-1"
+                            >
+                              Open OTB Dossier
+                            </GoldButton>
+                            <SlateButton
+                              onClick={() => prefillPgnFromFederation(pl)}
+                              className="min-h-[34px] px-3 py-1"
+                            >
+                              + Add OTB PGN
+                            </SlateButton>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {lookupResult.handle_candidates.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                      Possible Online Handles (Verify Identity Before Scouting)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {lookupResult.handle_candidates.map((cand) => (
+                        <button
+                          key={`${cand.platform}-${cand.username}`}
+                          type="button"
+                          onClick={() =>
+                            void scoutOnlineHandle(cand.platform, cand.username)
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                        >
+                          <span className="text-[10px] uppercase text-[#94A3B8]">
+                            {cand.platform}
+                          </span>
+                          <span>@{cand.username}</span>
+                          <span className="text-[#F59E0B]">→</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </VyuhamCard>
         )}
@@ -323,8 +697,8 @@ export default function OpponentPrepPage() {
                       Watchlist empty
                     </p>
                     <p className="mt-1 text-xs text-[#94A3B8]">
-                      Scout a section competitor above and click{" "}
-                      <strong className="text-[#FBBF24]">Pin Offline</strong> to keep their dossier ready in the tournament hall.
+                      Search any opponent by Name, CFC/FIDE ID, or handle above and click{" "}
+                      <strong className="text-[#FBBF24]">Pin Offline</strong> for zero-Wi-Fi hall review.
                     </p>
                   </div>
                 ) : (
@@ -359,7 +733,9 @@ export default function OpponentPrepPage() {
                               className="min-w-0 flex-1 text-left"
                             >
                               <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                                @{entry.opponentName}
+                                {entry.platform === "otb"
+                                  ? entry.opponentName
+                                  : `@${entry.opponentName}`}
                                 {cachedRating ? (
                                   <span className="ml-1 font-mono font-normal text-[#94A3B8]">
                                     ({cachedRating})
@@ -367,9 +743,13 @@ export default function OpponentPrepPage() {
                                 ) : null}
                               </p>
                               <p className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
-                                {entry.platform === "lichess"
-                                  ? "Lichess"
-                                  : "Chess.com"}{" "}
+                                {entry.platform === "otb"
+                                  ? p?.federation
+                                    ? `${p.federation} OTB`
+                                    : "OTB Dossier"
+                                  : entry.platform === "lichess"
+                                    ? "Lichess"
+                                    : "Chess.com"}{" "}
                                 · {formatAge(entry.cachedAt)}
                               </p>
                             </button>
@@ -424,7 +804,7 @@ export default function OpponentPrepPage() {
                   Ready to Scout Your Next Pairing
                 </p>
                 <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
-                  Enter any Lichess or Chess.com handle above to weight their last 30 days 3×, expose their primary White &amp; Black systems, and launch a 1-click Opening Warm-Up.
+                  Search by <strong>Player Name, CFC ID, or FIDE ID</strong> when you only have the pairing sheet — or switch to <strong>Lichess</strong>, <strong>Chess.com</strong>, or <strong>OTB PGN</strong> to map their White &amp; Black repertoire.
                 </p>
               </VyuhamCard>
             ) : (
@@ -433,16 +813,24 @@ export default function OpponentPrepPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-extrabold tracking-tight text-[#F8FAFC] sm:text-xl">
-                      @{report.username}
+                      {report.platform === "otb"
+                        ? report.username
+                        : `@${report.username}`}
                       {primaryRating ? (
                         <span className="ml-2 font-mono text-base font-bold tabular-nums text-[#FBBF24]">
-                          ({primaryRating})
+                          ({primaryRating}
+                          {report.federation ? ` ${report.federation}` : ""})
                         </span>
                       ) : null}
                     </h2>
                     <p className="mt-0.5 text-xs text-[#94A3B8]">
-                      {report.total_games_sampled} Games Parsed ·{" "}
-                      {report.recent_30d_games} in Last 30 Days (3× Weighted)
+                      {report.federation && report.federation_id
+                        ? `${report.federation} #${report.federation_id} · `
+                        : ""}
+                      {report.total_games_sampled} Games Parsed
+                      {report.recent_30d_games > 0
+                        ? ` · ${report.recent_30d_games} in Last 30 Days (3× Weighted)`
+                        : ""}
                       {report.avg_acpl !== null
                         ? ` · Avg ACPL ${report.avg_acpl}`
                         : ""}
@@ -452,7 +840,7 @@ export default function OpponentPrepPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {isSavedInWatchlist ? (
                       <StatusPill tone="success">✓ Pinned Offline</StatusPill>
                     ) : (
@@ -460,32 +848,55 @@ export default function OpponentPrepPage() {
                         Pin Offline
                       </GoldButton>
                     )}
-                    <a
-                      href={report.profile_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
-                    >
-                      Profile ↗
-                    </a>
+                    {report.platform === "otb" && (
+                      <SlateButton
+                        onClick={() => {
+                          setPgnOpponentName(report.username);
+                          setPgnRating(primaryRating ? String(primaryRating) : "");
+                          setPgnFed(report.federation ?? "");
+                          setPgnFedId(report.federation_id ?? "");
+                          setMode("pgn");
+                          setSearchDrawerOpen(true);
+                        }}
+                      >
+                        + Attach OTB PGN
+                      </SlateButton>
+                    )}
+                    {report.profile_url && (
+                      <a
+                        href={report.profile_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                      >
+                        Profile ↗
+                      </a>
+                    )}
                   </div>
                 </div>
 
-                {/* 30-Day Recent Form Strip */}
+                {/* 30-Day Recent Form / Notes Strip */}
                 <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs">
-                  <StatusPill tone="gold">30-Day Recent Form</StatusPill>
-                  <span className="font-semibold text-[#F8FAFC] tabular-nums">
-                    {report.recent_form.wins}W–{report.recent_form.draws}D–
-                    {report.recent_form.losses}L ({report.recent_form.win_rate}% score)
-                  </span>
+                  <StatusPill tone="gold">
+                    {report.total_games_sampled > 0
+                      ? "30-Day Recent Form"
+                      : "OTB Profile"}
+                  </StatusPill>
+                  {report.total_games_sampled > 0 && (
+                    <span className="font-semibold text-[#F8FAFC] tabular-nums">
+                      {report.recent_form.wins}W–{report.recent_form.draws}D–
+                      {report.recent_form.losses}L ({report.recent_form.win_rate}% score)
+                    </span>
+                  )}
                   {report.style_notes[0] && (
                     <span className="text-[#E2E8F0]">
-                      · {report.style_notes[0]}
+                      {report.total_games_sampled > 0 ? "· " : ""}
+                      {report.style_notes[0]}
                     </span>
                   )}
                 </div>
 
-                {/* Side-by-Side White & Black Repertoire Cards (Wireframe 07) */}
+                {/* Side-by-Side White & Black Repertoire Cards */}
                 <div className="grid gap-4 md:grid-cols-2">
                   {/* White Repertoire */}
                   <div className="vyuham-subcard p-4">
@@ -499,7 +910,7 @@ export default function OpponentPrepPage() {
                     </div>
                     {report.as_white.length === 0 ? (
                       <p className="py-4 text-xs text-[#94A3B8]">
-                        No White games found in sample.
+                        No White games parsed yet. Attach an OTB PGN or link their online handle to populate their White lines.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -555,7 +966,7 @@ export default function OpponentPrepPage() {
                     </div>
                     {report.as_black.length === 0 ? (
                       <p className="py-4 text-xs text-[#94A3B8]">
-                        No Black games found in sample.
+                        No Black games parsed yet. Attach an OTB PGN or link their online handle to populate their Black defenses.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -600,7 +1011,7 @@ export default function OpponentPrepPage() {
                   </div>
                 </div>
 
-                {/* Bottom Pre-Game Warm-Up Recommendation Banner (Wireframe 07) */}
+                {/* Bottom Pre-Game Warm-Up Recommendation Banner */}
                 {primaryWarmupLine && (
                   <div className="flex flex-col gap-3 rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-amber-950/40 via-[#1E293B] to-[#1E293B] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">

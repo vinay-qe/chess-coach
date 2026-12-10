@@ -137,3 +137,111 @@ def test_scout_lichess_endpoint(client, monkeypatch):
 def test_scout_invalid_username_returns_422(client):
     res = client.get("/api/v1/scout/lichess/bad user!", headers=_auth_headers())
     assert res.status_code == 422
+    assert "Name / CFC / FIDE" in res.json()["detail"]
+
+
+def test_scout_lookup_by_name_and_cfc_id(client, monkeypatch):
+    async def fake_get(self, url: str, **kwargs):
+        req = httpx.Request("GET", url)
+        if "server.chess.ca/api/player/v1/176542" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "player": {
+                        "cfc_id": 176542,
+                        "name_first": "Anish",
+                        "name_last": "Diganth",
+                        "regular_rating": 1865,
+                        "quick_rating": 1790,
+                        "fide_id": 2640123,
+                    }
+                },
+                request=req,
+            )
+        if "/api/fide/player" in url and kwargs.get("params", {}).get("q"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 2640123,
+                        "name": "Diganth, Anish",
+                        "federation": "CAN",
+                        "standard": 1820,
+                        "rapid": 1780,
+                    }
+                ],
+                request=req,
+            )
+        if "/api/player/autocomplete" in url:
+            return httpx.Response(
+                200,
+                json={"result": [{"name": "AnishDiganth"}]},
+                request=req,
+            )
+        return httpx.Response(404, request=req)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    res_name = client.get(
+        "/api/v1/scout/lookup",
+        params={"q": "Anish Diganth"},
+        headers=_auth_headers(),
+    )
+    assert res_name.status_code == 200
+    body_name = res_name.json()
+    assert body_name["players"][0]["source"] == "FIDE"
+    assert body_name["players"][0]["name"] == "Diganth, Anish"
+    assert body_name["handle_candidates"][0]["username"] == "AnishDiganth"
+
+    res_cfc = client.get(
+        "/api/v1/scout/lookup",
+        params={"q": "176542", "federation": "CFC"},
+        headers=_auth_headers(),
+    )
+    assert res_cfc.status_code == 200
+    body_cfc = res_cfc.json()
+    assert body_cfc["players"][0]["source"] == "CFC"
+    assert body_cfc["players"][0]["standard_rating"] == 1865
+
+
+def test_scout_pgn_builds_otb_repertoire(client):
+    sample_pgn = """
+[Event "Hart House Open"]
+[Date "2026.12.01"]
+[White "Diganth, Anish"]
+[Black "Rival One"]
+[Result "1-0"]
+[ECO "C50"]
+[Opening "Italian Game"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 Nf6 1-0
+
+[Event "Hart House Open"]
+[Date "2026.12.02"]
+[White "Rival Two"]
+[Black "Anish Diganth"]
+[Result "0-1"]
+[ECO "B90"]
+[Opening "Sicilian Defense: Najdorf"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 0-1
+"""
+    res = client.post(
+        "/api/v1/scout/pgn",
+        json={
+            "opponent_name": "Anish Diganth",
+            "pgn_text": sample_pgn,
+            "rating": 1865,
+            "federation": "CFC",
+            "federation_id": "176542",
+        },
+        headers=_auth_headers(),
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["platform"] == "otb"
+    assert body["total_games_sampled"] == 2
+    assert body["as_white"][0]["eco"] == "C50"
+    assert body["as_black"][0]["eco"] == "B90"
+    assert body["ratings"]["classical"] == 1865
+

@@ -25,6 +25,27 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
     },
   });
-  if (!res.ok) throw new ApiError(res.status, (await res.text()) || res.statusText);
+  if (!res.ok) {
+    const raw = await res.text();
+    let message = res.statusText || `Request failed (${res.status})`;
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { detail?: unknown; message?: unknown };
+        if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+          message = parsed.detail.trim();
+        } else if (Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+          const first = parsed.detail[0] as { msg?: string };
+          message = first?.msg || raw;
+        } else if (typeof parsed.message === "string" && parsed.message.trim()) {
+          message = parsed.message.trim();
+        } else {
+          message = raw;
+        }
+      } catch {
+        message = raw;
+      }
+    }
+    throw new ApiError(res.status, message);
+  }
   return (await res.json()) as T;
 }
