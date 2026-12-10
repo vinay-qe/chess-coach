@@ -42,6 +42,7 @@ import {
   loadCachedLichessSync,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
+import { syncUserCloudState } from "@/lib/training/cloudSync";
 
 type ImportTab = "user" | "url" | "pgn";
 type TrainerMode = "learn" | "drill";
@@ -159,31 +160,44 @@ export default function StudiesPage() {
         typeof md.lichess_username === "string"
           ? md.lichess_username.trim()
           : "";
-      let coach =
+      const coach =
         typeof md.coach_lichess_username === "string"
           ? md.coach_lichess_username.trim()
           : "";
 
-      if (!lichess || !coach) {
+      if (!lichess) {
         const { data: profileRow } = await supabase
           .from("profiles")
-          .select("lichess_username, coach_lichess_username")
+          .select("lichess_handles")
           .eq("user_id", user.id)
           .maybeSingle();
-        if (profileRow) {
-          if (!lichess && typeof profileRow.lichess_username === "string") {
-            lichess = profileRow.lichess_username.trim();
-          }
-          if (
-            !coach &&
-            typeof profileRow.coach_lichess_username === "string"
-          ) {
-            coach = profileRow.coach_lichess_username.trim();
-          }
+        if (
+          Array.isArray(profileRow?.lichess_handles) &&
+          typeof profileRow.lichess_handles[0] === "string"
+        ) {
+          lichess = profileRow.lichess_handles[0].trim();
         }
       }
 
+      const cloudRes = await syncUserCloudState(user);
       if (!active) return;
+
+      if (cloudRes.studiesHydrated) {
+        const hydratedStudies = loadStoredStudies();
+        setStudies(hydratedStudies);
+        if (localStudies.length === 0 && hydratedStudies.length > 0) {
+          setSelectedStudyId(hydratedStudies[0].local_id);
+          setSelectedChapterIdx(0);
+          setActiveNodeId("root");
+          setOrientation(
+            hydratedStudies[0].chapters[0]?.orientation === "black"
+              ? "black"
+              : "white",
+          );
+          setImporterOpen(false);
+        }
+      }
+
       const resolvedOwn = lichess || cachedSync?.username || "";
       setOwnHandle(resolvedOwn);
       setQueryUsername((prev) => prev || resolvedOwn);

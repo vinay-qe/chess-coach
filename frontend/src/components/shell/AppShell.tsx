@@ -17,6 +17,7 @@ import {
   runLiveLichessSync,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
+import { syncUserCloudState } from "@/lib/training/cloudSync";
 
 export type NavSection =
   | "dashboard"
@@ -136,6 +137,13 @@ export function AppShell({
       setLichessHandle(resolvedHandle);
       setHandleDraft(resolvedHandle);
       setChesscomDraft(resolvedChesscom);
+
+      // Hydrate OTB (CFC/FIDE) ratings & Studies from Supabase on new devices
+      void syncUserCloudState(user).then((res) => {
+        if (active && (res.otbHydrated || res.studiesHydrated)) {
+          refreshMistakeBadge();
+        }
+      });
 
       if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
         setSyncData(cached);

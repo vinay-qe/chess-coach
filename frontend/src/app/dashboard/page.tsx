@@ -29,6 +29,7 @@ import {
   type OtbRatingConfig,
   type SyncedLichessGame,
 } from "@/lib/training/hub";
+import { persistOtbConfigToCloud } from "@/lib/training/cloudSync";
 
 interface OtbLookupResponse {
   federation: "CFC" | "FIDE";
@@ -132,6 +133,8 @@ export default function DashboardPage() {
       setMistakes(getMistakeQueue());
     }
     function onOpenings() {
+      const cfg = loadOtbConfig();
+      setOtb(cfg);
       setOpenings(loadOpeningMastery());
       setOtbGames(loadSavedWorkbenchGames());
     }
@@ -251,6 +254,7 @@ export default function DashboardPage() {
     };
     setOtb(cleared);
     saveOtbConfig(cleared);
+    void persistOtbConfigToCloud(cleared);
     setOtbDraftId("");
     setOtbDraftName("");
     setOtbDraftRating("");
@@ -306,6 +310,7 @@ export default function DashboardPage() {
     };
     setOtb(next);
     saveOtbConfig(next);
+    void persistOtbConfigToCloud(next);
     setOtbLookupError(null);
     setEditingOtb(false);
   }
