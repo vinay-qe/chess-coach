@@ -473,6 +473,21 @@ export default function OpeningTreePage() {
       completionRecordedRef.current = true;
 
       const pct = Math.round((hits / Math.max(1, userStepCount)) * 100);
+      const existingBefore = nodes.find((n) => n.id === target.id);
+      const prevMastery = existingBefore?.masteryPct ?? 0;
+      const recallDelta = pct - prevMastery;
+
+      // Auto-save ad-hoc warm-up lines silently so the user is never prompted to click Save/Update.
+      if (target.isWarmupMode && !target.isWarmupSaved) {
+        saveWarmupLineLocal({
+          id: target.id,
+          eco: target.eco,
+          name: target.name,
+          color: target.color,
+          keyLinePgn: target.keyLinePgn,
+        });
+      }
+
       const samples = responseTimesRef.current;
       const avgResponseMs =
         samples.length > 0
@@ -489,7 +504,7 @@ export default function OpeningTreePage() {
           sourceGames: target.sourceGames ?? 1,
           keyLinePgn: target.keyLinePgn,
           studyId: target.studyId,
-          isWarmupSaved: target.isWarmupSaved,
+          isWarmupSaved: target.isWarmupMode ? true : target.isWarmupSaved,
         },
         accuracyPct: pct,
         avgResponseMs,
@@ -502,18 +517,21 @@ export default function OpeningTreePage() {
           outcome: res.outcome,
           avgResponseMs,
           syncedToCloud: res.syncedToCloud,
+          recallDelta,
         });
 
         const nextDays = res.outcome.next.intervalDays;
-        const intervalText = nextDays === 1 ? "tomorrow" : `in ${nextDays}d`;
+        const dayText =
+          nextDays === 1 ? "in 1 day" : `in ${nextDays} days`;
+        showGreenToast(`Line saved — next review ${dayText}`);
         setFeedback(
           pct >= 85
-            ? `★ ${pct}% Tournament Gold! Next review scheduled ${intervalText}.`
-            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${intervalText}.`,
+            ? `★ ${pct}% Tournament Gold — next review ${dayText}.`
+            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${dayText}.`,
         );
       });
     },
-    [userStepCount],
+    [nodes, showGreenToast, userStepCount],
   );
 
   // Auto-play opponent's book replies
@@ -565,12 +583,31 @@ export default function OpeningTreePage() {
           responseTimesRef.current.push(Math.min(elapsed, 60_000));
           turnStartedAtRef.current = null;
         }
-        const nextHits = stepMissed ? firstTryHits : firstTryHits + 1;
+        const firstTry = !stepMissed;
+        const nextHits = firstTry ? firstTryHits + 1 : firstTryHits;
         const nextStep = stepIdx + 1;
         setFirstTryHits(nextHits);
+        setSessionTotal((t) => t + 1);
+        if (firstTry) {
+          setSessionAccurate((a) => a + 1);
+          setSessionStreak((s) => s + 1);
+        } else {
+          setSessionStreak(0);
+        }
         setStepMissed(false);
         setHintMove(null);
         setStepIdx(nextStep);
+
+        // Silently ensure ad-hoc warm-up lines are persisted in background on move 1.
+        if (activeTarget.isWarmupMode && !activeTarget.isWarmupSaved && nextHits === 1) {
+          saveWarmupLineLocal({
+            id: activeTarget.id,
+            eco: activeTarget.eco,
+            name: activeTarget.name,
+            color: activeTarget.color,
+            keyLinePgn: activeTarget.keyLinePgn,
+          });
+        }
 
         if (nextStep >= steps.length) {
           finalizeDrill(nextHits, activeTarget);
@@ -583,6 +620,7 @@ export default function OpeningTreePage() {
       }
 
       setStepMissed(true);
+      setSessionStreak(0);
       setSyncToken((t) => t + 1);
       setFeedback("Off-repertoire move — try again or click Hint.");
     },
@@ -630,21 +668,18 @@ export default function OpeningTreePage() {
     activateWarmupSpec(nextSpec, { syncUrl: true });
   };
 
-  const handleSaveWarmupToRepertoire = () => {
-    if (!warmupSpec) return;
-    saveWarmupLineLocal({
-      id: warmupSpec.id,
-      eco: warmupSpec.eco,
-      name: warmupSpec.name,
-      color: warmupSpec.color,
-      keyLinePgn: warmupSpec.pgn,
-    });
-    const updated = loadOpeningMastery();
-    setNodes(updated);
-    setSelectedId(warmupSpec.id);
-    setFeedback(
-      `Saved ${warmupSpec.eco} ${warmupSpec.name} to your offline Repertoire Tree.`,
+  const handleNextDueLine = () => {
+    const unlocked = sortedNodes.filter((n) => !n.locked);
+    if (unlocked.length === 0) return;
+    const dueFirst = unlocked.filter(
+      (n) => n.id !== activeTarget?.id && n.dueAt <= Date.now(),
     );
+    const curIdx = unlocked.findIndex((n) => n.id === activeTarget?.id);
+    const nextNode =
+      dueFirst[0] ?? unlocked[(curIdx + 1 + unlocked.length) % unlocked.length];
+    if (nextNode) {
+      selectOpeningNode(nextNode, { clearWarmupUrl: true });
+    }
   };
 
   const handleExitWarmup = () => {
@@ -1013,15 +1048,6 @@ export default function OpeningTreePage() {
                 >
                   Side: {warmupSpec.color === "white" ? "White ♔" : "Black ♚"} (Flip)
                 </button>
-                {!activeTarget?.isWarmupSaved && (
-                  <button
-                    type="button"
-                    onClick={handleSaveWarmupToRepertoire}
-                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-100"
-                  >
-                    + Save to Tree
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={handleCopyWarmupLink}
@@ -1116,11 +1142,7 @@ export default function OpeningTreePage() {
 
               {sortedNodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                  Drilling an ad-hoc warm-up line. Click{" "}
-                  <span className="font-semibold text-[#4338CA]">
-                    + Save to Tree
-                  </span>{" "}
-                  above to keep it in your offline repertoire.
+                  Your warm-up line is automatically saved as you practice.
                 </div>
               ) : (
                 sortedNodes.map((node) => {
