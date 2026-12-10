@@ -19,7 +19,8 @@ flowchart LR
 ### 1. Frontend (`frontend/`)
 - **Framework:** Next.js 16 (App Router, `cacheComponents: true`) + Tailwind CSS 4.
 - **Chess Engine & UI:** `@lichess-org/chessground` for interactive boards and arrows, `chess.js` for client-side move legality and PGN playback, and **Stockfish 19 Lite Single-Threaded WASM** (`public/stockfish/stockfish-19-lite-single.{js,wasm}`, 1.8 MB, no COOP/COEP headers) running in a browser Web Worker (`src/lib/chess/stockfishWorker.ts`) for live EvalBar, MultiPV SAN lines, and best-move arrows in `/studio`.
-- **PWA:** `public/manifest.webmanifest` (`Vyuham Chess` / `Vyuham`), `public/sw.js` (`static-v3`, caching static assets + `/stockfish/*` for offline use), Crowned King icon set (`public/icons/`), and `InstallPwaBanner`.
+- **Opening SM-2 & Offline Cache (`Task 4.1A`):** Modified SuperMemo-2 scheduler (`src/lib/training/sm2.ts`), URL-targeted single-branch pre-round warm-up parser (`src/lib/chess/warmupParser.ts` for `/openings?eco=...&moves=...&color=...&opponent=...`), IndexedDB offline cache & append-only drill event log (`src/lib/storage/offlineDb.ts`), and Last-Write-Wins (LWW) Supabase `opening_nodes` sync (`src/lib/training/openingsStore.ts`).
+- **PWA:** `public/manifest.webmanifest` (`Vyuham Chess` / `Vyuham`), `public/sw.js` (`static-v4` + `pages-v1`, caching static assets, `/stockfish/*`, and network-first offline shells for `/openings`, `/studio`, and `/dashboard`), Crowned King icon set (`public/icons/`), and `InstallPwaBanner`.
 - **Same-Origin API Proxy:** `next.config.ts` rewrites `/api/v1/:path*` to `BACKEND_URL` so browser requests avoid CORS issues while Next.js handles `/auth/callback` and `/api/auth/lichess/*` directly.
 - **Session Guard:** `src/proxy.ts` + `src/lib/supabase/middleware.ts` validates Supabase sessions via `supabase.auth.getUser()`, allowing `/login`, `/reset-password`, and `/auth/callback` through without a session.
 

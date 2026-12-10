@@ -350,9 +350,9 @@ export default function DashboardPage() {
 
   const internalTpr = syncData?.internal_tpr ?? null;
   const errorRateText = computeDynamicErrorRate(syncData, mistakes);
-  const nextOpeningToDrill = openings.find(
-    (o) => !o.locked && o.masteryPct < 85,
-  );
+  const nextOpeningToDrill =
+    openings.find((o) => !o.locked && o.isDue) ??
+    openings.find((o) => !o.locked && o.masteryPct < 85);
 
   const otbGap =
     otb.rating !== null && otb.targetRating !== null
