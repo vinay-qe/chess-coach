@@ -38,6 +38,8 @@ interface AppShellProps {
   section: NavSection;
   breadcrumb: string;
   subBreadcrumb?: string;
+  /** "dark" renders the Wireframe Executive Slate canvas; "alabaster" preserves legacy light pages awaiting Phase 2. */
+  surface?: "dark" | "alabaster";
   children: ReactNode;
 }
 
@@ -58,9 +60,12 @@ export function AppShell({
   section,
   breadcrumb,
   subBreadcrumb,
+  surface = "alabaster",
   children,
 }: AppShellProps) {
   const router = useRouter();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState<string | null>(null);
@@ -316,11 +321,22 @@ export function AppShell({
       label: "Dashboard",
       shortLabel: "Home",
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
           <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
           <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
           <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
+        </svg>
+      ),
+    },
+    {
+      id: "openings",
+      href: "/openings",
+      label: "Opening Repertoire",
+      shortLabel: "Openings",
+      icon: (
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
         </svg>
       ),
     },
@@ -331,29 +347,18 @@ export function AppShell({
       shortLabel: "Mistakes",
       badge: mistakeCount > 0 ? mistakeCount : undefined,
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-        </svg>
-      ),
-    },
-    {
-      id: "openings",
-      href: "/openings",
-      label: "Opening Tree",
-      shortLabel: "Openings",
-      icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
         </svg>
       ),
     },
     {
       id: "prep",
       href: "/prep",
-      label: "Opponent Prep",
+      label: "Tournament Prep",
       shortLabel: "Prep",
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <circle cx="12" cy="12" r="4" />
           <path strokeLinecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3" />
@@ -366,7 +371,7 @@ export function AppShell({
       label: "Studies",
       shortLabel: "Studies",
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
         </svg>
       ),
@@ -377,7 +382,7 @@ export function AppShell({
       label: "Analysis Studio",
       shortLabel: "Studio",
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="2.5" />
           <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
         </svg>
@@ -386,34 +391,91 @@ export function AppShell({
     {
       id: "games",
       href: "/games",
-      label: "Games",
+      label: "Games Ledger",
       shortLabel: "Games",
       icon: (
-        <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
         </svg>
       ),
     },
   ];
 
+  const isDark = surface === "dark";
+  const mobileLeftHubs = navItems.filter(
+    (n) => n.id === "dashboard" || n.id === "openings",
+  );
+  const mobileRightHubs = navItems.filter(
+    (n) => n.id === "mistakes" || n.id === "studio",
+  );
+  const mobileSecondaryHubs = navItems.filter(
+    (n) => n.id === "prep" || n.id === "studies" || n.id === "games",
+  );
+
   return (
-    <div className="flex min-h-dvh flex-col bg-[#F4F5F8] text-[#0B0F1A] lg:flex-row">
-      {/* Desktop Left Sidebar — Royal Midnight Indigo (#0B0F1A) */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-slate-800/80 lg:bg-[#0B0F1A] lg:px-4 lg:py-6 lg:text-slate-200">
-        <div className="space-y-7">
-          <Link href="/dashboard" className="flex items-center gap-3 px-2">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4338CA] shadow-md shadow-indigo-950/60 ring-1 ring-indigo-400/30">
-              <CrownedKingEmblem className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-[15px] font-bold tracking-tight text-white">
-                Vyuham
-              </p>
-              <p className="truncate text-[11px] font-medium text-[#F59E0B]">
-                Structured Chess Mastery
-              </p>
-            </div>
-          </Link>
+    <div
+      className={`flex min-h-dvh flex-col lg:flex-row ${
+        isDark
+          ? "vyuham-canvas text-[#F8FAFC]"
+          : "bg-[#F8FAFC] text-[#0F172A]"
+      }`}
+    >
+      {/* Desktop Left Sidebar — Executive Midnight Slate (#0B1222) with Gold Active Rail */}
+      <aside
+        className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:flex-col lg:justify-between lg:border-r lg:border-[#1E293B] lg:bg-[#0B1222] lg:py-5 lg:text-[#94A3B8] lg:transition-[width] lg:duration-200 ${
+          sidebarCollapsed ? "lg:w-[76px] lg:px-2.5" : "lg:w-60 lg:px-3.5"
+        }`}
+      >
+        <div className="space-y-6">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <Link
+              href="/dashboard"
+              className="flex min-w-0 items-center gap-2.5"
+              title="Vyuham Chess — Structured Chess Mastery"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B] shadow-md shadow-black/40">
+                <CrownedKingEmblem className="h-5 w-5" />
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-extrabold tracking-wide text-[#F59E0B]">
+                    VYUHAM
+                  </p>
+                  <p className="truncate text-[10px] font-medium text-[#94A3B8]">
+                    Structured Chess Mastery
+                  </p>
+                </div>
+              )}
+            </Link>
+
+            {!sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+              >
+                <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+            )}
+          </div>
+
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B]/60 text-[#94A3B8] hover:text-[#F8FAFC]"
+            >
+              <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          )}
 
           <nav aria-label="Primary navigation" className="space-y-1">
             {navItems.map((item) => {
@@ -423,24 +485,37 @@ export function AppShell({
                   key={item.id}
                   id={`nav-${item.id}`}
                   href={item.href}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all ${
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`relative flex w-full items-center rounded-xl py-2.5 text-[13px] font-medium transition-all ${
+                    sidebarCollapsed
+                      ? "justify-center px-2"
+                      : "justify-between px-3"
+                  } ${
                     active
-                      ? "bg-[#4338CA] text-white shadow-sm shadow-indigo-950/50"
-                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                      ? "bg-[#F59E0B]/14 font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/30"
+                      : "text-[#94A3B8] hover:bg-[#1E293B]/75 hover:text-[#F8FAFC]"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <span className={active ? "text-white" : "text-slate-400"}>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-[#F59E0B]"
+                    />
+                  )}
+                  <span className="flex items-center gap-2.5 truncate">
+                    <span className={active ? "text-[#F59E0B]" : "text-[#94A3B8]"}>
                       {item.icon}
                     </span>
-                    {item.label}
+                    {!sidebarCollapsed && (
+                      <span className="truncate">{item.label}</span>
+                    )}
                   </span>
-                  {item.badge !== undefined && (
+                  {!sidebarCollapsed && item.badge !== undefined && (
                     <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
+                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
                         active
-                          ? "bg-[#F59E0B] text-[#0B0F1A]"
-                          : "bg-[#F59E0B]/20 text-[#F59E0B]"
+                          ? "bg-[#F59E0B] text-[#0F172A]"
+                          : "bg-[#F59E0B]/20 text-[#FBBF24]"
                       }`}
                     >
                       {item.badge}
@@ -452,40 +527,46 @@ export function AppShell({
           </nav>
         </div>
 
-        {/* Account Footer with Clean Sign-Out Icon */}
-        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3">
-          <div className="flex items-center justify-between gap-2">
+        {/* Account Footer */}
+        <div className="rounded-2xl border border-[#334155]/80 bg-[#1E293B]/65 p-2.5">
+          <div
+            className={`flex items-center gap-2 ${
+              sidebarCollapsed ? "flex-col" : "justify-between"
+            }`}
+          >
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4338CA]/35 text-xs font-bold text-indigo-200 ring-1 ring-indigo-400/30">
+              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F59E0B]/20 text-xs font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
                 {initial}
                 <span
                   title={
                     backendState.kind === "ok"
-                      ? "FastAPI connected"
+                      ? "Connected · Offline Ready"
                       : backendState.kind === "offline"
-                        ? "Offline Tournament Mode (cached drills & Stockfish active)"
+                        ? "Offline Ready · Tournament Mode"
                         : backendState.kind === "loading"
-                          ? "Connecting to API…"
-                          : `API error: ${backendState.message}`
+                          ? "Connecting…"
+                          : `Sync paused: ${backendState.message}`
                   }
-                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B0F1A] ${
+                  className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B1222] ${
                     backendState.kind === "ok"
-                      ? "bg-emerald-400"
+                      ? "bg-[#10B981]"
                       : backendState.kind === "loading" ||
                           backendState.kind === "offline"
                         ? "bg-[#F59E0B]"
-                        : "bg-rose-400"
+                        : "bg-[#EF4444]"
                   }`}
                 />
               </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-white">
-                  {displayName || email || "Account"}
-                </p>
-                {email && (
-                  <p className="truncate text-[11px] text-slate-400">{email}</p>
-                )}
-              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-[#F8FAFC]">
+                    {displayName || email || "Tournament Player"}
+                  </p>
+                  <p className="truncate text-[10px] text-[#94A3B8]">
+                    {isOnline ? "Online · Offline Ready" : "Offline Ready"}
+                  </p>
+                </div>
+              )}
             </div>
 
             <button
@@ -494,7 +575,7 @@ export function AppShell({
               onClick={handleSignOut}
               title="Sign out"
               aria-label="Sign out"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
             >
               <svg
                 className="h-4 w-4"
@@ -516,14 +597,24 @@ export function AppShell({
       </aside>
 
       {/* Main Column with Sticky Top Bar */}
-      <div className="flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-24 lg:pb-0 lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+      <div
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-24 transition-[padding] duration-200 lg:pb-0 ${
+          sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-60"
+        }`}
+      >
+        <header
+          className={`sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
+            isDark
+              ? "border-[#1E293B] bg-[#0F172A]/92"
+              : "border-slate-200/80 bg-white/92"
+          }`}
+        >
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
                 href="/dashboard"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4338CA] lg:hidden"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] lg:hidden"
                 aria-label="Vyuham Chess Home"
               >
                 <CrownedKingEmblem className="h-4 w-4" />
@@ -535,22 +626,42 @@ export function AppShell({
               >
                 <Link
                   href="/dashboard"
-                  className="shrink-0 font-medium text-slate-400 transition-colors hover:text-slate-700"
+                  className={`shrink-0 font-medium transition-colors ${
+                    isDark
+                      ? "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      : "text-slate-400 hover:text-slate-700"
+                  }`}
                 >
-                  Vyuham
+                  Training Hub
                 </Link>
-                <span className="shrink-0 text-slate-300" aria-hidden="true">
+                <span
+                  className={isDark ? "shrink-0 text-[#475569]" : "shrink-0 text-slate-300"}
+                  aria-hidden="true"
+                >
                   /
                 </span>
-                <span className="min-w-0 truncate font-semibold text-[#0B0F1A]">
+                <span
+                  className={`min-w-0 truncate font-semibold ${
+                    isDark ? "text-[#F8FAFC]" : "text-[#0F172A]"
+                  }`}
+                >
                   {breadcrumb}
                 </span>
                 {subBreadcrumb && (
                   <>
-                    <span className="hidden shrink-0 text-slate-300 md:inline" aria-hidden="true">
+                    <span
+                      className={`hidden shrink-0 md:inline ${
+                        isDark ? "text-[#475569]" : "text-slate-300"
+                      }`}
+                      aria-hidden="true"
+                    >
                       /
                     </span>
-                    <span className="hidden min-w-0 truncate text-xs font-medium text-slate-500 md:inline">
+                    <span
+                      className={`hidden min-w-0 truncate text-xs font-medium md:inline ${
+                        isDark ? "text-[#94A3B8]" : "text-slate-500"
+                      }`}
+                    >
                       {subBreadcrumb}
                     </span>
                   </>
@@ -558,26 +669,32 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Offline Pill or Dynamic Lichess Handle + Sync Icon + '+ Import' CTA */}
+            {/* Right: Offline Ready Pill / Lichess Sync + Gold Scan CTA + Mobile Secondary Hubs */}
             <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2.5">
               {!isOnline ? (
                 <span
-                  title="Offline Tournament Mode: cached Opening Drills, Opponent Prep Watchlist, Studies, and Stockfish 19 work without Wi-Fi."
-                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 sm:px-3"
+                  title="Offline Ready: cached Opening Drills, Opponent Watchlist, Studies, and Built-in Analysis Engine work without Wi-Fi."
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FBBF24] sm:px-3"
                 >
                   <span className="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" />
                   <span className="sm:hidden">Offline</span>
-                  <span className="hidden sm:inline">Offline · Tournament Mode</span>
+                  <span className="hidden sm:inline">Offline Ready</span>
                 </span>
               ) : lichessHandle ? (
-                <div className="flex items-center rounded-full border border-slate-200 bg-slate-50/90 text-xs transition-colors hover:border-indigo-300">
+                <div
+                  className={`flex items-center rounded-full border text-xs transition-colors ${
+                    isDark
+                      ? "border-[#334155] bg-[#1E293B] hover:border-[#475569]"
+                      : "border-slate-200 bg-slate-50/90 hover:border-indigo-300"
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => {
                       setHandleDraft(lichessHandle);
                       setHandleEditorOpen((v) => !v);
                     }}
-                    title="Change connected Lichess handle"
+                    title="Change connected chess accounts"
                     className="flex items-center gap-1.5 rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2"
                   >
                     <span
@@ -585,17 +702,31 @@ export function AppShell({
                         syncing
                           ? "animate-pulse bg-[#F59E0B]"
                           : syncError
-                            ? "bg-rose-500"
+                            ? "bg-[#EF4444]"
                             : syncData
-                              ? "bg-emerald-500"
+                              ? "bg-[#10B981]"
                               : "bg-slate-400"
                       }`}
                     />
-                    <span className="max-w-[7.5rem] truncate font-semibold text-slate-800 sm:max-w-[9rem]">
+                    <span
+                      className={`max-w-[7rem] truncate font-semibold sm:max-w-[9rem] ${
+                        isDark ? "text-[#F8FAFC]" : "text-slate-800"
+                      }`}
+                    >
                       @{syncData?.username ?? lichessHandle}
                     </span>
-                    <span className="hidden text-slate-400 sm:inline">·</span>
-                    <span className="hidden text-[11px] text-slate-500 sm:inline">
+                    <span
+                      className={`hidden sm:inline ${
+                        isDark ? "text-[#475569]" : "text-slate-400"
+                      }`}
+                    >
+                      ·
+                    </span>
+                    <span
+                      className={`hidden text-[11px] sm:inline ${
+                        isDark ? "text-[#94A3B8]" : "text-slate-500"
+                      }`}
+                    >
                       {syncing
                         ? "Syncing…"
                         : syncError
@@ -603,7 +734,10 @@ export function AppShell({
                           : formatSyncAge(syncData?.synced_at)}
                     </span>
                   </button>
-                  <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
+                  <span
+                    className={`h-4 w-px ${isDark ? "bg-[#334155]" : "bg-slate-200"}`}
+                    aria-hidden="true"
+                  />
                   <button
                     id="sync-games-btn"
                     type="button"
@@ -611,7 +745,11 @@ export function AppShell({
                     onClick={handleManualSync}
                     title="Sync Games"
                     aria-label="Sync Games"
-                    className="mr-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-indigo-50 hover:text-[#4338CA] disabled:opacity-60"
+                    className={`mr-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:opacity-60 ${
+                      isDark
+                        ? "text-[#94A3B8] hover:bg-[#334155] hover:text-[#FBBF24]"
+                        : "text-slate-500 hover:bg-indigo-50 hover:text-[#4338CA]"
+                    }`}
                   >
                     <svg
                       className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
@@ -633,58 +771,101 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => setHandleEditorOpen((v) => !v)}
-                  className="whitespace-nowrap rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 px-2.5 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-50 sm:px-3"
+                  className={`whitespace-nowrap rounded-xl border border-dashed px-2.5 py-1.5 text-xs font-semibold sm:px-3 ${
+                    isDark
+                      ? "border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                      : "border-indigo-300 bg-indigo-50/60 text-[#4338CA] hover:bg-indigo-50"
+                  }`}
                 >
                   <span className="sm:hidden">Lichess</span>
                   <span className="hidden sm:inline">Connect Lichess</span>
                 </button>
               )}
 
+              {/* Primary Tournament Gold CTA (#0F172A text on #F59E0B — 8.31:1 AAA) */}
               <button
                 id="import-scan-cta-btn"
                 type="button"
                 onClick={() => setImportModalOpen(true)}
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-[#4338CA] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3] sm:px-3.5 sm:py-2"
+                className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] sm:px-3.5 sm:py-2"
               >
-                <span className="sm:hidden">+ Import</span>
+                <span className="sm:hidden">+ Scan</span>
                 <span className="hidden sm:inline">+ Import / Scan OTB</span>
               </button>
 
+              {/* Mobile Secondary Menu (Prep, Studies, Games, Sign Out) */}
               <button
-                id="mobile-sign-out-btn"
                 type="button"
-                onClick={handleSignOut}
-                title="Sign out"
-                aria-label="Sign out"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 lg:hidden"
+                onClick={() => setMobileDrawerOpen((v) => !v)}
+                aria-label="More sections"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border lg:hidden ${
+                  isDark
+                    ? "border-[#334155] bg-[#1E293B] text-[#F8FAFC]"
+                    : "border-slate-200 bg-white text-slate-600"
+                }`}
               >
                 <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
+
+              {mobileDrawerOpen && (
+                <div className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-[#334155] bg-[#1E293B] p-2 shadow-2xl lg:hidden">
+                  <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    More Hubs
+                  </p>
+                  {mobileSecondaryHubs.map((item) => {
+                    const active = section === item.id;
+                    return (
+                      <Link
+                        key={item.id}
+                        href={item.href}
+                        onClick={() => setMobileDrawerOpen(false)}
+                        className={`flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold ${
+                          active
+                            ? "bg-[#F59E0B]/15 text-[#FBBF24]"
+                            : "text-[#F8FAFC] hover:bg-[#334155]"
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                  <div className="my-1 border-t border-[#334155]" />
+                  <button
+                    id="mobile-sign-out-btn"
+                    type="button"
+                    onClick={handleSignOut}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#F87171] hover:bg-[#334155]"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              )}
 
               {/* Inline Lichess & Chess.com Handle Config Popover */}
               {handleEditorOpen && (
                 <form
                   onSubmit={saveHandleAndSync}
-                  className="absolute right-0 top-12 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+                  className="absolute right-0 top-12 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-[#334155] bg-[#1E293B] p-4 text-[#F8FAFC] shadow-2xl"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="top-lichess-handle"
-                      className="block text-xs font-bold text-slate-900"
+                      className="block text-xs font-bold text-[#F8FAFC]"
                     >
                       Linked Chess Accounts
                     </label>
                     <a
                       href="/api/auth/lichess/start?next=/dashboard"
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25"
                     >
-                      Lichess OAuth ↗
+                      Secure Connection ↗
                     </a>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Connect with Lichess OAuth or save your handles to sync ratings and games.
+                  <p className="mt-1 text-[11px] text-[#94A3B8]">
+                    Link your Lichess &amp; Chess.com handles to sync ratings and games.
                   </p>
                   <input
                     id="top-lichess-handle"
@@ -693,13 +874,13 @@ export function AppShell({
                     onChange={(e) => setHandleDraft(e.target.value)}
                     placeholder="Lichess username"
                     autoFocus
-                    className="mt-2.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    className="mt-2.5 w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                   <label
                     htmlFor="top-chesscom-handle"
-                    className="mt-2.5 block text-[11px] font-semibold text-slate-700"
+                    className="mt-2.5 block text-[11px] font-semibold text-[#94A3B8]"
                   >
-                    Chess.com Handle <span className="font-normal text-slate-400">(optional)</span>
+                    Chess.com Handle (optional)
                   </label>
                   <input
                     id="top-chesscom-handle"
@@ -707,19 +888,19 @@ export function AppShell({
                     value={chesscomDraft}
                     onChange={(e) => setChesscomDraft(e.target.value)}
                     placeholder="Chess.com username"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    className="mt-1 w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                   <div className="mt-3 flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setHandleEditorOpen(false)}
-                      className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                      className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                      className="rounded-lg bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
                     >
                       Save &amp; Sync
                     </button>
@@ -735,26 +916,61 @@ export function AppShell({
         <div className="flex-1">{children}</div>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Sticky Bottom Navigation — 5 Hubs with Elevated Gold Scan OTB (UX Spec §5.1) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-0.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 items-center border-t border-[#334155] bg-[#0B1222]/96 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
       >
-        {navItems.map((item) => {
+        {mobileLeftHubs.map((item) => {
           const active = section === item.id;
           return (
             <Link
               key={item.id}
               id={`mobile-nav-${item.id}`}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9px] font-semibold transition-colors sm:text-[10px] ${
-                active ? "text-[#4338CA]" : "text-slate-500 hover:text-slate-900"
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+                active ? "text-[#F59E0B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
               {item.icon}
-              <span className="truncate">{item.shortLabel}</span>
+              <span>{item.shortLabel}</span>
+            </Link>
+          );
+        })}
+
+        {/* Elevated Central Gold Scan OTB Button */}
+        <div className="flex flex-col items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            aria-label="Scan OTB Scoresheet"
+            className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-[#F59E0B] text-[#0F172A] shadow-lg shadow-amber-950/60 ring-4 ring-[#0B1222] transition-transform active:scale-95"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.3" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 0 1 2-2h2l1.5-2h7L17 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </svg>
+          </button>
+          <span className="mt-0.5 text-[10px] font-bold text-[#FBBF24]">
+            Scan OTB
+          </span>
+        </div>
+
+        {mobileRightHubs.map((item) => {
+          const active = section === item.id;
+          return (
+            <Link
+              key={item.id}
+              id={`mobile-nav-${item.id}`}
+              href={item.href}
+              className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+                active ? "text-[#F59E0B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
+              }`}
+            >
+              {item.icon}
+              <span>{item.shortLabel}</span>
               {item.badge !== undefined && (
-                <span className="absolute right-1/2 top-0.5 translate-x-4 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0B0F1A]">
+                <span className="absolute right-1/2 top-0.5 translate-x-4 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0F172A]">
                   {item.badge}
                 </span>
               )}

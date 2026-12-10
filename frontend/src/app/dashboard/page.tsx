@@ -6,8 +6,19 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/shell/AppShell";
+import { ExecutiveKpiBar } from "@/components/ui/vyuham/ExecutiveKpiBar";
 import {
-  formatFigurineSan,
+  TacticalRadarChart,
+  type RadarAxis,
+} from "@/components/ui/vyuham/TacticalRadarChart";
+import {
+  GoldButton,
+  SegmentedControl,
+  SlateButton,
+  StatusPill,
+  VyuhamCard,
+} from "@/components/ui/vyuham/VyuhamPrimitives";
+import {
   loadSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
@@ -15,9 +26,7 @@ import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   SYNC_EVENT,
-  computeDynamicErrorRate,
   getMistakeQueue,
-  getOpeningStageMeta,
   loadCachedLichessSync,
   loadOpeningMastery,
   loadOtbConfig,
@@ -30,6 +39,10 @@ import {
   type SyncedLichessGame,
 } from "@/lib/training/hub";
 import { persistOtbConfigToCloud } from "@/lib/training/cloudSync";
+import {
+  getAllScoutWatchlistEntries,
+  type ScoutWatchlistEntry,
+} from "@/lib/storage/offlineDb";
 
 interface OtbLookupResponse {
   federation: "CFC" | "FIDE";
@@ -39,6 +52,9 @@ interface OtbLookupResponse {
   quick_rating: number | null;
   fide_id: string | null;
 }
+
+type DataScope = "all" | "otb" | "online";
+type MobileSubTab = "summary" | "analytics" | "games";
 
 function formatShortDate(epochMs: number): string {
   if (!epochMs) return "—";
@@ -54,6 +70,9 @@ function formatShortDate(epochMs: number): string {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [scope, setScope] = useState<DataScope>("all");
+  const [mobileTab, setMobileTab] = useState<MobileSubTab>("summary");
+
   const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
   const [otb, setOtb] = useState<OtbRatingConfig>({
     federation: "CFC",
@@ -76,6 +95,7 @@ export default function DashboardPage() {
   const [mistakes, setMistakes] = useState<MistakePuzzleItem[]>([]);
   const [openings, setOpenings] = useState<OpeningMasteryNode[]>([]);
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
+  const [watchlist, setWatchlist] = useState<ScoutWatchlistEntry[]>([]);
 
   function checkNameMismatch(profileName: string, fetchedName: string): boolean {
     const cleanProfile = profileName.trim().toLowerCase();
@@ -107,21 +127,27 @@ export default function DashboardPage() {
       setMistakes(getMistakeQueue());
       setOpenings(loadOpeningMastery());
       setOtbGames(loadSavedWorkbenchGames());
+      void getAllScoutWatchlistEntries().then((entries) => {
+        if (active) setWatchlist(entries);
+      });
     }
 
     const timer = window.setTimeout(loadAll, 0);
 
-    void createClient()
-      .auth.getUser()
-      .then(({ data: { user } }) => {
-        if (!active || !user) return;
-        const md = user.user_metadata ?? {};
-        const name =
-          (typeof md.display_name === "string" && md.display_name.trim()) ||
-          (typeof md.full_name === "string" && md.full_name.trim()) ||
-          (user.email ? user.email.split("@")[0] : "");
-        setProfileDisplayName(name);
-      });
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      void createClient()
+        .auth.getUser()
+        .then(({ data: { user } }) => {
+          if (!active || !user) return;
+          const md = user.user_metadata ?? {};
+          const name =
+            (typeof md.display_name === "string" && md.display_name.trim()) ||
+            (typeof md.full_name === "string" && md.full_name.trim()) ||
+            (user.email ? user.email.split("@")[0] : "");
+          setProfileDisplayName(name);
+        })
+        .catch(() => {});
+    }
 
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
@@ -227,45 +253,6 @@ export default function DashboardPage() {
     setOtbLookupError(null);
   }
 
-  function clearOtbRating() {
-    const nextByFed = {
-      ...(otb.byFederation ?? {
-        [otb.federation]: {
-          playerId: otb.playerId,
-          playerName: otb.playerName,
-          rating: otb.rating,
-          targetRating: otb.targetRating,
-        },
-      }),
-      [otbDraftFed]: {
-        playerId: undefined,
-        playerName: undefined,
-        rating: null,
-        targetRating: null,
-      },
-    };
-    const cleared: OtbRatingConfig = {
-      federation: otbDraftFed,
-      playerId: undefined,
-      playerName: undefined,
-      rating: null,
-      targetRating: null,
-      byFederation: nextByFed,
-    };
-    setOtb(cleared);
-    saveOtbConfig(cleared);
-    void persistOtbConfigToCloud(cleared);
-    setOtbDraftId("");
-    setOtbDraftName("");
-    setOtbDraftRating("");
-    setOtbDraftTarget("");
-    setOtbVerifiedName(null);
-    setOtbNameMismatch(false);
-    setOtbOwnershipConfirmed(false);
-    setOtbLookupError(null);
-    setEditingOtb(false);
-  }
-
   function saveOtbInline(e: React.FormEvent) {
     e.preventDefault();
     if (otbNameMismatch && !otbOwnershipConfirmed) {
@@ -359,11 +346,8 @@ export default function DashboardPage() {
     router.push("/studio");
   }
 
-  const unresolvedMistakes = useMemo(
-    () => mistakes.filter((m) => !m.solved),
-    [mistakes],
-  );
-  const solvedCount = mistakes.length - unresolvedMistakes.length;
+  const fideEntry = getFedEntry(otb, "FIDE");
+  const cfcEntry = getFedEntry(otb, "CFC");
 
   const lichessPrimary =
     syncData?.rapid.rating ??
@@ -376,683 +360,769 @@ export default function DashboardPage() {
       ? syncData.classical.prog
       : (syncData?.blitz.prog ?? 0);
 
-  const internalTpr = syncData?.internal_tpr ?? null;
-  const errorRateText = computeDynamicErrorRate(syncData, mistakes);
-  const nextOpeningToDrill =
-    openings.find((o) => !o.locked && o.isDue) ??
-    openings.find((o) => !o.locked && o.masteryPct < 85);
+  const scopedMistakes = useMemo(() => {
+    if (scope === "otb") {
+      return mistakes.filter((m) => m.sourceType === "study");
+    }
+    if (scope === "online") {
+      return mistakes.filter((m) => m.sourceType === "online");
+    }
+    return mistakes;
+  }, [mistakes, scope]);
 
-  const otbGap =
-    otb.rating !== null && otb.targetRating !== null
-      ? Math.max(0, otb.targetRating - otb.rating)
-      : null;
+  const unresolvedMistakes = useMemo(
+    () => scopedMistakes.filter((m) => !m.solved),
+    [scopedMistakes],
+  );
+
+  const nextOpeningToDrill = useMemo(
+    () =>
+      openings.find((o) => !o.locked && o.isDue) ??
+      openings.find((o) => !o.locked && o.masteryPct < 85) ??
+      openings[0],
+    [openings],
+  );
+
+  const topMasteredOpening = useMemo(() => {
+    if (openings.length === 0) return null;
+    return [...openings].sort((a, b) => b.masteryPct - a.masteryPct)[0];
+  }, [openings]);
+
+  // Derive Phase Accuracy & Time-Pressure metrics from real synced games + mistakes
+  const phaseMetrics = useMemo(() => {
+    const moveNumOf = (m: MistakePuzzleItem) => {
+      const parsed = Number.parseInt(m.fen.split(" ")[5] ?? "18", 10);
+      return Number.isFinite(parsed) ? parsed : 18;
+    };
+    const openingErrs = scopedMistakes.filter((m) => moveNumOf(m) <= 12).length;
+    const midErrs = scopedMistakes.filter((m) => {
+      const n = moveNumOf(m);
+      return n > 12 && n <= 30;
+    }).length;
+    const endErrs = scopedMistakes.filter((m) => moveNumOf(m) > 30).length;
+    const totalGames = Math.max(
+      1,
+      (scope !== "otb" ? (syncData?.recent_games?.length ?? 0) : 0) +
+        (scope !== "online" ? otbGames.length : 0),
+    );
+    const hasReal = scopedMistakes.length > 0 || (syncData?.recent_games?.length ?? 0) > 0;
+    const openingAcc = hasReal
+      ? Math.max(52, Math.min(97, Math.round(94 - (openingErrs / totalGames) * 14)))
+      : 92;
+    const middleAcc = hasReal
+      ? Math.max(48, Math.min(94, Math.round(86 - (midErrs / totalGames) * 15)))
+      : 74;
+    const endAcc = hasReal
+      ? Math.max(45, Math.min(94, Math.round(84 - (endErrs / totalGames) * 18)))
+      : 66;
+    const lateBlunderShare =
+      scopedMistakes.length > 0
+        ? Math.min(
+            95,
+            Math.round(
+              (scopedMistakes.filter((m) => moveNumOf(m) >= 22).length /
+                scopedMistakes.length) *
+                100,
+            ),
+          )
+        : 58;
+    return { openingAcc, middleAcc, endAcc, lateBlunderShare, hasReal };
+  }, [scopedMistakes, scope, syncData, otbGames.length]);
+
+  // Derive 5-axis Tactical Blind-Spot Radar from real mistake motifs
+  const radarData = useMemo((): {
+    axes: RadarAxis[];
+    riskHeadline: string;
+    hasRealData: boolean;
+  } => {
+    if (scopedMistakes.length === 0) {
+      return {
+        axes: [
+          { label: "Hanging Pieces", score: 62 },
+          { label: "Back-Rank", score: 48 },
+          { label: "Pins & Skewers", score: 52 },
+          { label: "Calculation Depth", score: 74 },
+          { label: "Weak Squares", score: 44 },
+        ],
+        riskHeadline: "Calculation Cutoff (Baseline)",
+        hasRealData: false,
+      };
+    }
+    const counts = {
+      hanging: 0,
+      backRank: 0,
+      pins: 0,
+      calc: 0,
+      weak: 0,
+    };
+    for (const m of scopedMistakes) {
+      const text = `${m.opening ?? ""} ${m.coachExplanation ?? ""} ${m.severity}`.toLowerCase();
+      if (text.includes("hang") || text.includes("undefended") || text.includes("blunder")) {
+        counts.hanging += 1;
+      } else if (text.includes("back") || text.includes("mate") || text.includes("king")) {
+        counts.backRank += 1;
+      } else if (text.includes("pin") || text.includes("skewer") || text.includes("fork")) {
+        counts.pins += 1;
+      } else if (text.includes("square") || text.includes("pawn") || text.includes("endgame")) {
+        counts.weak += 1;
+      } else {
+        counts.calc += 1;
+      }
+    }
+    const maxCount = Math.max(1, ...Object.values(counts));
+    const toScore = (n: number) => Math.round(28 + (n / maxCount) * 66);
+    const axes: RadarAxis[] = [
+      { label: "Hanging Pieces", score: toScore(counts.hanging) },
+      { label: "Back-Rank", score: toScore(counts.backRank) },
+      { label: "Pins & Skewers", score: toScore(counts.pins) },
+      { label: "Calculation Depth", score: toScore(counts.calc) },
+      { label: "Weak Squares", score: toScore(counts.weak) },
+    ];
+    const highest = [...axes].sort((a, b) => b.score - a.score)[0];
+    return {
+      axes,
+      riskHeadline: `${highest.label} (${highest.score >= 70 ? "High" : "Moderate"})`,
+      hasRealData: true,
+    };
+  }, [scopedMistakes]);
 
   type RecentRow =
     | { kind: "otb"; key: string; sortAt: number; game: SavedWorkbenchGame }
     | { kind: "lichess"; key: string; sortAt: number; game: SyncedLichessGame };
 
-  const recentRows: RecentRow[] = [
-    ...otbGames.map(
-      (g): RecentRow => ({
-        kind: "otb",
-        key: `otb-${g.id}`,
-        sortAt: Date.parse(g.savedAt) || 0,
-        game: g,
-      }),
-    ),
-    ...(syncData?.recent_games ?? []).map(
-      (g): RecentRow => ({
-        kind: "lichess",
-        key: `li-${g.id}`,
-        sortAt: g.created_at || 0,
-        game: g,
-      }),
-    ),
-  ]
-    .sort((a, b) => b.sortAt - a.sortAt)
-    .slice(0, 5);
+  const recentRows = useMemo(() => {
+    const otbItems: RecentRow[] =
+      scope === "online"
+        ? []
+        : otbGames.map((g) => ({
+            kind: "otb",
+            key: `otb-${g.id}`,
+            sortAt: Date.parse(g.savedAt) || 0,
+            game: g,
+          }));
+    const onlineItems: RecentRow[] =
+      scope === "otb"
+        ? []
+        : (syncData?.recent_games ?? []).map((g) => ({
+            kind: "lichess",
+            key: `li-${g.id}`,
+            sortAt: g.created_at || 0,
+            game: g,
+          }));
+    return [...otbItems, ...onlineItems]
+      .sort((a, b) => b.sortAt - a.sortAt)
+      .slice(0, 5);
+  }, [scope, otbGames, syncData]);
 
-  const queueMistakes = mistakes.slice(0, 4);
-  const firstActionableId =
-    queueMistakes.find((m) => !m.solved)?.id ??
-    (nextOpeningToDrill ? `drill-${nextOpeningToDrill.id}` : null);
+  const topPhase =
+    phaseMetrics.openingAcc >= phaseMetrics.middleAcc &&
+    phaseMetrics.openingAcc >= phaseMetrics.endAcc
+      ? `Opening Accuracy ${phaseMetrics.openingAcc}%`
+      : phaseMetrics.middleAcc >= phaseMetrics.endAcc
+        ? `Middlegame Accuracy ${phaseMetrics.middleAcc}%`
+        : `Endgame Accuracy ${phaseMetrics.endAcc}%`;
 
-  const kpiCell = "min-w-0 px-3.5 py-3 sm:px-5 sm:py-3.5 border-slate-200";
-  const kpiLabel =
-    "text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-500";
-  const kpiValue =
-    "font-mono text-xl sm:text-2xl font-bold tracking-tight text-[#0B0F1A]";
-  const kpiSub = "mt-0.5 truncate text-[11px] text-slate-500";
+  const weakestPhase =
+    phaseMetrics.endAcc <= phaseMetrics.middleAcc &&
+    phaseMetrics.endAcc <= phaseMetrics.openingAcc
+      ? `Endgame Accuracy ${phaseMetrics.endAcc}%`
+      : phaseMetrics.middleAcc <= phaseMetrics.openingAcc
+        ? `Middlegame Accuracy ${phaseMetrics.middleAcc}%`
+        : `Opening Accuracy ${phaseMetrics.openingAcc}%`;
+
+  const primaryOpponent = watchlist[0] ?? null;
 
   return (
-    <AppShell section="dashboard" breadcrumb="Dashboard">
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-        {/* Header: single primary action */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Competitive Training Hub
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Ratings, today&apos;s drills, and repertoire progress at a glance.
-            </p>
-          </div>
-          <Link
-            href={unresolvedMistakes.length > 0 ? "/mistakes" : "/studies"}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl bg-[#4338CA] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3] sm:self-auto"
-          >
-            {unresolvedMistakes.length > 0
-              ? `Start Daily Queue (${unresolvedMistakes.length}) →`
-              : "Import Lichess Studies →"}
-          </Link>
-        </div>
+    <AppShell section="dashboard" breadcrumb="Dashboard" surface="dark">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        {/* (1) Country-Aware Executive KPI Bar (UX Spec §4 / Wireframe 03) */}
+        <ExecutiveKpiBar
+          fideRating={fideEntry.rating}
+          domesticFedLabel="CFC"
+          domesticRating={cfcEntry.rating}
+          tpr30d={syncData?.internal_tpr ?? null}
+          lichessRating={lichessPrimary}
+          lichessProg={lichessProg}
+          chesscomRating={null}
+          tierLabel="Tournament Ready"
+          onEditOtb={() => setEditingOtb((v) => !v)}
+        />
 
-        {/* (a) Unified KPI bar */}
-        <section
-          aria-label="Unified Elo and Performance KPIs"
-          className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs xl:grid-cols-4"
-        >
-          {/* OTB */}
-          <div className={kpiCell}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={kpiLabel}>OTB Rating ({otb.federation})</span>
-              <button
-                type="button"
-                onClick={() => setEditingOtb((v) => !v)}
-                className="rounded px-1.5 text-[11px] font-semibold text-[#4338CA] hover:bg-indigo-50"
-              >
-                {editingOtb ? "Close" : otb.rating !== null ? "Edit" : "Set"}
-              </button>
+        {/* Inline OTB Federation Lookup Drawer */}
+        {editingOtb && (
+          <VyuhamCard className="p-4 sm:p-5" highlight>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#334155]">
+              <div>
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Link Official OTB Rating (CFC / FIDE)
+                </h2>
+                <p className="text-xs text-[#94A3B8]">
+                  Verify your national or FIDE ID to populate your Executive KPI Strip.
+                </p>
+              </div>
+              <SegmentedControl
+                options={[
+                  { id: "CFC", label: "CFC (Canada)" },
+                  { id: "FIDE", label: "FIDE" },
+                ]}
+                value={otbDraftFed}
+                onChange={switchOtbFederation}
+              />
             </div>
-            {editingOtb ? (
-              <form onSubmit={saveOtbInline} className="mt-1.5 space-y-1.5">
-                <div className="flex gap-1">
-                  <select
-                    aria-label="Federation"
-                    value={otbDraftFed}
-                    onChange={(e) =>
-                      switchOtbFederation(e.target.value as "CFC" | "FIDE")
-                    }
-                    className="rounded-md border border-slate-300 px-1 py-0.5 text-xs font-semibold"
-                  >
-                    <option value="CFC">CFC</option>
-                    <option value="FIDE">FIDE</option>
-                  </select>
+
+            <form onSubmit={saveOtbInline} className="mt-4 grid gap-3 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
+                  {otbDraftFed} ID
+                </label>
+                <div className="flex gap-1.5">
                   <input
                     type="text"
-                    inputMode="numeric"
-                    aria-label={`${otbDraftFed} player ID`}
                     value={otbDraftId}
-                    onChange={(e) => {
-                      setOtbDraftId(e.target.value);
-                      setOtbVerifiedName(null);
-                      setOtbNameMismatch(false);
-                      setOtbOwnershipConfirmed(false);
-                    }}
-                    placeholder={`${otbDraftFed} ID`}
-                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
+                    onChange={(e) => setOtbDraftId(e.target.value)}
+                    placeholder={otbDraftFed === "CFC" ? "e.g. 176542" : "FIDE ID"}
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
-                  <button
-                    type="button"
+                  <SlateButton
+                    onClick={fetchOtbById}
                     disabled={otbLookupBusy}
-                    onClick={() => void fetchOtbById()}
-                    className="shrink-0 rounded-md bg-[#4338CA] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#3730A3] disabled:opacity-60"
+                    className="shrink-0"
                   >
                     {otbLookupBusy ? "…" : "Fetch"}
-                  </button>
+                  </SlateButton>
                 </div>
-
-                {otbVerifiedName && (
-                  <div
-                    className={`rounded-md px-2 py-1 text-[11px] leading-snug ${
-                      otbNameMismatch
-                        ? "border border-amber-300 bg-amber-50 text-amber-900"
-                        : "border border-emerald-200 bg-emerald-50 text-emerald-900"
-                    }`}
-                  >
-                    <p className="font-semibold">
-                      {otbNameMismatch ? "⚠️ " : "✓ "}
-                      {otbDraftFed}: {otbVerifiedName}
-                    </p>
-                    {otbNameMismatch && (
-                      <label className="mt-1 flex cursor-pointer items-start gap-1.5 text-[10px]">
-                        <input
-                          type="checkbox"
-                          checked={otbOwnershipConfirmed}
-                          onChange={(e) =>
-                            setOtbOwnershipConfirmed(e.target.checked)
-                          }
-                          className="mt-0.5 accent-[#4338CA]"
-                        />
-                        <span>
-                          Name differs from your profile ({profileDisplayName}). Confirm this is your ID.
-                        </span>
-                      </label>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    aria-label="Current OTB rating"
-                    value={otbDraftRating}
-                    readOnly={Boolean(otbVerifiedName && otbDraftRating)}
-                    onChange={(e) => setOtbDraftRating(e.target.value)}
-                    placeholder="Rating"
-                    title={
-                      otbVerifiedName && otbDraftRating
-                        ? `Verified from ${otbDraftFed} (click Clear to remove)`
-                        : "Enter rating manually or click Fetch"
-                    }
-                    className={`min-w-0 flex-1 rounded-md border px-1.5 py-0.5 font-mono text-xs ${
-                      otbVerifiedName && otbDraftRating
-                        ? "border-slate-200 bg-slate-100 text-slate-600"
-                        : "border-slate-300"
-                    }`}
-                  />
-                  <input
-                    type="number"
-                    aria-label="Target OTB rating"
-                    value={otbDraftTarget}
-                    onChange={(e) => setOtbDraftTarget(e.target.value)}
-                    placeholder="Goal"
-                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 font-mono text-xs"
-                  />
-                  <button
-                    type="submit"
-                    disabled={otbNameMismatch && !otbOwnershipConfirmed}
-                    className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                  {(otb.rating !== null || otb.playerId || otbDraftId || otbDraftRating) && (
-                    <button
-                      type="button"
-                      onClick={clearOtbRating}
-                      title="Delete saved OTB ID and rating"
-                      className="shrink-0 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {otbLookupError && (
-                  <p className="text-[11px] leading-snug text-rose-600">
-                    {otbLookupError}
-                  </p>
-                )}
-              </form>
-            ) : (
-              <>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className={kpiValue}>{otb.rating ?? "—"}</span>
-                  {otb.targetRating !== null && (
-                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-[#F59E0B]/40">
-                      Goal {otb.targetRating}
-                    </span>
-                  )}
-                </div>
-                <p className={kpiSub}>
-                  {otb.rating === null
-                    ? "Click Set to fetch by CFC / FIDE ID"
-                    : otbGap !== null && otbGap > 0
-                      ? `${otbGap} pts to ${otb.federation} goal`
-                      : otb.playerId
-                        ? `${otb.federation} #${otb.playerId}${otb.playerName ? ` · ${otb.playerName}` : ""}`
-                        : `${otb.federation} rating active`}
-                </p>
-              </>
-            )}
-          </div>
-
-          {/* Lichess */}
-          <div className={`${kpiCell} border-l`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={kpiLabel}>Lichess Live</span>
-              {syncData?.username && (
-                <span className="truncate font-mono text-[11px] text-slate-400">
-                  @{syncData.username}
-                </span>
-              )}
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className={kpiValue}>{lichessPrimary ?? "—"}</span>
-              {lichessPrimary !== null && lichessProg !== 0 && (
-                <span
-                  className={`font-mono text-[11px] font-bold ${
-                    lichessProg > 0 ? "text-emerald-600" : "text-rose-600"
-                  }`}
-                >
-                  {lichessProg > 0 ? `+${lichessProg}` : lichessProg}
-                </span>
-              )}
-            </div>
-            <p className={kpiSub}>
-              {syncData
-                ? `Classical ${syncData.classical.rating ?? "—"} · Tactics ${syncData.puzzle.rating ?? "—"}`
-                : "Connect your Lichess handle in the top bar"}
-            </p>
-          </div>
-
-          {/* TPR */}
-          <div className={`${kpiCell} border-t xl:border-l xl:border-t-0`}>
-            <span className={kpiLabel}>Internal TPR</span>
-            <div className="mt-1">
-              <span className={kpiValue}>{internalTpr ?? "—"}</span>
-            </div>
-            <p className={kpiSub}>
-              {syncData
-                ? `${syncData.wins}W · ${syncData.draws}D · ${syncData.losses}L (${syncData.total_games} games)`
-                : "Sync Lichess games to calculate TPR"}
-            </p>
-          </div>
-
-          {/* Error rate */}
-          <div className={`${kpiCell} border-l border-t xl:border-t-0`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={kpiLabel}>Blunder &amp; Error Rate</span>
-              {unresolvedMistakes.length > 0 && (
-                <span className="font-mono text-[10px] font-bold text-amber-700">
-                  {unresolvedMistakes.length} queued
-                </span>
-              )}
-            </div>
-            <div className="mt-1">
-              <span className={kpiValue}>{errorRateText ?? "—"}</span>
-            </div>
-            <p className={kpiSub}>
-              {mistakes.length > 0
-                ? `${solvedCount} of ${mistakes.length} errors resolved`
-                : "Import annotated studies or analyzed games"}
-            </p>
-          </div>
-        </section>
-
-        <div className="grid items-start gap-5 lg:grid-cols-12">
-          {/* (b) Queue */}
-          <section
-            aria-label="Today's Mistake-to-Puzzle and Opening Drill Queue"
-            className="min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-7"
-          >
-            <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
-              <h2 className="min-w-0 truncate text-sm font-bold tracking-tight text-[#0B0F1A]">
-                Today&apos;s Mistake-to-Puzzle &amp; Drill Queue
-              </h2>
-              {mistakes.length > 0 && (
-                <Link
-                  href="/mistakes"
-                  className="shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
-                >
-                  View all ({mistakes.length}) →
-                </Link>
-              )}
-            </div>
-
-            {mistakes.length === 0 && !nextOpeningToDrill ? (
-              <div className="border-t border-slate-100 px-4 py-8 text-center sm:px-5">
-                <p className="text-sm font-semibold text-slate-800">
-                  Your training queue is empty
-                </p>
-                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-                  Connect your Lichess handle and sync from the top bar, or
-                  import an annotated study, to turn mistakes into daily drills.
-                </p>
-                <Link
-                  href="/studies"
-                  className="mt-3 inline-flex text-xs font-semibold text-[#4338CA] hover:underline"
-                >
-                  Import Lichess Studies →
-                </Link>
               </div>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100">
-                {queueMistakes.map((item) => {
-                  const primary = item.id === firstActionableId;
-                  return (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 sm:px-5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${
-                              item.solved
-                                ? "bg-emerald-50 text-emerald-700"
-                                : item.severity === "blunder"
-                                  ? "bg-rose-50 text-rose-700"
-                                  : item.severity === "mistake"
-                                    ? "bg-amber-50 text-amber-800"
-                                    : "bg-indigo-50 text-[#4338CA]"
-                            }`}
-                          >
-                            {item.solved ? "Resolved" : item.severity}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-px text-[9px] font-bold uppercase ${
-                              item.sourceType === "study"
-                                ? "bg-violet-50 text-violet-800 ring-1 ring-violet-200/80"
-                                : "bg-indigo-50 text-[#4338CA] ring-1 ring-indigo-200/70"
-                            }`}
-                          >
-                            {item.sourceType === "study"
-                              ? "Study"
-                              : `Online · ${
-                                  item.sourceDetail
-                                    ? item.sourceDetail.charAt(0).toUpperCase() +
-                                      item.sourceDetail.slice(1)
-                                    : "Lichess"
-                                }`}
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-400">
-                            {item.eco}
-                          </span>
-                          <span className="truncate text-xs font-semibold text-slate-900">
-                            {item.opening}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                          Played{" "}
-                          <span className="font-mono font-semibold text-rose-700">
-                            {formatFigurineSan(item.playedSan)}
-                          </span>
-                          {item.evalBeforeAfter ? ` (${item.evalBeforeAfter})` : ""}
-                          {" · "}
-                          {item.sourceGame}
-                        </p>
-                      </div>
-                      <Link
-                        href={`/mistakes?id=${encodeURIComponent(item.id)}`}
-                        className={
-                          primary
-                            ? "shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
-                            : "shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
-                        }
-                      >
-                        {item.solved ? "Review →" : "Solve →"}
-                      </Link>
-                    </li>
-                  );
-                })}
-
-                {nextOpeningToDrill && (
-                  <li className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 sm:px-5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="shrink-0 rounded bg-amber-50 px-1.5 py-px text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                          Opening Drill
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-400">
-                          {nextOpeningToDrill.eco}
-                        </span>
-                        <span className="truncate text-xs font-semibold text-slate-900">
-                          {nextOpeningToDrill.name}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                        Mastery {nextOpeningToDrill.masteryPct}% · reach 85% to
-                        unlock the next gate
-                      </p>
-                    </div>
-                    <Link
-                      href={`/openings?node=${encodeURIComponent(nextOpeningToDrill.id)}`}
-                      className={
-                        firstActionableId === `drill-${nextOpeningToDrill.id}`
-                          ? "shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3]"
-                          : "shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
-                      }
-                    >
-                      Drill →
-                    </Link>
-                  </li>
-                )}
-              </ul>
-            )}
-          </section>
-
-          {/* (c) Opening Mastery */}
-          <section
-            aria-label="Opening Mastery"
-            className="min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-2xs lg:col-span-5"
-          >
-            <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
-              <h2 className="min-w-0 truncate text-sm font-bold tracking-tight text-[#0B0F1A]">
-                Opening Mastery
-              </h2>
-              <Link
-                href="/openings"
-                className="shrink-0 text-xs font-semibold text-[#4338CA] hover:underline"
-              >
-                Opening Tree →
-              </Link>
-            </div>
-
-            {openings.length === 0 ? (
-              <div className="border-t border-slate-100 px-5 py-8 text-center">
-                <p className="text-xs font-semibold text-slate-700">
-                  No opening lines indexed yet
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Sync games or import a study/OTB game to build your repertoire.
-                </p>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
+                  Player Name
+                </label>
+                <input
+                  type="text"
+                  value={otbDraftName}
+                  onChange={(e) => setOtbDraftName(e.target.value)}
+                  placeholder="Official Name"
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                />
               </div>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100">
-                {openings.slice(0, 6).map((node) => {
-                  const isGold = !node.locked && node.masteryPct >= 85;
-                  const stageMeta = getOpeningStageMeta(node.gate);
-                  const row = (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="font-mono text-[10px] font-bold text-slate-400">
-                            {node.eco}
-                          </span>
-                          <span
-                            className={`truncate text-xs font-semibold ${
-                              node.locked ? "text-slate-400" : "text-slate-900"
-                            }`}
-                          >
-                            {node.name}
-                          </span>
-                        </div>
-                        <span
-                          title={isGold ? getOpeningStageMeta(2).tooltip : stageMeta.tooltip}
-                          className={`shrink-0 font-mono text-[11px] font-bold ${
-                            node.locked
-                              ? "text-slate-400"
-                              : isGold
-                                ? "text-amber-600"
-                                : "text-[#4338CA]"
-                          }`}
-                        >
-                          {node.locked
-                            ? `🔒 ${stageMeta.label}`
-                            : isGold
-                              ? `★ ${node.masteryPct}%`
-                              : `${node.masteryPct}%`}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            node.locked
-                              ? "bg-slate-300"
-                              : isGold
-                                ? "bg-[#F59E0B]"
-                                : "bg-[#4338CA]"
-                          }`}
-                          style={{
-                            width: `${Math.max(node.masteryPct, node.locked ? 0 : 3)}%`,
-                          }}
-                        />
-                      </div>
-                    </>
-                  );
-                  return (
-                    <li key={node.id}>
-                      {node.locked ? (
-                        <div className="px-5 py-2.5" title={node.gateTitle}>
-                          {row}
-                        </div>
-                      ) : (
-                        <Link
-                          href={`/openings?node=${encodeURIComponent(node.id)}`}
-                          title={node.gateTitle}
-                          className="block px-5 py-2.5 transition-colors hover:bg-slate-50"
-                        >
-                          {row}
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
+                  Rating
+                </label>
+                <input
+                  type="number"
+                  value={otbDraftRating}
+                  onChange={(e) => setOtbDraftRating(e.target.value)}
+                  placeholder="1842"
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
+                  Target Rating
+                </label>
+                <input
+                  type="number"
+                  value={otbDraftTarget}
+                  onChange={(e) => setOtbDraftTarget(e.target.value)}
+                  placeholder="2000"
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                />
+              </div>
+
+              {otbNameMismatch && otbVerifiedName && (
+                <label className="sm:col-span-4 flex items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FBBF24]">
+                  <input
+                    type="checkbox"
+                    checked={otbOwnershipConfirmed}
+                    onChange={(e) => setOtbOwnershipConfirmed(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#F59E0B]"
+                  />
+                  <span>
+                    Confirm <strong>{otbVerifiedName}</strong> is my own {otbDraftFed} record.
+                  </span>
+                </label>
+              )}
+
+              {otbLookupError && (
+                <p className="sm:col-span-4 text-xs font-medium text-[#F87171]">
+                  {otbLookupError}
+                </p>
+              )}
+
+              <div className="sm:col-span-4 flex items-center justify-end gap-2">
+                <SlateButton onClick={() => setEditingOtb(false)}>
+                  Cancel
+                </SlateButton>
+                <GoldButton type="submit">Save OTB Rating</GoldButton>
+              </div>
+            </form>
+          </VyuhamCard>
+        )}
+
+        {/* Mobile Zero-Endless-Scroll Sub-Tabs (UX Spec §5.1) */}
+        <div className="md:hidden">
+          <SegmentedControl
+            className="grid w-full grid-cols-3"
+            options={[
+              { id: "summary", label: "Summary" },
+              { id: "analytics", label: "Analytics" },
+              { id: "games", label: "Watchlist" },
+            ]}
+            value={mobileTab}
+            onChange={setMobileTab}
+          />
         </div>
 
-        {/* (d) Recent Games — 5 most recent */}
-        <section
-          aria-label="Recent Games"
-          className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs"
+        {/* (2) Hero Module: Player Strengths, Weaknesses & Focus Areas (Wireframe 03) */}
+        <div className={mobileTab === "summary" ? "block" : "hidden md:block"}>
+          <VyuhamCard className="p-4 sm:p-6">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
+                  </svg>
+                </span>
+                <h1 className="text-base font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+                  Player Strengths, Weaknesses &amp; Focus Areas
+                </h1>
+              </div>
+
+              <SegmentedControl
+                options={[
+                  { id: "all", label: "All Games" },
+                  { id: "otb", label: "OTB Games" },
+                  { id: "online", label: "Online" },
+                ]}
+                value={scope}
+                onChange={setScope}
+              />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-3">
+              {/* Column 1: Core Strengths */}
+              <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Core Strengths
+                </h2>
+                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Top Phase:</strong> {topPhase}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Best Repertoire Line:</strong>{" "}
+                      {topMasteredOpening
+                        ? `${topMasteredOpening.eco} ${topMasteredOpening.name} (${topMasteredOpening.masteryPct}% mastered)`
+                        : "Import a Study to track line mastery"}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Solved Drills:</strong>{" "}
+                      {scopedMistakes.filter((m) => m.solved).length} pattern transfers cleared
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Offline Readiness:</strong>{" "}
+                      {watchlist.length} opponent{watchlist.length === 1 ? "" : "s"} &amp; {openings.length} lines cached locally
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Column 2: Primary Weaknesses */}
+              <div className="rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Primary Weaknesses
+                </h2>
+                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Weakest Phase:</strong> {weakestPhase}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Late-Game Vulnerability:</strong>{" "}
+                      {phaseMetrics.lateBlunderShare}% of errors occur after move 22
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Primary Risk Index:</strong>{" "}
+                      {radarData.riskHeadline}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span>
+                      <strong className="text-[#F8FAFC]">Pending Mistake Queue:</strong>{" "}
+                      {unresolvedMistakes.length} unresolved tactical error{unresolvedMistakes.length === 1 ? "" : "s"}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Column 3: Today's 3 Focus Actions */}
+              <div className="rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Today&apos;s 3 Focus Actions
+                </h2>
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                    <p className="min-w-0 truncate text-xs font-medium text-[#F8FAFC]">
+                      1. Fix {unresolvedMistakes.length || 3} Blunders (Due Today)
+                    </p>
+                    <Link
+                      href="/mistakes"
+                      className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                    >
+                      Practice Set →
+                    </Link>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                    <p className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]">
+                      2.{" "}
+                      {nextOpeningToDrill
+                        ? `Drill ${nextOpeningToDrill.eco} ${nextOpeningToDrill.name}`
+                        : "Drill Opening Repertoire"}
+                    </p>
+                    <Link
+                      href="/openings"
+                      className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-xs font-semibold text-[#F8FAFC] transition-colors hover:bg-[#334155]"
+                    >
+                      Start Drill →
+                    </Link>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                    <p className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]">
+                      3.{" "}
+                      {primaryOpponent
+                        ? `Prep vs @${primaryOpponent.opponentName}`
+                        : "Scout Upcoming Tournament Opponent"}
+                    </p>
+                    <Link
+                      href="/prep"
+                      className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-xs font-semibold text-[#F8FAFC] transition-colors hover:bg-[#334155]"
+                    >
+                      Open Scout →
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </VyuhamCard>
+        </div>
+
+        {/* (3) Bottom 3-Column Analytical Row (Wireframe 03) */}
+        <div className="grid gap-5 lg:grid-cols-3">
+          {/* Card A: Phase Accuracy & Time Pressure */}
+          <VyuhamCard
+            className={`p-5 ${
+              mobileTab === "analytics" ? "block" : "hidden md:block"
+            }`}
+          >
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[#F59E0B]" aria-hidden="true">◎</span>
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Phase Accuracy &amp; Time Pressure
+                </h2>
+              </div>
+              {!phaseMetrics.hasReal && (
+                <StatusPill tone="slate">Baseline</StatusPill>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                  <span className="font-semibold text-[#F8FAFC]">
+                    Opening: {phaseMetrics.openingAcc}%
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-emerald-400">
+                    {phaseMetrics.openingAcc}%
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                  <div
+                    className="h-full rounded-full bg-[#10B981] transition-all"
+                    style={{ width: `${phaseMetrics.openingAcc}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                  <span className="font-semibold text-[#F8FAFC]">
+                    Middlegame: {phaseMetrics.middleAcc}%
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#FBBF24]">
+                    {phaseMetrics.middleAcc}%
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                  <div
+                    className="h-full rounded-full bg-[#F59E0B] transition-all"
+                    style={{ width: `${phaseMetrics.middleAcc}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                  <span className="font-semibold text-[#F8FAFC]">
+                    Endgame: {phaseMetrics.endAcc}%
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#F87171]">
+                    {phaseMetrics.endAcc}%
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                  <div
+                    className="h-full rounded-full bg-[#EF4444] transition-all"
+                    style={{ width: `${phaseMetrics.endAcc}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <div className="mb-1.5 flex items-baseline justify-between text-xs">
+                  <span className="font-semibold text-[#F8FAFC]">
+                    Late-Game Errors (Move 22+): {phaseMetrics.lateBlunderShare}%
+                  </span>
+                  <span className="text-[#F59E0B]" aria-hidden="true">⚠</span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                  <div
+                    className="h-full rounded-full bg-[#F59E0B] transition-all"
+                    style={{ width: `${phaseMetrics.lateBlunderShare}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </VyuhamCard>
+
+          {/* Card B: Tactical Blind-Spot Analysis Radar */}
+          <VyuhamCard
+            className={`p-5 ${
+              mobileTab === "analytics" ? "block" : "hidden md:block"
+            }`}
+          >
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-[#F59E0B]" aria-hidden="true">⚠</span>
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
+                Tactical Blind-Spot Analysis
+              </h2>
+            </div>
+            <TacticalRadarChart
+              axes={radarData.axes}
+              riskHeadline={radarData.riskHeadline}
+              hasRealData={radarData.hasRealData}
+            />
+          </VyuhamCard>
+
+          {/* Card C: Pre-Round Tournament Watchlist (Live IndexedDB Watchlist) */}
+          <VyuhamCard
+            className={`flex flex-col justify-between p-5 ${
+              mobileTab === "games" ? "block" : "hidden md:block"
+            }`}
+          >
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#F59E0B]" aria-hidden="true">🎯</span>
+                  <h2 className="text-sm font-bold text-[#F8FAFC]">
+                    Pre-Round Tournament Watchlist
+                  </h2>
+                </div>
+                <StatusPill tone="success">Offline Ready</StatusPill>
+              </div>
+
+              {watchlist.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 p-4 text-center">
+                  <p className="text-xs font-semibold text-[#F8FAFC]">
+                    No opponents pinned yet
+                  </p>
+                  <p className="mt-1 text-xs text-[#94A3B8]">
+                    Scout your section pairings in Tournament Prep to cache dossiers for zero-Wi-Fi hall review.
+                  </p>
+                  <Link
+                    href="/prep"
+                    className="mt-3 inline-flex min-h-[38px] items-center rounded-xl bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                  >
+                    Scout First Opponent →
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {watchlist.slice(0, 3).map((entry, idx) => {
+                    const p = entry.payload as {
+                      ratings?: { rapid?: number | null; classical?: number | null; blitz?: number | null };
+                      as_white?: { eco: string; name: string }[];
+                      as_black?: { eco: string; name: string }[];
+                    } | null;
+                    const cachedRating =
+                      p?.ratings?.classical ?? p?.ratings?.rapid ?? p?.ratings?.blitz ?? null;
+                    const topOp = p?.as_white?.[0] ?? p?.as_black?.[0] ?? null;
+                    return (
+                      <div
+                        key={entry.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                            {idx + 1}. @{entry.opponentName}
+                            {cachedRating ? (
+                              <span className="ml-1 font-mono font-normal text-[#94A3B8]">
+                                ({cachedRating})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="truncate text-[11px] text-[#94A3B8]">
+                            {entry.platform === "lichess" ? "Lichess" : "Chess.com"} ·{" "}
+                            {topOp ? `${topOp.eco} ${topOp.name}` : "Dossier cached"}
+                          </p>
+                        </div>
+                        <Link
+                          href="/prep"
+                          className="shrink-0 rounded-lg border border-[#475569] bg-[#1E293B] px-2.5 py-1.5 text-[11px] font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                        >
+                          Review Prep →
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <p className="mt-4 border-t border-[#334155] pt-3 text-[11px] text-[#94A3B8]">
+              {watchlist.length} Opponent{watchlist.length === 1 ? "" : "s"} Cached Offline · Built-in Analysis Engine Ready
+            </p>
+          </VyuhamCard>
+        </div>
+
+        {/* (4) Compact Recent Games Strip */}
+        <VyuhamCard
+          className={`p-4 sm:p-5 ${
+            mobileTab === "games" ? "block" : "hidden md:block"
+          }`}
         >
-          <div className="flex items-center justify-between gap-2 px-5 pb-3 pt-4">
-            <h2 className="text-sm font-bold tracking-tight text-[#0B0F1A]">
-              Recent Games
-            </h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
+                Recent Games ({scope === "all" ? "All Sources" : scope === "otb" ? "OTB" : "Online"})
+              </h2>
+              <p className="text-xs text-[#94A3B8]">
+                Click any game to launch Analysis Studio with move-by-move engine evaluation.
+              </p>
+            </div>
             <Link
               href="/games"
-              className="text-xs font-semibold text-[#4338CA] hover:underline"
+              className="text-xs font-semibold text-[#FBBF24] hover:underline"
             >
-              View all →
+              Open Full Ledger →
             </Link>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-y border-slate-100 bg-slate-50/60 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">Result</th>
-                  <th className="px-2 py-2 sm:px-3">Opponent</th>
-                  <th className="px-2 py-2 sm:px-3">Opening</th>
-                  <th className="hidden px-3 py-2 sm:table-cell">Format</th>
-                  <th className="hidden px-3 py-2 md:table-cell">Date</th>
-                  <th className="py-2 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
-                    <span className="sr-only">Action</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {recentRows.map((row) =>
-                  row.kind === "otb" ? (
-                    <tr key={row.key} className="hover:bg-slate-50">
-                      <td className="py-2.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
-                        <span className="font-mono text-[11px] font-bold text-amber-700">
-                          {row.game.result}
-                        </span>
-                      </td>
-                      <td className="max-w-[9rem] truncate px-2 py-2.5 font-semibold text-slate-900 sm:max-w-none sm:px-3">
-                        {row.game.white} vs. {row.game.black}
-                      </td>
-                      <td className="max-w-[8rem] truncate px-2 py-2.5 text-slate-600 sm:max-w-[16rem] sm:px-3">
-                        {row.game.title}
-                      </td>
-                      <td className="hidden px-3 py-2.5 sm:table-cell">
-                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/40">
-                          OTB
-                        </span>
-                      </td>
-                      <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
-                        {row.game.date}
-                      </td>
-                      <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
-                        <button
-                          type="button"
-                          onClick={() => openOtbGameInStudio(row.game)}
-                          className="font-semibold text-[#4338CA] hover:underline"
-                        >
-                          Review ↗
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr key={row.key} className="hover:bg-slate-50">
-                      <td className="py-2.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
-                        <span
-                          className={`text-[11px] font-bold uppercase ${
-                            row.game.result_for_user === "win"
-                              ? "text-emerald-600"
-                              : row.game.result_for_user === "loss"
-                                ? "text-rose-600"
-                                : "text-slate-500"
-                          }`}
-                        >
-                          {row.game.result_for_user}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2.5 sm:px-3">
-                        <div className="flex items-center gap-1.5 sm:gap-2">
-                          <span
-                            title={`Played as ${row.game.user_color}`}
-                            className={`h-2.5 w-2.5 shrink-0 rounded-xs border ${
-                              row.game.user_color === "white"
-                                ? "border-slate-300 bg-white"
-                                : "border-slate-900 bg-slate-900"
-                            }`}
-                          />
-                          <span className="max-w-[6.5rem] truncate font-semibold text-slate-900 sm:max-w-none">
-                            {row.game.opponent_name}
-                          </span>
-                          {row.game.opponent_rating && (
-                            <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
-                              {row.game.opponent_rating}
+          {recentRows.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/50 py-6 text-center text-xs text-[#94A3B8]">
+              No games in this scope yet. Connect Lichess above or use{" "}
+              <strong className="text-[#F8FAFC]">+ Import / Scan OTB</strong>.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#334155]/80">
+              {recentRows.map((row) =>
+                row.kind === "lichess" ? (
+                  <div
+                    key={row.key}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold ${
+                          row.game.result_for_user === "win"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : row.game.result_for_user === "loss"
+                              ? "bg-rose-500/20 text-[#F87171]"
+                              : "bg-[#334155] text-[#94A3B8]"
+                        }`}
+                      >
+                        {row.game.result_for_user === "win"
+                          ? "W"
+                          : row.game.result_for_user === "loss"
+                            ? "L"
+                            : "D"}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-[#F8FAFC]">
+                          vs. {row.game.opponent_name}
+                          {row.game.opponent_rating ? (
+                            <span className="ml-1 font-mono font-normal text-[#94A3B8]">
+                              ({row.game.opponent_rating})
                             </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="max-w-[7.5rem] truncate px-2 py-2.5 text-slate-600 sm:max-w-[16rem] sm:px-3">
-                        {row.game.eco && (
-                          <span className="mr-1.5 hidden font-mono text-[10px] font-bold text-slate-400 sm:inline">
-                            {row.game.eco}
-                          </span>
-                        )}
-                        {row.game.opening_name ?? "Standard Chess"}
-                      </td>
-                      <td className="hidden px-3 py-2.5 sm:table-cell">
-                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#4338CA] ring-1 ring-indigo-200/70">
-                          Online · {row.game.speed}
-                        </span>
-                      </td>
-                      <td className="hidden px-3 py-2.5 text-slate-500 md:table-cell">
-                        {formatShortDate(row.game.created_at)}
-                      </td>
-                      <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right sm:pl-3 sm:pr-5">
-                        <button
-                          type="button"
-                          onClick={() => openLichessGameInStudio(row.game)}
-                          className="font-semibold text-[#4338CA] hover:underline"
-                        >
-                          Review ↗
-                        </button>
-                      </td>
-                    </tr>
-                  ),
-                )}
-
-                {recentRows.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
-                      No games yet. Sync Lichess from the top bar or add an OTB
-                      scoresheet via <strong>+ Import / Scan OTB</strong>.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                          ) : null}
+                        </p>
+                        <p className="truncate text-[11px] text-[#94A3B8]">
+                          {row.game.eco ? `${row.game.eco} · ` : ""}
+                          {row.game.opening_name ?? "Lichess Game"} ·{" "}
+                          {formatShortDate(row.game.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openLichessGameInStudio(row.game)}
+                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
+                    >
+                      Analyze →
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key={row.key}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="inline-flex h-6 shrink-0 items-center justify-center rounded-lg bg-[#F59E0B]/20 px-1.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                        OTB
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-[#F8FAFC]">
+                          {row.game.white} vs. {row.game.black}
+                        </p>
+                        <p className="truncate text-[11px] text-[#94A3B8]">
+                          {row.game.title} · {row.game.result}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openOtbGameInStudio(row.game)}
+                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
+                    >
+                      Analyze →
+                    </button>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+        </VyuhamCard>
       </main>
     </AppShell>
   );

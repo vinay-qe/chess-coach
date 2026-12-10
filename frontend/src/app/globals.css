@@ -3,27 +3,48 @@
 @import "@lichess-org/chessground/assets/chessground.cburnett.css";
 
 :root {
-  /* Vyuham Chess brand tokens */
-  --midnight: #0b0f1a;
-  --midnight-2: #131b2e;
+  /* Vyuham Chess — Executive Slate & Tournament Gold Design System (UX Spec §1.1) */
+  --surface-canvas: #0f172a;
+  --surface-canvas-deep: #0b1222;
+  --surface-card: #1e293b;
+  --surface-hover: #334155;
+  --border-subtle: #334155;
+  --border-focus: #475569;
+  --accent-gold: #f59e0b;
+  --accent-gold-hover: #d97706;
+  --surface-light: #ffffff;
+  --canvas-light: #f8fafc;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --status-success: #10b981;
+  --status-danger: #ef4444;
+  --status-danger-text: #f87171;
+
+  /* Legacy aliases retained for compatibility across pages awaiting Phase 2 */
+  --midnight: #0f172a;
+  --midnight-2: #1e293b;
   --royal: #4338ca;
   --royal-hover: #3730a3;
   --gold: #f59e0b;
   --gold-light: #fbbf24;
-  --alabaster: #fafaf9;
+  --alabaster: #f8fafc;
 
-  --background: var(--alabaster);
-  --foreground: var(--midnight);
+  --background: var(--surface-canvas);
+  --foreground: var(--text-primary);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-canvas: var(--surface-canvas);
+  --color-card: var(--surface-card);
+  --color-card-hover: var(--surface-hover);
   --color-midnight: var(--midnight);
   --color-midnight-2: var(--midnight-2);
   --color-royal: var(--royal);
   --color-royal-hover: var(--royal-hover);
-  --color-gold: var(--gold);
+  --color-gold: var(--accent-gold);
+  --color-gold-hover: var(--accent-gold-hover);
   --color-gold-light: var(--gold-light);
   --color-alabaster: var(--alabaster);
   --font-sans: var(--font-geist-sans);
@@ -31,9 +52,37 @@
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.vyuham-canvas {
+  background-color: var(--surface-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(245, 158, 11, 0.06), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 85% 15%, rgba(56, 189, 248, 0.05), transparent 55%);
+}
+
+.vyuham-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.24);
+}
+
+.vyuham-subcard {
+  background-color: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* ==========================================================================
