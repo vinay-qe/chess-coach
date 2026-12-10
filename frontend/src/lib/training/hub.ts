@@ -1,6 +1,7 @@
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import { apiFetch } from "@/lib/api/client";
 import {
+  isBlankStudyChapter,
   loadStoredStudies,
   persistStoredStudies,
   type ImportedStudyData,
@@ -265,8 +266,13 @@ export async function runLiveLichessSync(
               }),
             },
           );
+          const nonBlankChapters = imported.chapters.filter(
+            (ch) => !isBlankStudyChapter(ch),
+          );
+          if (nonBlankChapters.length === 0) continue;
           newlyImported.push({
             ...imported,
+            chapters: nonBlankChapters,
             local_id: imported.lichess_study_id || summary.id,
             imported_at: new Date().toISOString(),
           });

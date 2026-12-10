@@ -4,6 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import {
+  filterNonBlankStudies,
   loadStoredStudies,
   persistStoredStudies,
   type StoredStudy,
@@ -127,6 +128,20 @@ async function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<voi
         tree_json: ch.nodes,
       })),
     );
+  }
+}
+
+/** Persists a single updated study (e.g., after editing a chapter result) to Supabase when signed in. */
+export async function persistStudyToCloud(st: StoredStudy): Promise<void> {
+  try {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    await pushStudyToSupabase(user.id, st);
+  } catch {
+    // non-fatal
   }
 }
 
@@ -264,8 +279,8 @@ export async function syncUserCloudState(user: User): Promise<{
         }
       }
 
-      const cloudStudies: StoredStudy[] = cloudStudyRows
-        .map((row) => ({
+      const cloudStudies: StoredStudy[] = filterNonBlankStudies(
+        cloudStudyRows.map((row) => ({
           local_id: row.lichess_study_id
             ? `lichess:${row.lichess_study_id}`
             : `cloud:${row.id}`,
@@ -280,8 +295,8 @@ export async function syncUserCloudState(user: User): Promise<{
           chapters: chaptersByStudy.get(row.id as string) ?? [],
           warnings: [],
           imported_at: row.last_synced_at || row.created_at || new Date().toISOString(),
-        }))
-        .filter((s) => s.chapters.length > 0);
+        })),
+      );
 
       // Merge cloud + local without losing either
       const mergedMap = new Map<string, StoredStudy>();

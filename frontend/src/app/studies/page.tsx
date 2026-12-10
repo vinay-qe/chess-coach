@@ -22,6 +22,7 @@ import {
   buildLineFromNode,
   chapterProgressKey,
   formatMovePrefix,
+  isBlankStudyChapter,
   loadDrillStatsMap,
   loadStoredStudies,
   persistDrillStatsMap,
@@ -315,7 +316,18 @@ export default function StudiesPage() {
   );
 
   const saveImportedStudy = useCallback(
-    async (imported: ImportedStudyData) => {
+    async (imported: ImportedStudyData): Promise<number> => {
+      const nonBlankChapters = imported.chapters.filter(
+        (ch) => !isBlankStudyChapter(ch),
+      );
+      if (nonBlankChapters.length === 0) {
+        setImportNotice({
+          kind: "error",
+          text: `"${imported.name}" has no recorded moves or annotations yet — blank chapters are skipped.`,
+        });
+        return 0;
+      }
+
       const existingIdx = studies.findIndex(
         (s) =>
           imported.lichess_study_id &&
@@ -328,6 +340,7 @@ export default function StudiesPage() {
 
       const stored: StoredStudy = {
         ...imported,
+        chapters: nonBlankChapters,
         local_id: localId,
         imported_at: new Date().toISOString(),
       };
@@ -345,7 +358,7 @@ export default function StudiesPage() {
       setImporterOpen(false);
       setPostImportNotice({
         studyName: imported.name,
-        chapterCount: imported.chapters.length,
+        chapterCount: nonBlankChapters.length,
       });
 
       if (userId && imported.lichess_study_id) {
@@ -374,7 +387,7 @@ export default function StudiesPage() {
             .delete()
             .eq("study_id", studyRow.id);
           await supabase.from("study_chapters").insert(
-            imported.chapters.map((ch) => ({
+            nonBlankChapters.map((ch) => ({
               study_id: studyRow.id,
               owner_id: userId,
               lichess_chapter_id: ch.lichess_chapter_id ?? null,
@@ -390,6 +403,7 @@ export default function StudiesPage() {
           );
         }
       }
+      return nonBlankChapters.length;
     },
     [selectStudyAndChapter, studies, userId],
   );
@@ -460,12 +474,14 @@ export default function StudiesPage() {
         },
       );
       setFetchingId(null);
-      await saveImportedStudy(imported);
-      showToast(
-        `Synced "${imported.name}" (${imported.chapters.length} ${
-          imported.chapters.length === 1 ? "chapter" : "chapters"
-        })`,
-      );
+      const savedCount = await saveImportedStudy(imported);
+      if (savedCount > 0) {
+        showToast(
+          `Synced "${imported.name}" (${savedCount} ${
+            savedCount === 1 ? "chapter" : "chapters"
+          })`,
+        );
+      }
     } catch (err) {
       setFetchingId(null);
       setImportNotice({
@@ -495,8 +511,10 @@ export default function StudiesPage() {
       setFetchingId(null);
       setPgnInput("");
       setPgnNameInput("");
-      await saveImportedStudy(imported);
-      showToast(`Imported "${imported.name}"`);
+      const savedCount = await saveImportedStudy(imported);
+      if (savedCount > 0) {
+        showToast(`Imported "${imported.name}"`);
+      }
     } catch (err) {
       setFetchingId(null);
       setImportNotice({
@@ -507,9 +525,17 @@ export default function StudiesPage() {
   }
 
   function deleteStudy(localId: string) {
+    const removed = studies.find((s) => s.local_id === localId);
     const next = studies.filter((s) => s.local_id !== localId);
     setStudies(next);
     persistStoredStudies(next);
+    if (userId && removed?.lichess_study_id) {
+      void createClient()
+        .from("studies")
+        .delete()
+        .eq("owner_id", userId)
+        .eq("lichess_study_id", removed.lichess_study_id);
+    }
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     if (selectedStudyId === localId) {

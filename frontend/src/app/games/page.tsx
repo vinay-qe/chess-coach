@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import {
+  isBlankStudyChapter,
   loadStoredStudies,
+  persistStoredStudies,
+  updatePgnResultHeader,
   type StoredStudy,
   type StudyChapterData,
 } from "@/lib/chess/studies";
@@ -14,6 +17,7 @@ import {
   persistSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
+import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
@@ -71,6 +75,14 @@ export default function GamesAndScoresheetsPage() {
   const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
   const [studies, setStudies] = useState<StoredStudy[]>([]);
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2200);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -106,6 +118,9 @@ export default function GamesAndScoresheetsPage() {
     const rows: StudyChapterRow[] = [];
     for (const st of studies) {
       for (const ch of st.chapters) {
+        if (isBlankStudyChapter(ch) || (ch.mainline_ply_count ?? 0) === 0) {
+          continue;
+        }
         const white = extractPgnHeader(ch.pgn, "White");
         const black = extractPgnHeader(ch.pgn, "Black");
         const result = extractPgnHeader(ch.pgn, "Result") || "*";
@@ -191,6 +206,47 @@ export default function GamesAndScoresheetsPage() {
       sourceGameId: g.id,
     });
     router.push("/studio");
+  }
+
+  function updateOtbResult(id: string, nextResult: string) {
+    const next = otbGames.map((g) =>
+      g.id === id
+        ? {
+            ...g,
+            result: nextResult,
+            pgn: updatePgnResultHeader(g.pgn, nextResult),
+          }
+        : g,
+    );
+    setOtbGames(next);
+    persistSavedWorkbenchGames(next);
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    showToast(`Result updated to ${nextResult === "1/2-1/2" ? "½-½" : nextResult}`);
+  }
+
+  function updateStudyChapterResult(
+    studyLocalId: string,
+    chapterIndex: number,
+    nextResult: string,
+  ) {
+    let updatedStudy: StoredStudy | null = null;
+    const nextStudies = studies.map((st) => {
+      if (st.local_id !== studyLocalId) return st;
+      const nextChapters = st.chapters.map((ch) =>
+        ch.index === chapterIndex
+          ? { ...ch, pgn: updatePgnResultHeader(ch.pgn, nextResult) }
+          : ch,
+      );
+      updatedStudy = { ...st, chapters: nextChapters };
+      return updatedStudy;
+    });
+    setStudies(nextStudies);
+    persistStoredStudies(nextStudies);
+    if (updatedStudy) {
+      void persistStudyToCloud(updatedStudy);
+    }
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    showToast(`Result updated to ${nextResult === "1/2-1/2" ? "½-½" : nextResult}`);
   }
 
   function deleteOtbGame(id: string) {
@@ -386,8 +442,23 @@ export default function GamesAndScoresheetsPage() {
                         OTB
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-mono font-bold text-slate-800">
-                      {g.result}
+                    <td className="px-3 py-3">
+                      <select
+                        aria-label={`Result for ${g.white} vs ${g.black}`}
+                        value={
+                          ["1-0", "0-1", "1/2-1/2", "*"].includes(g.result)
+                            ? g.result
+                            : "*"
+                        }
+                        onChange={(e) => updateOtbResult(g.id, e.target.value)}
+                        title="Update game result"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-800 transition-colors hover:border-[#4338CA] focus:border-[#4338CA] focus:outline-none"
+                      >
+                        <option value="1-0">1-0</option>
+                        <option value="0-1">0-1</option>
+                        <option value="1/2-1/2">½-½</option>
+                        <option value="*">*</option>
+                      </select>
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {g.white} vs. {g.black}
@@ -424,8 +495,29 @@ export default function GamesAndScoresheetsPage() {
                         Study
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-mono font-bold text-slate-700">
-                      {row.result}
+                    <td className="px-3 py-3">
+                      <select
+                        aria-label={`Result for ${row.studyName} ${row.chapter.name}`}
+                        value={
+                          ["1-0", "0-1", "1/2-1/2", "*"].includes(row.result)
+                            ? row.result
+                            : "*"
+                        }
+                        onChange={(e) =>
+                          updateStudyChapterResult(
+                            row.studyLocalId,
+                            row.chapter.index,
+                            e.target.value,
+                          )
+                        }
+                        title="Update game result"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-800 transition-colors hover:border-violet-500 focus:border-violet-600 focus:outline-none"
+                      >
+                        <option value="1-0">1-0</option>
+                        <option value="0-1">0-1</option>
+                        <option value="1/2-1/2">½-½</option>
+                        <option value="*">*</option>
+                      </select>
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {row.white || row.black
@@ -520,6 +612,16 @@ export default function GamesAndScoresheetsPage() {
             </table>
           </div>
         </section>
+
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 right-4 z-50 rounded-xl bg-[#0B0F1A] px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-6"
+          >
+            ✓ {toast}
+          </div>
+        )}
       </main>
     </AppShell>
   );

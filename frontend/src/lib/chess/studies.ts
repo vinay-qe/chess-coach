@@ -76,6 +76,63 @@ export interface ChapterDrillStats {
 
 const STUDIES_STORAGE_KEY = "chess_coach_studies_v1";
 const DRILL_STATS_STORAGE_KEY = "chess_coach_study_drill_v1";
+const STANDARD_START_FEN_PREFIX =
+  "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+
+/** Returns true if a study chapter has no moves, no comments, no board shapes, and only the default starting position. */
+export function isBlankStudyChapter(ch: StudyChapterData): boolean {
+  if ((ch.mainline_ply_count ?? 0) > 0) return false;
+  if (Object.keys(ch.nodes ?? {}).length > 1) return false;
+  if ((ch.comment_count ?? 0) > 0) return false;
+  const root = ch.nodes?.[ch.root_id || "root"];
+  if (root?.comment?.trim()) return false;
+  if (root?.shapes && root.shapes.length > 0) return false;
+  const startPrefix = (ch.initial_fen || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 4)
+    .join(" ");
+  return !startPrefix || startPrefix === STANDARD_START_FEN_PREFIX;
+}
+
+/** Strips blank placeholder chapters and drops studies that only contain blank chapters. */
+export function filterNonBlankStudies(studies: StoredStudy[]): StoredStudy[] {
+  const out: StoredStudy[] = [];
+  for (const st of studies) {
+    const chapters = (st.chapters ?? []).filter(
+      (ch) => !isBlankStudyChapter(ch),
+    );
+    if (chapters.length > 0) {
+      out.push(
+        chapters.length === st.chapters.length ? st : { ...st, chapters },
+      );
+    }
+  }
+  return out;
+}
+
+/** Updates or inserts the [Result "..."] header and trailing result token in a PGN string. */
+export function updatePgnResultHeader(pgn: string, nextResult: string): string {
+  const validResult = ["1-0", "0-1", "1/2-1/2", "*"].includes(nextResult)
+    ? nextResult
+    : "*";
+  let updated = pgn || "";
+  if (/\[Result\s+"[^"]*"\]/i.test(updated)) {
+    updated = updated.replace(
+      /\[Result\s+"[^"]*"\]/i,
+      `[Result "${validResult}"]`,
+    );
+  } else if (updated.trim().startsWith("[")) {
+    updated = `[Result "${validResult}"]\n${updated}`;
+  } else {
+    updated = `[Result "${validResult}"]\n\n${updated.trim()}`;
+  }
+  updated = updated.replace(
+    /(?:^|\s)(1-0|0-1|1\/2-1\/2|\*)\s*$/,
+    ` ${validResult}`,
+  );
+  return updated;
+}
 
 export function loadStoredStudies(): StoredStudy[] {
   if (typeof window === "undefined") return [];
@@ -83,7 +140,8 @@ export function loadStoredStudies(): StoredStudy[] {
     const raw = window.localStorage.getItem(STUDIES_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredStudy[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return filterNonBlankStudies(parsed as StoredStudy[]);
   } catch {
     return [];
   }
@@ -92,7 +150,8 @@ export function loadStoredStudies(): StoredStudy[] {
 export function persistStoredStudies(studies: StoredStudy[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studies));
+    const cleaned = filterNonBlankStudies(studies);
+    window.localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(cleaned));
   } catch {
     // Ignore storage quota errors
   }
