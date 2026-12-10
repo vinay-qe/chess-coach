@@ -7,8 +7,6 @@ import { AppShell } from "@/components/shell/AppShell";
 import {
   isBlankStudyChapter,
   loadStoredStudies,
-  persistStoredStudies,
-  updatePgnResultHeader,
   type StoredStudy,
   type StudyChapterData,
 } from "@/lib/chess/studies";
@@ -17,7 +15,6 @@ import {
   persistSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
-import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
@@ -75,14 +72,6 @@ export default function GamesAndScoresheetsPage() {
   const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
   const [studies, setStudies] = useState<StoredStudy[]>([]);
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
-
-  function showToast(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 2200);
-  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -208,47 +197,6 @@ export default function GamesAndScoresheetsPage() {
     router.push("/studio");
   }
 
-  function updateOtbResult(id: string, nextResult: string) {
-    const next = otbGames.map((g) =>
-      g.id === id
-        ? {
-            ...g,
-            result: nextResult,
-            pgn: updatePgnResultHeader(g.pgn, nextResult),
-          }
-        : g,
-    );
-    setOtbGames(next);
-    persistSavedWorkbenchGames(next);
-    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
-    showToast(`Result updated to ${nextResult === "1/2-1/2" ? "½-½" : nextResult}`);
-  }
-
-  function updateStudyChapterResult(
-    studyLocalId: string,
-    chapterIndex: number,
-    nextResult: string,
-  ) {
-    let updatedStudy: StoredStudy | null = null;
-    const nextStudies = studies.map((st) => {
-      if (st.local_id !== studyLocalId) return st;
-      const nextChapters = st.chapters.map((ch) =>
-        ch.index === chapterIndex
-          ? { ...ch, pgn: updatePgnResultHeader(ch.pgn, nextResult) }
-          : ch,
-      );
-      updatedStudy = { ...st, chapters: nextChapters };
-      return updatedStudy;
-    });
-    setStudies(nextStudies);
-    persistStoredStudies(nextStudies);
-    if (updatedStudy) {
-      void persistStudyToCloud(updatedStudy);
-    }
-    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
-    showToast(`Result updated to ${nextResult === "1/2-1/2" ? "½-½" : nextResult}`);
-  }
-
   function deleteOtbGame(id: string) {
     const next = otbGames.filter((g) => g.id !== id);
     setOtbGames(next);
@@ -306,25 +254,19 @@ export default function GamesAndScoresheetsPage() {
   const totalCount = onlineGames.length + studyChapters.length + otbGames.length;
 
   return (
-    <AppShell section="games" breadcrumb="Games & Scoresheets">
+    <AppShell section="games" breadcrumb="Games">
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Games &amp; OTB Scoresheets
+              Games
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
               {syncedHandle
-                ? `Online Lichess games from @${syncedHandle}, imported Lichess Studies, and recorded OTB scoresheets kept clearly separated.`
-                : "Connect your Lichess handle in the top bar to sync online games and studies, or record CFC / FIDE tournament scoresheets."}
+                ? `Online games from @${syncedHandle}, Study chapters, and recorded OTB scoresheets kept clearly separated.`
+                : "Connect your Lichess handle in the top bar to sync online games, import Studies from any platform, or record OTB scoresheets."}
             </p>
           </div>
-          <Link
-            href="/studies"
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-100 sm:self-auto"
-          >
-            Manage Lichess Studies ({studies.length}) →
-          </Link>
         </div>
 
         {/* Filter & Search Bar */}
@@ -442,23 +384,8 @@ export default function GamesAndScoresheetsPage() {
                         OTB
                       </span>
                     </td>
-                    <td className="px-3 py-3">
-                      <select
-                        aria-label={`Result for ${g.white} vs ${g.black}`}
-                        value={
-                          ["1-0", "0-1", "1/2-1/2", "*"].includes(g.result)
-                            ? g.result
-                            : "*"
-                        }
-                        onChange={(e) => updateOtbResult(g.id, e.target.value)}
-                        title="Update game result"
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-800 transition-colors hover:border-[#4338CA] focus:border-[#4338CA] focus:outline-none"
-                      >
-                        <option value="1-0">1-0</option>
-                        <option value="0-1">0-1</option>
-                        <option value="1/2-1/2">½-½</option>
-                        <option value="*">*</option>
-                      </select>
+                    <td className="px-3 py-3 font-mono font-bold text-slate-800">
+                      {g.result === "1/2-1/2" ? "½-½" : g.result}
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {g.white} vs. {g.black}
@@ -495,29 +422,20 @@ export default function GamesAndScoresheetsPage() {
                         Study
                       </span>
                     </td>
-                    <td className="px-3 py-3">
-                      <select
-                        aria-label={`Result for ${row.studyName} ${row.chapter.name}`}
-                        value={
-                          ["1-0", "0-1", "1/2-1/2", "*"].includes(row.result)
-                            ? row.result
-                            : "*"
-                        }
-                        onChange={(e) =>
-                          updateStudyChapterResult(
-                            row.studyLocalId,
-                            row.chapter.index,
-                            e.target.value,
-                          )
-                        }
-                        title="Update game result"
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-800 transition-colors hover:border-violet-500 focus:border-violet-600 focus:outline-none"
-                      >
-                        <option value="1-0">1-0</option>
-                        <option value="0-1">0-1</option>
-                        <option value="1/2-1/2">½-½</option>
-                        <option value="*">*</option>
-                      </select>
+                    <td className="px-3 py-3 font-mono font-bold text-slate-700">
+                      {row.result === "*" ? (
+                        <Link
+                          href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
+                          title="Result not set in study — click to set in Studies"
+                          className="text-slate-400 underline decoration-dotted underline-offset-2 hover:text-violet-700"
+                        >
+                          *
+                        </Link>
+                      ) : row.result === "1/2-1/2" ? (
+                        "½-½"
+                      ) : (
+                        row.result
+                      )}
                     </td>
                     <td className="px-3 py-3 font-semibold text-slate-900">
                       {row.white || row.black
@@ -545,7 +463,7 @@ export default function GamesAndScoresheetsPage() {
                           Analyze →
                         </button>
                         <Link
-                          href="/studies"
+                          href={`/studies?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}`}
                           className="rounded-lg px-2 py-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                         >
                           Drill
@@ -604,7 +522,7 @@ export default function GamesAndScoresheetsPage() {
                   filteredLichess.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400">
-                        No matching games found. Click <strong>Sync Games</strong> in the top bar, import a Lichess study, or record an OTB scoresheet.
+                        No matching games found. Click <strong>Sync Games</strong> in the top bar, import a study, or record an OTB scoresheet.
                       </td>
                     </tr>
                   )}
@@ -612,16 +530,6 @@ export default function GamesAndScoresheetsPage() {
             </table>
           </div>
         </section>
-
-        {toast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-20 right-4 z-50 rounded-xl bg-[#0B0F1A] px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-6"
-          >
-            ✓ {toast}
-          </div>
-        )}
       </main>
     </AppShell>
   );

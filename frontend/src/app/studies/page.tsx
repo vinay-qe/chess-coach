@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -28,6 +30,7 @@ import {
   persistDrillStatsMap,
   persistStoredStudies,
   toChessgroundShapes,
+  updatePgnResultHeader,
   type ChapterDrillStats,
   type ImportedStudyData,
   type LichessStudySummary,
@@ -41,9 +44,13 @@ import {
   OPENINGS_EVENT,
   SYNC_EVENT,
   loadCachedLichessSync,
+  setStudioHandoff,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
-import { syncUserCloudState } from "@/lib/training/cloudSync";
+import {
+  persistStudyToCloud,
+  syncUserCloudState,
+} from "@/lib/training/cloudSync";
 
 type ImportTab = "user" | "url" | "pgn";
 type TrainerMode = "learn" | "drill";
@@ -57,6 +64,7 @@ const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: s
 ];
 
 export default function StudiesPage() {
+  const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [ownHandle, setOwnHandle] = useState("");
   const [coachHandle, setCoachHandle] = useState("");
@@ -137,11 +145,27 @@ export default function StudiesPage() {
           setQueryUsername(cachedSync.username);
         }
         if (localStudies.length > 0) {
-          setSelectedStudyId(localStudies[0].local_id);
-          setSelectedChapterIdx(0);
+          const params = new URLSearchParams(window.location.search);
+          const reqStudy = params.get("study");
+          const reqChapter = params.get("chapter");
+          const targetStudy =
+            (reqStudy
+              ? localStudies.find(
+                  (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
+                )
+              : null) ?? localStudies[0];
+          const reqChapterIdx =
+            reqChapter !== null
+              ? targetStudy.chapters.findIndex(
+                  (c) => String(c.index) === reqChapter,
+                )
+              : -1;
+          const chapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
+          setSelectedStudyId(targetStudy.local_id);
+          setSelectedChapterIdx(chapterIdx);
           setActiveNodeId("root");
           setOrientation(
-            localStudies[0].chapters[0]?.orientation === "black"
+            targetStudy.chapters[chapterIdx]?.orientation === "black"
               ? "black"
               : "white",
           );
@@ -361,47 +385,8 @@ export default function StudiesPage() {
         chapterCount: nonBlankChapters.length,
       });
 
-      if (userId && imported.lichess_study_id) {
-        const supabase = createClient();
-        const { data: studyRow, error: studyErr } = await supabase
-          .from("studies")
-          .upsert(
-            {
-              owner_id: userId,
-              source: imported.source,
-              lichess_study_id: imported.lichess_study_id,
-              name: imported.name,
-              author_username: imported.author_username ?? null,
-              relation: imported.relation,
-              source_url: imported.source_url ?? null,
-              last_synced_at: new Date().toISOString(),
-            },
-            { onConflict: "owner_id,lichess_study_id" },
-          )
-          .select("id")
-          .maybeSingle();
-
-        if (!studyErr && studyRow?.id) {
-          await supabase
-            .from("study_chapters")
-            .delete()
-            .eq("study_id", studyRow.id);
-          await supabase.from("study_chapters").insert(
-            nonBlankChapters.map((ch) => ({
-              study_id: studyRow.id,
-              owner_id: userId,
-              lichess_chapter_id: ch.lichess_chapter_id ?? null,
-              position: ch.index,
-              name: ch.name,
-              orientation: ch.orientation,
-              initial_fen: ch.initial_fen,
-              eco: ch.eco ?? null,
-              opening: ch.opening ?? null,
-              pgn: ch.pgn,
-              tree_json: ch.nodes,
-            })),
-          );
-        }
+      if (userId) {
+        void persistStudyToCloud(stored);
       }
       return nonBlankChapters.length;
     },
@@ -524,17 +509,101 @@ export default function StudiesPage() {
     }
   }
 
+  async function handleUploadPgnFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (!text.trim()) {
+        setImportNotice({ kind: "error", text: "Uploaded PGN file is empty." });
+        return;
+      }
+      setPgnInput(text);
+      if (!pgnNameInput.trim()) {
+        const cleanedTitle = file.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[_-]+/g, " ")
+          .trim();
+        if (cleanedTitle) setPgnNameInput(cleanedTitle);
+      }
+      setImportNotice({
+        kind: "ok",
+        text: `Loaded "${file.name}" — click Import PGN Study to parse chapters.`,
+      });
+    } catch {
+      setImportNotice({ kind: "error", text: "Could not read PGN file." });
+    }
+  }
+
+  function openChapterInStudio() {
+    if (!currentStudy || !currentChapter) return;
+    const white =
+      currentChapter.pgn.match(/\[White\s+"([^"]*)"\]/i)?.[1]?.trim() ||
+      "White";
+    const black =
+      currentChapter.pgn.match(/\[Black\s+"([^"]*)"\]/i)?.[1]?.trim() ||
+      "Black";
+    const result =
+      currentChapter.pgn.match(/\[Result\s+"([^"]*)"\]/i)?.[1]?.trim() || "*";
+    const date =
+      currentChapter.pgn.match(/\[Date\s+"([^"]*)"\]/i)?.[1]?.trim() || "";
+    setStudioHandoff({
+      pgn: currentChapter.pgn,
+      title: `${currentStudy.name} · ${currentChapter.name}`,
+      white,
+      black,
+      result,
+      date: date.includes("?") ? "" : date,
+      orientation: currentChapter.orientation,
+      source: "study",
+      sourceGameId: `${currentStudy.local_id}-${currentChapter.index}`,
+    });
+    router.push("/studio");
+  }
+
+  const currentChapterResult = useMemo(() => {
+    if (!currentChapter?.pgn) return "*";
+    const m = currentChapter.pgn.match(/\[Result\s+"([^"]*)"\]/i)?.[1]?.trim();
+    return m && ["1-0", "0-1", "1/2-1/2", "*"].includes(m) ? m : "*";
+  }, [currentChapter]);
+
+  function updateCurrentChapterResult(nextResult: string) {
+    if (!currentStudy || !currentChapter) return;
+    let updatedStudy: StoredStudy | null = null;
+    const nextStudies = studies.map((st) => {
+      if (st.local_id !== currentStudy.local_id) return st;
+      const nextChapters = st.chapters.map((ch) =>
+        ch.index === currentChapter.index
+          ? { ...ch, pgn: updatePgnResultHeader(ch.pgn, nextResult) }
+          : ch,
+      );
+      updatedStudy = { ...st, chapters: nextChapters };
+      return updatedStudy;
+    });
+    setStudies(nextStudies);
+    persistStoredStudies(nextStudies);
+    if (updatedStudy) {
+      void persistStudyToCloud(updatedStudy);
+    }
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    showToast(
+      `Result updated to ${nextResult === "1/2-1/2" ? "½-½" : nextResult}`,
+    );
+  }
+
   function deleteStudy(localId: string) {
     const removed = studies.find((s) => s.local_id === localId);
     const next = studies.filter((s) => s.local_id !== localId);
     setStudies(next);
     persistStoredStudies(next);
-    if (userId && removed?.lichess_study_id) {
+    const cloudKey = removed?.lichess_study_id || removed?.local_id;
+    if (userId && cloudKey) {
       void createClient()
         .from("studies")
         .delete()
         .eq("owner_id", userId)
-        .eq("lichess_study_id", removed.lichess_study_id);
+        .eq("lichess_study_id", cloudKey);
     }
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
@@ -869,61 +938,59 @@ export default function StudiesPage() {
     <AppShell
       section="studies"
       breadcrumb="Studies"
-      subBreadcrumb={currentStudy ? `${currentStudy.name} · ${currentChapter?.name ?? ""}` : "Lichess Studies"}
+      subBreadcrumb={currentStudy ? `${currentStudy.name} · ${currentChapter?.name ?? ""}` : "Notebooks & Repertoire"}
     >
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         {/* Header */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">
-              Coaching Studies &amp; Drill
+              Studies &amp; Notebooks
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              {ownHandle ? (
-                <>
-                  Sync Lichess studies from{" "}
-                  <span className="font-semibold text-slate-800">
-                    @{ownHandle}
-                  </span>{" "}
-                  or your coach, review margin notes, and drill lines from memory.
-                </>
-              ) : (
-                "Sync Lichess studies from your account or your coach, review margin notes, and drill lines from memory."
-              )}
+              Organize OTB tournaments, coaching notes, and repertoires from Analysis Studio, Lichess, Chess.com, or any PGN — and drill lines from memory.
             </p>
           </div>
 
-          <button
-            id="toggle-importer-btn"
-            type="button"
-            onClick={() => setImporterOpen((o) => !o)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-              importerOpen
-                ? "bg-white text-slate-700 ring-1 ring-stone-200 hover:bg-stone-50"
-                : "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
-            }`}
-          >
-            {importerOpen ? "Close Importer" : "+ Sync Lichess Study"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/studio"
+              className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-100"
+            >
+              + New Chapter in Studio
+            </Link>
+            <button
+              id="toggle-importer-btn"
+              type="button"
+              onClick={() => setImporterOpen((o) => !o)}
+              className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+                importerOpen
+                  ? "bg-white text-slate-700 ring-1 ring-stone-200 hover:bg-stone-50"
+                  : "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
+              }`}
+            >
+              {importerOpen ? "Close Importer" : "+ Import Study"}
+            </button>
+          </div>
         </div>
 
-        {/* Lichess Study Importer Card */}
+        {/* Multi-Platform Study Importer Card */}
         {importerOpen && (
           <section
-            aria-label="Import Lichess study"
+            aria-label="Import study from any platform"
             className="mb-7 rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80 sm:p-6"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div
                 role="tablist"
                 aria-label="Study import source"
-                className="inline-flex rounded-2xl bg-stone-100 p-1"
+                className="inline-flex flex-wrap rounded-2xl bg-stone-100 p-1"
               >
                 {(
                   [
                     { id: "user", label: "Lichess Handle" },
-                    { id: "url", label: "Study URL / ID" },
-                    { id: "pgn", label: "Paste PGN" },
+                    { id: "url", label: "Lichess URL / ID" },
+                    { id: "pgn", label: "PGN File / Paste (Any Platform)" },
                   ] as const
                 ).map((t) => (
                   <button
@@ -1106,21 +1173,35 @@ export default function StudiesPage() {
             )}
 
             {importTab === "pgn" && (
-              <div className="space-y-2.5">
-                <input
-                  id="manual-study-name"
-                  type="text"
-                  value={pgnNameInput}
-                  onChange={(e) => setPgnNameInput(e.target.value)}
-                  placeholder="Study title (optional)"
-                  className="w-full rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
-                />
+              <div className="space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="manual-study-name"
+                    type="text"
+                    value={pgnNameInput}
+                    onChange={(e) => setPgnNameInput(e.target.value)}
+                    placeholder="Study title (e.g. Chess.com Repertoire, ChessBase Prep, OTB Tournament)"
+                    className="flex-1 rounded-xl border border-stone-300 bg-[#faf9f5] px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                  />
+                  <label className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100">
+                    <span>Upload .pgn File</span>
+                    <input
+                      type="file"
+                      accept=".pgn,.txt,text/plain,application/x-chess-pgn"
+                      onChange={handleUploadPgnFile}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Works with multi-chapter PGN exports from <strong>Chess.com</strong>, <strong>ChessBase</strong>, <strong>Chessable</strong>, <strong>SCID</strong>, <strong>Lichess</strong>, or OTB tournament collections.
+                </p>
                 <textarea
                   id="manual-study-pgn"
                   rows={5}
                   value={pgnInput}
                   onChange={(e) => setPgnInput(e.target.value)}
-                  placeholder="Paste multi-chapter Lichess study PGN..."
+                  placeholder="Paste single or multi-chapter PGN from any platform, or upload a .pgn file above..."
                   className="w-full rounded-2xl border border-stone-300 bg-[#faf9f5] p-3.5 font-mono text-xs text-slate-900 focus:border-[#4338CA] focus:bg-white focus:outline-none"
                 />
                 <button
@@ -1132,7 +1213,7 @@ export default function StudiesPage() {
                 >
                   {fetchingId === "manual-pgn"
                     ? "Parsing chapters…"
-                    : "Import PGN"}
+                    : "Import PGN Study"}
                 </button>
               </div>
             )}
@@ -1187,46 +1268,44 @@ export default function StudiesPage() {
         {!currentStudy || !currentChapter ? (
           <section className="rounded-3xl bg-white px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80">
             <h2 className="text-lg font-bold text-slate-900">
-              Bring your Lichess studies into the studio
+              Build or import your Chess Studies
             </h2>
             <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-500">
-              {ownHandle ? (
-                <>
-                  Pull your chapters from{" "}
-                  <span className="font-semibold text-slate-800">
-                    @{ownHandle}
-                  </span>{" "}
-                  or your coach to read coaching annotations, build your mistake queue, and drill variations playing both sides.
-                </>
-              ) : (
-                "Enter any Lichess username, study URL, or PGN above to import coaching annotations, populate your mistake queue, and drill variations from memory."
-              )}
+              Create OTB tournament notebooks directly from Analysis Studio, sync studies from Lichess, or upload multi-chapter PGNs from Chess.com, ChessBase, or SCID.
             </p>
-            {ownHandle ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setImporterOpen(true);
-                  setImportTab("user");
-                  setQueryUsername(ownHandle);
-                  void handleListUserStudies(ownHandle);
-                }}
-                className="mt-5 rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <Link
+                href="/studio"
+                className="rounded-xl bg-violet-700 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-800"
               >
-                Find @{ownHandle}&apos;s Studies
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setImporterOpen(true);
-                  setImportTab("user");
-                }}
-                className="mt-5 rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
-              >
-                Open Study Importer
-              </button>
-            )}
+                Create Study in Analysis Studio →
+              </Link>
+              {ownHandle ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImporterOpen(true);
+                    setImportTab("user");
+                    setQueryUsername(ownHandle);
+                    void handleListUserStudies(ownHandle);
+                  }}
+                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+                >
+                  Find @{ownHandle}&apos;s Lichess Studies
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImporterOpen(true);
+                    setImportTab("pgn");
+                  }}
+                  className="rounded-xl bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#3730A3]"
+                >
+                  Upload / Paste PGN
+                </button>
+              )}
+            </div>
           </section>
         ) : (
           <div className="space-y-6">
@@ -1267,7 +1346,14 @@ export default function StudiesPage() {
                   })}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={openChapterInStudio}
+                    className="rounded-xl bg-indigo-50 px-3 py-1.5 font-semibold text-[#4338CA] transition-colors hover:bg-[#4338CA] hover:text-white"
+                  >
+                    Analyze in Studio →
+                  </button>
                   {currentStudy.lichess_study_id && (
                     <button
                       type="button"
@@ -1675,6 +1761,37 @@ export default function StudiesPage() {
                         {currentChapter.opening}
                       </p>
                     )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <label
+                        htmlFor="study-chapter-result"
+                        className="text-[11px] font-semibold text-slate-500"
+                      >
+                        Result:
+                      </label>
+                      <select
+                        id="study-chapter-result"
+                        aria-label="Chapter game result"
+                        value={currentChapterResult}
+                        onChange={(e) =>
+                          updateCurrentChapterResult(e.target.value)
+                        }
+                        title={
+                          currentChapterResult === "*"
+                            ? "Not set in study PGN — select result"
+                            : "Update chapter result"
+                        }
+                        className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors focus:border-[#4338CA] focus:outline-none ${
+                          currentChapterResult === "*"
+                            ? "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400"
+                            : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#4338CA]"
+                        }`}
+                      >
+                        <option value="*">Not set (*)</option>
+                        <option value="1-0">1-0 (White won)</option>
+                        <option value="0-1">0-1 (Black won)</option>
+                        <option value="1/2-1/2">½-½ (Draw)</option>
+                      </select>
+                    </div>
                   </div>
                   {currentNode?.eval_text && (
                     <span className="shrink-0 rounded-xl bg-[#0B0F1A] px-2.5 py-1 font-mono text-xs font-bold text-white">

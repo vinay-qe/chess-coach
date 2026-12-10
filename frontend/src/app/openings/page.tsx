@@ -1165,7 +1165,7 @@ export default function OpeningTreePage() {
                 href="/games"
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                View Games &amp; Scoresheets
+                View Games
               </Link>
             </div>
           </section>

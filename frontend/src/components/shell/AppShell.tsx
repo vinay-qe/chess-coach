@@ -310,7 +310,7 @@ export function AppShell({
     {
       id: "studies",
       href: "/studies",
-      label: "Lichess Studies",
+      label: "Studies",
       shortLabel: "Studies",
       icon: (
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
@@ -333,7 +333,7 @@ export function AppShell({
     {
       id: "games",
       href: "/games",
-      label: "Games & Scoresheets",
+      label: "Games",
       shortLabel: "Games",
       icon: (
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">

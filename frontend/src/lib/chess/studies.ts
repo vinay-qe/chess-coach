@@ -213,3 +213,77 @@ export function formatMovePrefix(ply: number, forceDots = false): string {
   if (ply % 2 === 1) return `${moveNum}.`;
   return forceDots ? `${moveNum}...` : "";
 }
+
+export interface LinearChapterMoveInput {
+  fen: string;
+  san: string;
+  uci?: string;
+  comment?: string;
+  evalText?: string;
+}
+
+/** Build a complete StudyChapterData node tree directly from a linear move timeline (e.g. Analysis Studio). */
+export function buildStudyChapterFromMoves(params: {
+  index: number;
+  name: string;
+  orientation: "white" | "black";
+  initialFen: string;
+  rootComment?: string;
+  rootEvalText?: string;
+  moves: LinearChapterMoveInput[];
+  pgn: string;
+  eco?: string | null;
+  opening?: string | null;
+}): StudyChapterData {
+  const nodes: Record<string, StudyNode> = {
+    root: {
+      id: "root",
+      parent_id: null,
+      ply: 0,
+      fen: params.initialFen,
+      eval_text: params.rootEvalText ?? null,
+      comment: params.rootComment ?? null,
+      shapes: [],
+      children: [],
+    },
+  };
+
+  let commentCount = params.rootComment?.trim() ? 1 : 0;
+  let parentId = "root";
+
+  params.moves.forEach((mv, idx) => {
+    const nodeId = `n${idx + 1}`;
+    if (mv.comment?.trim()) commentCount += 1;
+    nodes[nodeId] = {
+      id: nodeId,
+      parent_id: parentId,
+      ply: idx + 1,
+      fen: mv.fen,
+      san: mv.san,
+      uci: mv.uci ?? null,
+      nag: null,
+      eval_text: mv.evalText ?? null,
+      comment: mv.comment ?? null,
+      shapes: [],
+      children: [],
+    };
+    nodes[parentId].children.push(nodeId);
+    parentId = nodeId;
+  });
+
+  return {
+    index: params.index,
+    lichess_chapter_id: null,
+    name: params.name,
+    orientation: params.orientation,
+    initial_fen: params.initialFen,
+    eco: params.eco || null,
+    opening: params.opening || null,
+    pgn: params.pgn,
+    root_id: "root",
+    nodes,
+    mainline_ply_count: params.moves.length,
+    variation_count: 0,
+    comment_count: commentCount,
+  };
+}

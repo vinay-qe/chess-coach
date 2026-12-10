@@ -21,18 +21,26 @@ import {
   type StockfishEvalResult,
 } from "@/lib/chess/stockfishWorker";
 import {
+  buildStudyChapterFromMoves,
+  loadStoredStudies,
+  persistStoredStudies,
+  type StoredStudy,
+} from "@/lib/chess/studies";
+import {
   SAMPLE_GAMES,
   formatFigurineSan,
   getMaterialDiff,
   isPromotionMove,
   loadSavedWorkbenchGames,
-  persistSavedWorkbenchGames,
   toDests,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
+import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
+  MISTAKES_EVENT,
   OPENINGS_EVENT,
   STUDIO_HANDOFF_EVENT,
+  SYNC_EVENT,
   consumeStudioHandoff,
   type StudioSourceKind,
 } from "@/lib/training/hub";
@@ -337,13 +345,6 @@ function extractRawPgnHeaders(rawText: string): Record<string, string> {
   return out;
 }
 
-function timelineMoveSignature(tl: PlySnapshot[]): string {
-  return tl
-    .slice(1)
-    .map((s) => s.san ?? "")
-    .join(" ");
-}
-
 function isPlaceholderName(name?: string | null): boolean {
   if (!name) return true;
   const clean = name.trim().toLowerCase();
@@ -474,8 +475,6 @@ export default function StudioPage() {
   const [currentPly, setCurrentPly] = useState(0);
   const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
   const [sourceKind, setSourceKind] = useState<StudioSourceKind>("scratchpad");
-  const [sourceGameId, setSourceGameId] = useState<string | null>(null);
-  const [loadedMoveSig, setLoadedMoveSig] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<Color>("white");
   const [boardTheme, setBoardTheme] = useState<BoardTheme>("indigo");
   const [clearShapesToken, setClearShapesToken] = useState(0);
@@ -536,8 +535,6 @@ export default function StudioPage() {
             date: resolvedDate,
           });
           setSourceKind(handoff.source ?? "scratchpad");
-          setSourceGameId(handoff.sourceGameId ?? null);
-          setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
           setCurrentPly(0);
           setTab("moves");
           if (handoff.orientation) setOrientation(handoff.orientation);
@@ -853,8 +850,6 @@ export default function StudioPage() {
     setTimeline(parsed.timeline);
     setMeta(parsed.meta);
     setSourceKind("scratchpad");
-    setSourceGameId(null);
-    setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
     setCurrentPly(0);
     setPendingPromotion(null);
     setClearShapesToken((t) => t + 1);
@@ -881,96 +876,176 @@ export default function StudioPage() {
     }
   }
 
-  const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [saveMode, setSaveMode] = useState<"create" | "update">("create");
-  const [saveDraft, setSaveDraft] = useState({
-    title: "",
+  const hasMoves = timeline.length > 1;
+
+  const [storedStudies, setStoredStudies] = useState<StoredStudy[]>([]);
+  const [studyModalOpen, setStudyModalOpen] = useState(false);
+  const [studyDraft, setStudyDraft] = useState<{
+    targetMode: "existing" | "new";
+    existingStudyId: string;
+    newStudyName: string;
+    relation: "own" | "coach";
+    chapterName: string;
+    white: string;
+    black: string;
+    result: string;
+    orientation: "white" | "black";
+  }>({
+    targetMode: "new",
+    existingStudyId: "",
+    newStudyName: "",
+    relation: "own",
+    chapterName: "",
     white: "",
     black: "",
     result: "*",
-    date: "",
+    orientation: "white",
   });
 
-  const existingSavedOtb = useMemo(
-    () =>
-      sourceKind === "otb" && sourceGameId
-        ? savedGames.find((g) => g.id === sourceGameId) ?? null
-        : null,
-    [savedGames, sourceGameId, sourceKind],
-  );
+  useEffect(() => {
+    const refresh = () => setStoredStudies(loadStoredStudies());
+    const timer = window.setTimeout(refresh, 0);
+    window.addEventListener(OPENINGS_EVENT, refresh);
+    window.addEventListener(SYNC_EVENT, refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(OPENINGS_EVENT, refresh);
+      window.removeEventListener(SYNC_EVENT, refresh);
+    };
+  }, []);
 
-  const hasMoves = timeline.length > 1;
-
-  const hasUnsavedMoveEdits = useMemo(() => {
-    if (loadedMoveSig === null) return false;
-    return timelineMoveSignature(timeline) !== loadedMoveSig;
-  }, [loadedMoveSig, timeline]);
-
-  function openSaveModal(mode: "create" | "update" = "create") {
-    const effectiveMode =
-      mode === "update" && existingSavedOtb ? "update" : "create";
-    if (effectiveMode === "create" && !hasMoves) return;
-    setSaveMode(effectiveMode);
-    setSaveDraft({
-      title: meta.title || "OTB Scoresheet",
-      white: meta.white === "White" ? "" : meta.white || "",
-      black: meta.black === "Black" ? "" : meta.black || "",
+  function openStudyModal() {
+    if (!hasMoves) return;
+    const latestStudies = loadStoredStudies();
+    setStoredStudies(latestStudies);
+    const white = meta.white === "White" ? "" : meta.white || "";
+    const black = meta.black === "Black" ? "" : meta.black || "";
+    const defaultChapter =
+      meta.title && meta.title !== "Analysis Scratchpad"
+        ? meta.title
+        : white || black
+          ? `${white || "White"} vs ${black || "Black"}`
+          : `Chapter ${latestStudies[0] ? latestStudies[0].chapters.length + 1 : 1}`;
+    setStudyDraft({
+      targetMode: latestStudies.length > 0 ? "existing" : "new",
+      existingStudyId: latestStudies[0]?.local_id ?? "",
+      newStudyName: "",
+      relation: "own",
+      chapterName: defaultChapter,
+      white,
+      black,
       result:
         meta.result && ["1-0", "0-1", "1/2-1/2", "*"].includes(meta.result)
           ? meta.result
           : "*",
-      date: meta.date || new Date().toISOString().slice(0, 10),
+      orientation,
     });
-    setSaveModalOpen(true);
+    setStudyModalOpen(true);
   }
 
-  function saveCurrentGame(
-    e?: React.FormEvent,
-    forceNewCopy: boolean = false,
-  ) {
-    e?.preventDefault();
+  function saveCurrentToStudy(e: React.FormEvent) {
+    e.preventDefault();
+    if (!hasMoves) return;
+
+    const latestStudies = loadStoredStudies();
+    const isExisting =
+      studyDraft.targetMode === "existing" &&
+      latestStudies.some((s) => s.local_id === studyDraft.existingStudyId);
+    const targetExisting = isExisting
+      ? latestStudies.find((s) => s.local_id === studyDraft.existingStudyId)!
+      : null;
+
+    const resolvedStudyName = targetExisting
+      ? targetExisting.name
+      : studyDraft.newStudyName.trim() || "OTB Tournament Study";
+    const resolvedWhite = studyDraft.white.trim() || "White";
+    const resolvedBlack = studyDraft.black.trim() || "Black";
+    const resolvedResult = studyDraft.result || "*";
+    const resolvedDate = meta.date || new Date().toISOString().slice(0, 10);
+    const nextChapterIndex = targetExisting
+      ? targetExisting.chapters.reduce((max, c) => Math.max(max, c.index), -1) + 1
+      : 0;
+    const resolvedChapterName =
+      studyDraft.chapterName.trim() ||
+      `${resolvedWhite} vs ${resolvedBlack}`;
+
     const nextMeta: GameMeta = {
       ...meta,
-      title: saveDraft.title.trim() || meta.title || "Analysis Scratchpad",
-      white: saveDraft.white.trim() || "White",
-      black: saveDraft.black.trim() || "Black",
-      result: saveDraft.result || "*",
-      date: saveDraft.date.trim() || new Date().toISOString().slice(0, 10),
+      title: `${resolvedStudyName}: ${resolvedChapterName}`,
+      white: resolvedWhite,
+      black: resolvedBlack,
+      result: resolvedResult,
+      date: resolvedDate,
     };
     setMeta(nextMeta);
-    const pgn = buildPgnFromTimeline(timeline, nextMeta);
-    const isUpdatingExisting =
-      !forceNewCopy && saveMode === "update" && Boolean(existingSavedOtb);
-    const targetId = isUpdatingExisting
-      ? existingSavedOtb!.id
-      : `otb-${Date.now()}`;
 
-    const entry: SavedWorkbenchGame = {
-      id: targetId,
-      title: nextMeta.title,
-      white: nextMeta.white,
-      black: nextMeta.black,
-      result: nextMeta.result,
-      date: nextMeta.date,
-      pgn,
-      plyCount: Math.max(0, timeline.length - 1),
-      savedAt: new Date().toISOString(),
-    };
+    const rawPgn = buildPgnFromTimeline(timeline, nextMeta);
+    const studyPgn = `[StudyName "${resolvedStudyName}"]\n[ChapterName "${resolvedChapterName}"]\n${rawPgn}`;
 
-    const next = isUpdatingExisting
-      ? savedGames.map((g) => (g.id === targetId ? entry : g))
-      : [entry, ...savedGames];
-    setSavedGames(next);
-    persistSavedWorkbenchGames(next);
+    const rootSnap = timeline[0];
+    const chapterMoves = timeline.slice(1).map((snap) => ({
+      fen: snap.fen,
+      san: snap.san || "",
+      uci: snap.from && snap.to ? `${snap.from}${snap.to}` : undefined,
+      comment: snap.comment,
+      evalText: snap.evalScore ? formatEvalLabel(snap.evalScore) : undefined,
+    }));
+
+    const newChapter = buildStudyChapterFromMoves({
+      index: nextChapterIndex,
+      name: resolvedChapterName,
+      orientation: studyDraft.orientation,
+      initialFen: rootSnap?.fen ?? DEFAULT_POSITION,
+      rootComment: rootSnap?.comment,
+      rootEvalText: rootSnap?.evalScore
+        ? formatEvalLabel(rootSnap.evalScore)
+        : undefined,
+      moves: chapterMoves,
+      pgn: studyPgn,
+      eco: meta.eco || null,
+      opening:
+        meta.title && meta.title !== "Analysis Scratchpad" ? meta.title : null,
+    });
+
+    let savedStudy: StoredStudy;
+    let nextStudies: StoredStudy[];
+    if (targetExisting) {
+      savedStudy = {
+        ...targetExisting,
+        chapters: [...targetExisting.chapters, newChapter],
+        imported_at: new Date().toISOString(),
+      };
+      nextStudies = latestStudies.map((s) =>
+        s.local_id === targetExisting.local_id ? savedStudy : s,
+      );
+    } else {
+      const localId = `study-${Date.now()}`;
+      savedStudy = {
+        source: "pgn",
+        lichess_study_id: null,
+        name: resolvedStudyName,
+        author_username: null,
+        relation: studyDraft.relation,
+        source_url: null,
+        chapters: [newChapter],
+        warnings: [],
+        local_id: localId,
+        imported_at: new Date().toISOString(),
+      };
+      nextStudies = [savedStudy, ...latestStudies];
+    }
+
+    setStoredStudies(nextStudies);
+    persistStoredStudies(nextStudies);
+    void persistStudyToCloud(savedStudy);
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
-    setSourceKind("otb");
-    setSourceGameId(targetId);
-    setLoadedMoveSig(timelineMoveSignature(timeline));
-    setSaveModalOpen(false);
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    setSourceKind("study");
+    setStudyModalOpen(false);
     showToast(
-      isUpdatingExisting
-        ? `Updated "${entry.white} vs ${entry.black}" (${entry.result})`
-        : `Saved "${entry.white} vs ${entry.black}" to Games & Scoresheets`,
+      targetExisting
+        ? `Added "${resolvedChapterName}" to Study "${resolvedStudyName}"`
+        : `Created Study "${resolvedStudyName}" with chapter "${resolvedChapterName}"`,
     );
   }
 
@@ -1168,8 +1243,6 @@ export default function StudioPage() {
                 setCurrentPly(0);
                 setMeta(DEFAULT_META);
                 setSourceKind("scratchpad");
-                setSourceGameId(null);
-                setLoadedMoveSig(null);
                 setClearShapesToken((t) => t + 1);
               }}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -1177,107 +1250,61 @@ export default function StudioPage() {
               Reset Board
             </button>
 
-            {existingSavedOtb ? (
-              hasUnsavedMoveEdits ? (
-                <button
-                  type="button"
-                  onClick={() => openSaveModal("update")}
-                  className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
-                >
-                  Update Saved Game
-                </button>
-              ) : (
-                <div className="inline-flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
-                    ✓ Saved in Games
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openSaveModal("update")}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Edit Info
-                  </button>
-                </div>
-              )
-            ) : sourceKind === "lichess" || sourceKind === "study" ? (
-              <div className="inline-flex items-center gap-1.5">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold ring-1 ${
-                    sourceKind === "study"
-                      ? "bg-violet-50 text-violet-800 ring-violet-200/80"
-                      : "bg-indigo-50 text-[#4338CA] ring-indigo-200/80"
-                  }`}
-                >
-                  {sourceKind === "study"
-                    ? "✓ Lichess Study"
-                    : "✓ Online Game (Lichess)"}
-                </span>
-                <button
-                  type="button"
-                  disabled={!hasMoves}
-                  onClick={() => openSaveModal("create")}
-                  title={
-                    hasMoves
-                      ? "Save a copy of this game to Games & Scoresheets"
-                      : "Play a move or load a game with moves before saving"
-                  }
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                >
-                  Save Analysis Copy
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={!hasMoves}
-                onClick={() => openSaveModal("create")}
-                title={
-                  hasMoves
-                    ? "Save this game to Games & Scoresheets"
-                    : "Play at least one move or load a PGN before saving"
-                }
-                className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-              >
-                Save to Games
-              </button>
+            {sourceKind === "study" && (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 ring-1 ring-violet-200/80">
+                ✓ Study Chapter
+              </span>
             )}
+            {sourceKind === "lichess" && (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-[#4338CA] ring-1 ring-indigo-200/80">
+                ✓ Online Game (Lichess)
+              </span>
+            )}
+            {sourceKind === "otb" && (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 ring-1 ring-[#F59E0B]/40">
+                ✓ OTB Scoresheet
+              </span>
+            )}
+
+            <button
+              type="button"
+              disabled={!hasMoves}
+              onClick={openStudyModal}
+              title={
+                hasMoves
+                  ? "Create a new Study or add this analysis as a chapter in an existing Study"
+                  : "Play at least one move or load a game before saving to a Study"
+              }
+              className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3730A3] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+            >
+              Save to Study
+            </button>
           </div>
         </div>
 
-        {saveModalOpen && (
+        {studyModalOpen && (
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={
-              saveMode === "update"
-                ? "Update saved game"
-                : "Save to Games and Scoresheets"
-            }
+            aria-label="Save to Study"
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
           >
             <form
-              onSubmit={(e) => saveCurrentGame(e, false)}
+              onSubmit={saveCurrentToStudy}
               className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
             >
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    {saveMode === "update"
-                      ? "Update Saved Game"
-                      : sourceKind === "lichess" || sourceKind === "study"
-                        ? "Save Analysis Copy to Games"
-                        : "Save to Games & Scoresheets"}
+                    Save to Study Notebook
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {saveMode === "update"
-                      ? `Updates your existing record in Games & Scoresheets (${Math.max(0, timeline.length - 1)} plies).`
-                      : `Confirm player names and result before saving to Games & Scoresheets (${Math.max(0, timeline.length - 1)} plies).`}
+                    Add this analyzed game ({Math.max(0, timeline.length - 1)} plies) to an existing Study or create a new one.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSaveModalOpen(false)}
+                  onClick={() => setStudyModalOpen(false)}
                   aria-label="Close"
                   className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
@@ -1286,62 +1313,168 @@ export default function StudioPage() {
               </div>
 
               <div className="space-y-3">
+                {storedStudies.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStudyDraft((d) => ({ ...d, targetMode: "existing" }))
+                      }
+                      className={`rounded-lg py-1.5 transition-all ${
+                        studyDraft.targetMode === "existing"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500 hover:text-slate-900"
+                      }`}
+                    >
+                      Existing Study
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStudyDraft((d) => ({ ...d, targetMode: "new" }))
+                      }
+                      className={`rounded-lg py-1.5 transition-all ${
+                        studyDraft.targetMode === "new"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500 hover:text-slate-900"
+                      }`}
+                    >
+                      New Study
+                    </button>
+                  </div>
+                )}
+
+                {studyDraft.targetMode === "existing" && storedStudies.length > 0 ? (
+                  <div>
+                    <label
+                      htmlFor="studio-target-study"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      Choose Study
+                    </label>
+                    <select
+                      id="studio-target-study"
+                      value={studyDraft.existingStudyId}
+                      onChange={(e) =>
+                        setStudyDraft((d) => ({
+                          ...d,
+                          existingStudyId: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                    >
+                      {storedStudies.map((st) => (
+                        <option key={st.local_id} value={st.local_id}>
+                          {st.name} ({st.chapters.length}{" "}
+                          {st.chapters.length === 1 ? "ch" : "ch"})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label
+                        htmlFor="studio-new-study-name"
+                        className="mb-1 block text-xs font-semibold text-slate-700"
+                      >
+                        New Study Name
+                      </label>
+                      <input
+                        id="studio-new-study-name"
+                        type="text"
+                        required
+                        value={studyDraft.newStudyName}
+                        onChange={(e) =>
+                          setStudyDraft((d) => ({
+                            ...d,
+                            newStudyName: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. SCC Spring Open 2026"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="studio-study-relation"
+                        className="mb-1 block text-xs font-semibold text-slate-700"
+                      >
+                        Collection
+                      </label>
+                      <select
+                        id="studio-study-relation"
+                        value={studyDraft.relation}
+                        onChange={(e) =>
+                          setStudyDraft((d) => ({
+                            ...d,
+                            relation: e.target.value as "own" | "coach",
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                      >
+                        <option value="own">My Study</option>
+                        <option value="coach">Coach</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label
-                    htmlFor="archive-title"
+                    htmlFor="studio-chapter-name"
                     className="mb-1 block text-xs font-semibold text-slate-700"
                   >
-                    Event / Title
+                    Chapter Name
                   </label>
                   <input
-                    id="archive-title"
+                    id="studio-chapter-name"
                     type="text"
-                    value={saveDraft.title}
+                    required
+                    value={studyDraft.chapterName}
                     onChange={(e) =>
-                      setSaveDraft((d) => ({ ...d, title: e.target.value }))
+                      setStudyDraft((d) => ({ ...d, chapterName: e.target.value }))
                     }
-                    placeholder="e.g. Hart House Open — Round 1"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                    placeholder="e.g. Round 1 — vs. Opponent"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label
-                      htmlFor="archive-white"
+                      htmlFor="studio-study-white"
                       className="mb-1 block text-xs font-semibold text-slate-700"
                     >
                       White Player
                     </label>
                     <input
-                      id="archive-white"
+                      id="studio-study-white"
                       type="text"
-                      required
-                      value={saveDraft.white}
+                      value={studyDraft.white}
                       onChange={(e) =>
-                        setSaveDraft((d) => ({ ...d, white: e.target.value }))
+                        setStudyDraft((d) => ({ ...d, white: e.target.value }))
                       }
-                      placeholder="White player name"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                      placeholder="White player"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
-                      htmlFor="archive-black"
+                      htmlFor="studio-study-black"
                       className="mb-1 block text-xs font-semibold text-slate-700"
                     >
                       Black Player
                     </label>
                     <input
-                      id="archive-black"
+                      id="studio-study-black"
                       type="text"
-                      required
-                      value={saveDraft.black}
+                      value={studyDraft.black}
                       onChange={(e) =>
-                        setSaveDraft((d) => ({ ...d, black: e.target.value }))
+                        setStudyDraft((d) => ({ ...d, black: e.target.value }))
                       }
-                      placeholder="Black player name"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                      placeholder="Black player"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1349,67 +1482,65 @@ export default function StudioPage() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label
-                      htmlFor="archive-result"
+                      htmlFor="studio-study-result"
                       className="mb-1 block text-xs font-semibold text-slate-700"
                     >
                       Result
                     </label>
                     <select
-                      id="archive-result"
-                      value={saveDraft.result}
+                      id="studio-study-result"
+                      value={studyDraft.result}
                       onChange={(e) =>
-                        setSaveDraft((d) => ({ ...d, result: e.target.value }))
+                        setStudyDraft((d) => ({ ...d, result: e.target.value }))
                       }
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
                     >
                       <option value="1-0">1-0 (White won)</option>
                       <option value="0-1">0-1 (Black won)</option>
                       <option value="1/2-1/2">½-½ (Draw)</option>
-                      <option value="*">* (In progress / Unknown)</option>
+                      <option value="*">* (Unknown)</option>
                     </select>
                   </div>
                   <div>
                     <label
-                      htmlFor="archive-date"
+                      htmlFor="studio-study-orient"
                       className="mb-1 block text-xs font-semibold text-slate-700"
                     >
-                      Date
+                      Drill / View Side
                     </label>
-                    <input
-                      id="archive-date"
-                      type="date"
-                      value={saveDraft.date}
+                    <select
+                      id="studio-study-orient"
+                      value={studyDraft.orientation}
                       onChange={(e) =>
-                        setSaveDraft((d) => ({ ...d, date: e.target.value }))
+                        setStudyDraft((d) => ({
+                          ...d,
+                          orientation: e.target.value as "white" | "black",
+                        }))
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-3 focus:ring-[#4338CA]/15"
-                    />
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                    >
+                      <option value="white">White</option>
+                      <option value="black">Black</option>
+                    </select>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <div className="mt-5 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setSaveModalOpen(false)}
+                  onClick={() => setStudyModalOpen(false)}
                   className="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-100"
                 >
                   Cancel
                 </button>
-                {saveMode === "update" && existingSavedOtb && (
-                  <button
-                    type="button"
-                    onClick={() => saveCurrentGame(undefined, true)}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Save as New Copy
-                  </button>
-                )}
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                  className="rounded-xl bg-violet-700 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-800"
                 >
-                  {saveMode === "update" ? "Update Game" : "Save to Games"}
+                  {studyDraft.targetMode === "existing" && storedStudies.length > 0
+                    ? "Add Chapter to Study"
+                    : "Create Study"}
                 </button>
               </div>
             </form>
@@ -1672,7 +1803,13 @@ export default function StudioPage() {
                 [
                   { id: "moves", label: "Notation" },
                   { id: "import", label: "Load PGN / FEN" },
-                  { id: "saved", label: `Saved (${savedGames.length})` },
+                  {
+                    id: "saved",
+                    label: `Studies (${
+                      storedStudies.reduce((acc, s) => acc + s.chapters.length, 0) +
+                      savedGames.length
+                    })`,
+                  },
                 ] as const
               ).map((item) => (
                 <button
@@ -2038,61 +2175,109 @@ export default function StudioPage() {
             )}
 
             {tab === "saved" && (
-              <div className="space-y-2.5">
-                {savedGames.length === 0 ? (
+              <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-0.5">
+                {storedStudies.length === 0 && savedGames.length === 0 ? (
                   <p className="py-8 text-center text-xs text-slate-500">
-                    No saved games yet. Click <strong>Save to Games</strong> above to store a game in Games &amp; Scoresheets.
+                    No study chapters or OTB scoresheets yet. Click{" "}
+                    <strong>Save to Study</strong> above or open any game from{" "}
+                    <strong>Games</strong>.
                   </p>
                 ) : (
-                  savedGames.map((g) => (
-                    <div
-                      key={g.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-slate-900">
-                          {g.title}
-                        </p>
-                        <p className="truncate text-[11px] text-slate-500">
-                          {g.white} vs. {g.black} · {g.plyCount} plies
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const parsed = parseTextToTimeline(g.pgn);
-                          setTimeline(parsed.timeline);
-                          setMeta({
-                            ...parsed.meta,
-                            title: g.title || parsed.meta.title,
-                            white: !isPlaceholderName(parsed.meta.white)
-                              ? parsed.meta.white
-                              : !isPlaceholderName(g.white)
-                                ? g.white
-                                : "White",
-                            black: !isPlaceholderName(parsed.meta.black)
-                              ? parsed.meta.black
-                              : !isPlaceholderName(g.black)
-                                ? g.black
-                                : "Black",
-                            result:
-                              parsed.meta.result && parsed.meta.result !== "*"
-                                ? parsed.meta.result
-                                : g.result || "*",
-                            date: parsed.meta.date || g.date || "",
-                          });
-                          setSourceKind("otb");
-                          setSourceGameId(g.id);
-                          setLoadedMoveSig(timelineMoveSignature(parsed.timeline));
-                          setCurrentPly(0);
-                          setTab("moves");
-                        }}
-                        className="rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                  <>
+                    {storedStudies.flatMap((st) =>
+                      st.chapters.map((ch) => (
+                        <div
+                          key={`${st.local_id}-${ch.index}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-violet-800 ring-1 ring-violet-200/80">
+                                Study
+                              </span>
+                              <p className="truncate text-xs font-bold text-slate-900">
+                                {ch.name}
+                              </p>
+                            </div>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                              {st.name} · {ch.mainline_ply_count} plies
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const parsed = parseTextToTimeline(ch.pgn);
+                              setTimeline(parsed.timeline);
+                              setMeta({
+                                ...parsed.meta,
+                                title: `${st.name} · ${ch.name}`,
+                              });
+                              setSourceKind("study");
+                              setOrientation(ch.orientation);
+                              setCurrentPly(0);
+                              setTab("moves");
+                            }}
+                            className="shrink-0 rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-700 hover:text-white"
+                          >
+                            Load
+                          </button>
+                        </div>
+                      )),
+                    )}
+
+                    {savedGames.map((g) => (
+                      <div
+                        key={g.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3"
                       >
-                        Load
-                      </button>
-                    </div>
-                  ))
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-900 ring-1 ring-[#F59E0B]/40">
+                              OTB
+                            </span>
+                            <p className="truncate text-xs font-bold text-slate-900">
+                              {g.title}
+                            </p>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {g.white} vs. {g.black} · {g.plyCount} plies
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const parsed = parseTextToTimeline(g.pgn);
+                            setTimeline(parsed.timeline);
+                            setMeta({
+                              ...parsed.meta,
+                              title: g.title || parsed.meta.title,
+                              white: !isPlaceholderName(parsed.meta.white)
+                                ? parsed.meta.white
+                                : !isPlaceholderName(g.white)
+                                  ? g.white
+                                  : "White",
+                              black: !isPlaceholderName(parsed.meta.black)
+                                ? parsed.meta.black
+                                : !isPlaceholderName(g.black)
+                                  ? g.black
+                                  : "Black",
+                              result:
+                                parsed.meta.result && parsed.meta.result !== "*"
+                                  ? parsed.meta.result
+                                  : g.result || "*",
+                              date: parsed.meta.date || g.date || "",
+                            });
+                            setSourceKind("otb");
+                            setCurrentPly(0);
+                            setTab("moves");
+                          }}
+                          className="shrink-0 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3]"
+                        >
+                          Load
+                        </button>
+                      </div>
+                    ))}
+                  </>
                 )}
               </div>
             )}

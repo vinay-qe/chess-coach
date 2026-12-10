@@ -159,7 +159,7 @@ export function ImportScanModal({
               Import Game or OTB Scoresheet
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Validate moves, save to Games &amp; Scoresheets, and open in Analysis Studio.
+              Validate moves, save to Games, and open in Analysis Studio.
             </p>
           </div>
           <button
