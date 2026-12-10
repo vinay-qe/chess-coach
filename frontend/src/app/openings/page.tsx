@@ -654,11 +654,38 @@ export default function OpeningTreePage() {
     ],
   );
 
+  const launchPresetWarmup = (preset: (typeof WARMUP_PRESETS)[number]) => {
+    const qs = new URLSearchParams();
+    qs.set("eco", preset.eco);
+    qs.set("moves", preset.moves);
+    qs.set("color", preset.color);
+    qs.set("name", preset.name);
+    if (draftOpponent.trim()) qs.set("opponent", draftOpponent.trim());
+    const parsed = parseWarmupQuery(qs, nodes);
+    if (parsed.kind === "ok") {
+      setQuickWarmupOpen(false);
+      activateWarmupSpec(parsed.spec, { syncUrl: true });
+    }
+  };
+
   const handleLaunchQuickWarmup = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!draftMoves.trim()) {
+      const unlocked = sortedNodes.filter((n) => !n.locked);
+      const dueNode =
+        unlocked.find((n) => Date.parse(n.dueAt) <= Date.now()) ?? unlocked[0];
+      if (dueNode) {
+        setQuickWarmupOpen(false);
+        selectOpeningNode(dueNode, { clearWarmupUrl: true });
+        return;
+      }
+      launchPresetWarmup(WARMUP_PRESETS[0]);
+      return;
+    }
+
     const qs = new URLSearchParams();
     if (draftEco.trim()) qs.set("eco", draftEco.trim().toUpperCase());
-    if (draftMoves.trim()) qs.set("moves", draftMoves.trim());
+    qs.set("moves", draftMoves.trim());
     qs.set("color", draftColor);
     if (draftName.trim()) qs.set("name", draftName.trim());
     if (draftOpponent.trim()) qs.set("opponent", draftOpponent.trim());
@@ -787,11 +814,11 @@ export default function OpeningTreePage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Gated Opening Tree &amp; Warm-Up
+              Opening Tree &amp; Warm-Up
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
               Smart Memory Review for your opening repertoire, Tournament Gold
-              gates, pre-round warm-ups, and offline tournament-hall practice.
+              mastery, pre-round warm-ups, and offline tournament-hall practice.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -800,7 +827,7 @@ export default function OpeningTreePage() {
               onClick={() => setQuickWarmupOpen((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100/70"
             >
-              {quickWarmupOpen ? "Close Warm-Up Builder" : "⚡ Quick Warm-Up Line"}
+              {quickWarmupOpen ? "Close Warm-Up" : "⚡ Quick Warm-Up"}
             </button>
             <Link
               href="/studies"
@@ -874,14 +901,10 @@ export default function OpeningTreePage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-[#0B0F1A]">
-                  Launch Targeted Single-Branch Warm-Up
+                  Quick Pre-Round Warm-Up
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Paste SAN or UCI moves (or pick a preset) to open a shareable{" "}
-                  <code className="rounded bg-white px-1 py-0.5 text-[11px]">
-                    ?eco=&amp;moves=
-                  </code>{" "}
-                  pre-round warm-up board — works 100% offline.
+                  Tap any opening below to start drilling immediately (works offline), or leave moves blank to drill your next due line.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -889,15 +912,10 @@ export default function OpeningTreePage() {
                   <button
                     key={preset.eco}
                     type="button"
-                    onClick={() => {
-                      setDraftEco(preset.eco);
-                      setDraftName(preset.name);
-                      setDraftMoves(preset.moves);
-                      setDraftColor(preset.color);
-                    }}
-                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#4338CA] hover:text-[#4338CA]"
+                    onClick={() => launchPresetWarmup(preset)}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#4338CA] hover:bg-indigo-50 hover:text-[#4338CA]"
                   >
-                    {preset.label}
+                    ⚡ {preset.label}
                   </button>
                 ))}
               </div>
@@ -912,7 +930,7 @@ export default function OpeningTreePage() {
                   htmlFor="warmup-eco"
                   className="block text-[11px] font-semibold text-slate-600"
                 >
-                  ECO Code
+                  Opening Code
                 </label>
                 <input
                   id="warmup-eco"
@@ -981,12 +999,11 @@ export default function OpeningTreePage() {
                   htmlFor="warmup-moves"
                   className="block text-[11px] font-semibold text-slate-600"
                 >
-                  Move Sequence (SAN, PGN, or UCI)
+                  Custom Moves (optional — leave blank to drill your next due line)
                 </label>
                 <input
                   id="warmup-moves"
                   type="text"
-                  required
                   value={draftMoves}
                   onChange={(e) => setDraftMoves(e.target.value)}
                   placeholder="e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6"
