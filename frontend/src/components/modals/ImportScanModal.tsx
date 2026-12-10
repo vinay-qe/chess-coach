@@ -93,27 +93,28 @@ export function ImportScanModal({
     }
     setBusy(false);
 
+    const resolvedWhiteName =
+      tab === "otb" ? resolvedWhite : parsedHeaders.White || "White";
+    const resolvedBlackName =
+      tab === "otb" ? resolvedBlack : parsedHeaders.Black || "Black";
+    const resolvedResultVal =
+      tab === "otb" ? result : parsedHeaders.Result || "*";
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let savedId: string | undefined;
+
     if (plyCount > 0) {
       const existing = loadSavedWorkbenchGames();
+      savedId = `otb-${Date.now()}`;
       const entry: SavedWorkbenchGame = {
-        id: `otb-${Date.now()}`,
+        id: savedId,
         title:
           tab === "otb"
             ? `${resolvedEvent} (${federation})`
             : parsedHeaders.Event || "Imported Game",
-        white:
-          tab === "otb"
-            ? resolvedWhite
-            : parsedHeaders.White || "White",
-        black:
-          tab === "otb"
-            ? resolvedBlack
-            : parsedHeaders.Black || "Black",
-        result:
-          tab === "otb"
-            ? result
-            : parsedHeaders.Result || "*",
-        date: new Date().toISOString().slice(0, 10),
+        white: resolvedWhiteName,
+        black: resolvedBlackName,
+        result: resolvedResultVal,
+        date: todayIso,
         pgn: payloadText,
         plyCount,
         savedAt: new Date().toISOString(),
@@ -124,7 +125,13 @@ export function ImportScanModal({
 
     setStudioHandoff({
       pgn: payloadText,
-      title: tab === "otb" ? resolvedEvent : parsedHeaders.Event || "Imported Position",
+      title: tab === "otb" ? `${resolvedEvent} (${federation})` : parsedHeaders.Event || "Imported Position",
+      white: resolvedWhiteName,
+      black: resolvedBlackName,
+      result: resolvedResultVal,
+      date: todayIso,
+      source: savedId ? "otb" : "scratchpad",
+      sourceGameId: savedId,
     });
     onClose();
     router.push("/studio");

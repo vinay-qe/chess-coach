@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -9,12 +10,28 @@ import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { AppShell } from "@/components/shell/AppShell";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
+  buildWarmupUrl,
+  parseWarmupQuery,
+  type WarmupSpec,
+} from "@/lib/chess/warmupParser";
+import {
   OPENINGS_EVENT,
   SYNC_EVENT,
-  bumpOpeningMastery,
   loadOpeningMastery,
+  removeSavedWarmupLineLocal,
+  saveWarmupLineLocal,
+  setStudioHandoff,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
+import {
+  flushPendingOpeningSync,
+  hydrateOpeningsFromOfflineAndCloud,
+  recordOpeningDrillReview,
+} from "@/lib/training/openingsStore";
+import {
+  formatDueLabel,
+  type Sm2ReviewOutcome,
+} from "@/lib/training/sm2";
 
 interface DrillStep {
   fenBefore: string;
@@ -24,9 +41,65 @@ interface DrillStep {
   ply: number;
 }
 
+interface ActiveDrillTarget {
+  id: string;
+  eco: string;
+  name: string;
+  color: "white" | "black";
+  keyLinePgn: string;
+  gate?: 1 | 2 | 3;
+  sourceGames?: number;
+  studyId?: string;
+  isWarmupMode: boolean;
+  isWarmupSaved?: boolean;
+  opponent?: string;
+  matchedNodeId?: string;
+}
+
+const WARMUP_PRESETS: Array<{
+  label: string;
+  eco: string;
+  name: string;
+  color: "white" | "black";
+  moves: string;
+}> = [
+  {
+    label: "Italian (C50)",
+    eco: "C50",
+    name: "Italian Game: Giuoco Piano",
+    color: "white",
+    moves: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+",
+  },
+  {
+    label: "Sicilian Najdorf (B90)",
+    eco: "B90",
+    name: "Sicilian Defense: Najdorf",
+    color: "black",
+    moves: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3",
+  },
+  {
+    label: "QGD Orthodox (D37)",
+    eco: "D37",
+    name: "Queen's Gambit Declined",
+    color: "white",
+    moves: "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7 Bf4 O-O e3",
+  },
+  {
+    label: "Caro-Kann Classical (B18)",
+    eco: "B18",
+    name: "Caro-Kann Defense: Classical",
+    color: "black",
+    moves: "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6",
+  },
+];
+
 function parseOpeningSteps(pgn: string): DrillStep[] {
   const parsed = new Chess();
-  parsed.loadPgn(pgn);
+  try {
+    parsed.loadPgn(pgn);
+  } catch {
+    return [];
+  }
   const history = parsed.history({ verbose: true });
   const replay = new Chess(DEFAULT_POSITION);
   const steps: DrillStep[] = [];
@@ -44,9 +117,41 @@ function parseOpeningSteps(pgn: string): DrillStep[] {
   return steps;
 }
 
+function formatMoveNumberPrefix(ply: number): string {
+  const moveNum = Math.ceil(ply / 2);
+  return ply % 2 === 1 ? `${moveNum}. ` : "";
+}
+
+function formatLatencySeconds(ms: number | null): string | null {
+  if (ms === null || !Number.isFinite(ms)) return null;
+  return `${(ms / 1000).toFixed(1)}s/move`;
+}
+
 export default function OpeningTreePage() {
+  const router = useRouter();
   const [nodes, setNodes] = useState<OpeningMasteryNode[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<"due" | "gate">("due");
+
+  // URL-targeted `?eco=&moves=` Warm-Up Mode state
+  const [warmupSpec, setWarmupSpec] = useState<WarmupSpec | null>(null);
+  const [warmupError, setWarmupError] = useState<string | null>(null);
+  const [quickWarmupOpen, setQuickWarmupOpen] = useState(false);
+  const [draftEco, setDraftEco] = useState("C50");
+  const [draftName, setDraftName] = useState("");
+  const [draftMoves, setDraftMoves] = useState("");
+  const [draftColor, setDraftColor] = useState<"white" | "black">("white");
+  const [draftOpponent, setDraftOpponent] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Offline / IndexedDB / Cloud sync telemetry
+  const [isOnline, setIsOnline] = useState(true);
+  const [cachedCount, setCachedCount] = useState(0);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+
+  // Interactive Drill Board state
   const [stepIdx, setStepIdx] = useState(0);
   const [firstTryHits, setFirstTryHits] = useState(0);
   const [stepMissed, setStepMissed] = useState(false);
@@ -58,72 +163,271 @@ export default function OpeningTreePage() {
   const [feedback, setFeedback] = useState<string>(
     "Play your repertoire moves on the board — the opponent replies automatically.",
   );
+  const [lastOutcome, setLastOutcome] = useState<{
+    outcome: Sm2ReviewOutcome;
+    avgResponseMs: number | null;
+    syncedToCloud: boolean;
+  } | null>(null);
   const [syncToken, setSyncToken] = useState(0);
+  const [drillSessionId, setDrillSessionId] = useState(0);
 
-  const selectOpeningNode = useCallback((node: OpeningMasteryNode) => {
-    if (node.locked) return;
-    setSelectedId(node.id);
-    setStepIdx(0);
-    setFirstTryHits(0);
-    setStepMissed(false);
-    setHintMove(null);
-    setFeedback(
-      node.color === "white"
-        ? `Drilling ${node.eco} ${node.name} as White — play move 1.`
-        : `Drilling ${node.eco} ${node.name} as Black — opponent moves first…`,
-    );
-    setSyncToken((t) => t + 1);
-  }, []);
+  // Latency & completion guards
+  const turnStartedAtRef = useRef<number | null>(null);
+  const responseTimesRef = useRef<number[]>([]);
+  const completionRecordedRef = useRef(false);
 
   useEffect(() => {
-    function refreshNodes(preserveSelection: boolean) {
-      const list = loadOpeningMastery();
-      setNodes(list);
+    responseTimesRef.current = [];
+    turnStartedAtRef.current = null;
+    completionRecordedRef.current = false;
+  }, [drillSessionId]);
+
+  const resetDrillCounters = useCallback(
+    (label: string, color: "white" | "black") => {
+      setStepIdx(0);
+      setFirstTryHits(0);
+      setStepMissed(false);
+      setHintMove(null);
+      setLastOutcome(null);
+      setFeedback(
+        color === "white"
+          ? `Drilling ${label} as White — play move 1.`
+          : `Drilling ${label} as Black — opponent moves first…`,
+      );
+      setDrillSessionId((s) => s + 1);
+      setSyncToken((t) => t + 1);
+    },
+    [],
+  );
+
+  const selectOpeningNode = useCallback(
+    (node: OpeningMasteryNode, options?: { clearWarmupUrl?: boolean }) => {
+      if (node.locked) return;
+      setWarmupSpec(null);
+      setWarmupError(null);
+      setSelectedId(node.id);
+      resetDrillCounters(`${node.eco} ${node.name}`, node.color);
+      if (options?.clearWarmupUrl && typeof window !== "undefined") {
+        window.history.replaceState(
+          null,
+          "",
+          `/openings?node=${encodeURIComponent(node.id)}`,
+        );
+      }
+    },
+    [resetDrillCounters],
+  );
+
+  const activateWarmupSpec = useCallback(
+    (spec: WarmupSpec, options?: { syncUrl?: boolean }) => {
+      setWarmupError(null);
+      setWarmupSpec(spec);
+      if (spec.matchedNodeId) {
+        setSelectedId(spec.matchedNodeId);
+      }
+      resetDrillCounters(`${spec.eco} ${spec.name}`, spec.color);
+      if (options?.syncUrl && typeof window !== "undefined") {
+        const nextUrl = buildWarmupUrl({
+          eco: spec.eco,
+          moves: spec.movesSan,
+          color: spec.color,
+          name: spec.name,
+          opponent: spec.opponent,
+        });
+        window.history.replaceState(null, "", nextUrl);
+      }
+    },
+    [resetDrillCounters],
+  );
+
+  const applySearchParams = useCallback(
+    (list: OpeningMasteryNode[], preserveSelection: boolean) => {
+      if (typeof window === "undefined") return;
       const params = new URLSearchParams(window.location.search);
+      const parsedWarmup = parseWarmupQuery(params, list);
+
+      if (parsedWarmup.kind === "ok") {
+        if (!preserveSelection) {
+          activateWarmupSpec(parsedWarmup.spec);
+        }
+        return;
+      }
+      if (parsedWarmup.kind === "error") {
+        setWarmupSpec(null);
+        setWarmupError(parsedWarmup.message);
+        if (!preserveSelection) {
+          const fallback = list.find((n) => !n.locked) ?? list[0];
+          if (fallback) {
+            setSelectedId(fallback.id);
+            resetDrillCounters(`${fallback.eco} ${fallback.name}`, fallback.color);
+          }
+        }
+        return;
+      }
+
+      setWarmupError(null);
       const reqId = params.get("node");
       if (preserveSelection) {
         setSelectedId((prev) => {
           if (prev && list.some((n) => n.id === prev && !n.locked)) {
             return prev;
           }
-          const fallback = list.find((n) => !n.locked) ?? list[0];
+          const fallback =
+            list.find((n) => !n.locked && n.isDue) ??
+            list.find((n) => !n.locked) ??
+            list[0];
           return fallback ? fallback.id : null;
         });
         return;
       }
+
       const target =
         list.find((n) => n.id === reqId && !n.locked) ??
+        list.find((n) => !n.locked && n.isDue) ??
         list.find((n) => !n.locked) ??
         list[0];
-      if (target) selectOpeningNode(target);
+      if (target) {
+        selectOpeningNode(target);
+      }
+    },
+    [activateWarmupSpec, resetDrillCounters, selectOpeningNode],
+  );
+
+  // Initial hydration (localStorage + IndexedDB offline cache + Supabase LWW sync)
+  useEffect(() => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+      const initialList = loadOpeningMastery();
+      if (!cancelled) {
+        setNodes(initialList);
+        applySearchParams(initialList, false);
+      }
+
+      const hydrated = await hydrateOpeningsFromOfflineAndCloud();
+      if (cancelled) return;
+      setNodes(hydrated.nodes);
+      setCachedCount(hydrated.cachedCount);
+      setPendingSyncCount(hydrated.pendingSyncCount);
+      setCloudSynced(hydrated.cloudSynced);
+
+      // If localStorage was empty on first tick (e.g., offline IndexedDB restore), pick target now
+      if (initialList.length === 0 && hydrated.nodes.length > 0) {
+        applySearchParams(hydrated.nodes, false);
+      }
     }
 
-    const timer = window.setTimeout(() => refreshNodes(false), 0);
-    const onExternalUpdate = () => refreshNodes(true);
+    void bootstrap();
+
+    const onExternalUpdate = () => {
+      const fresh = loadOpeningMastery();
+      setNodes(fresh);
+      applySearchParams(fresh, true);
+    };
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushPendingOpeningSync().then((res) => {
+        if (!cancelled) {
+          setPendingSyncCount(res.pendingSyncCount);
+          setCloudSynced(res.cloudSynced);
+        }
+      });
+    };
+
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+
     window.addEventListener(SYNC_EVENT, onExternalUpdate);
     window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
     return () => {
-      window.clearTimeout(timer);
+      cancelled = true;
       window.removeEventListener(SYNC_EVENT, onExternalUpdate);
       window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
-  }, [selectOpeningNode]);
+  }, [applySearchParams]);
+
+  const sortedNodes = useMemo(() => {
+    const copy = [...nodes];
+    if (sortMode === "due") {
+      copy.sort((a, b) => {
+        if (a.locked !== b.locked) return a.locked ? 1 : -1;
+        if (a.isDue !== b.isDue) return a.isDue ? -1 : 1;
+        const aDue = Date.parse(a.dueAt) || 0;
+        const bDue = Date.parse(b.dueAt) || 0;
+        if (aDue !== bDue) return aDue - bDue;
+        return a.gate - b.gate;
+      });
+    } else {
+      copy.sort((a, b) => a.gate - b.gate || b.sourceGames - a.sourceGames);
+    }
+    return copy;
+  }, [nodes, sortMode]);
 
   const activeNode = useMemo(
     () =>
       (selectedId ? nodes.find((n) => n.id === selectedId) : null) ??
+      nodes.find((n) => !n.locked && n.isDue) ??
       nodes.find((n) => !n.locked) ??
       nodes[0] ??
       null,
     [nodes, selectedId],
   );
 
-  const steps = useMemo(
-    () => (activeNode ? parseOpeningSteps(activeNode.keyLinePgn) : []),
-    [activeNode],
+  const activeTarget: ActiveDrillTarget | null = useMemo(() => {
+    if (warmupSpec) {
+      const matched = warmupSpec.matchedNodeId
+        ? nodes.find((n) => n.id === warmupSpec.matchedNodeId)
+        : nodes.find((n) => n.id === warmupSpec.id);
+      return {
+        id: matched?.id ?? warmupSpec.id,
+        eco: warmupSpec.eco,
+        name: warmupSpec.name,
+        color: warmupSpec.color,
+        keyLinePgn: warmupSpec.pgn,
+        gate: matched?.gate ?? 1,
+        sourceGames: matched?.sourceGames ?? 1,
+        studyId: matched?.studyId,
+        isWarmupMode: true,
+        isWarmupSaved: Boolean(matched),
+        opponent: warmupSpec.opponent,
+        matchedNodeId: matched?.id,
+      };
+    }
+    if (!activeNode) return null;
+    return {
+      id: activeNode.id,
+      eco: activeNode.eco,
+      name: activeNode.name,
+      color: activeNode.color,
+      keyLinePgn: activeNode.keyLinePgn,
+      gate: activeNode.gate,
+      sourceGames: activeNode.sourceGames,
+      studyId: activeNode.studyId,
+      isWarmupMode: false,
+      isWarmupSaved: activeNode.isWarmupSaved,
+    };
+  }, [activeNode, nodes, warmupSpec]);
+
+  const activeTargetSm2Node = useMemo(
+    () =>
+      activeTarget ? nodes.find((n) => n.id === activeTarget.id) ?? null : null,
+    [activeTarget, nodes],
   );
 
-  const userColor: Color = activeNode?.color ?? "white";
+  const steps = useMemo(
+    () => (activeTarget ? parseOpeningSteps(activeTarget.keyLinePgn) : []),
+    [activeTarget],
+  );
+
+  const userColor: Color = activeTarget?.color ?? "white";
 
   const userStepCount = useMemo(() => {
     if (!steps.length) return 0;
@@ -156,9 +460,65 @@ export default function OpeningTreePage() {
     };
   }, [currentFen, isCompleted, userColor]);
 
+  // Start response timer whenever it becomes the player's turn on a new ply
+  useEffect(() => {
+    if (derived.isUsersTurn && !isCompleted) {
+      turnStartedAtRef.current = Date.now();
+    }
+  }, [derived.isUsersTurn, isCompleted, stepIdx, activeTarget?.id]);
+
+  const finalizeDrill = useCallback(
+    (hits: number, target: ActiveDrillTarget) => {
+      if (completionRecordedRef.current) return;
+      completionRecordedRef.current = true;
+
+      const pct = Math.round((hits / Math.max(1, userStepCount)) * 100);
+      const samples = responseTimesRef.current;
+      const avgResponseMs =
+        samples.length > 0
+          ? Math.round(samples.reduce((a, b) => a + b, 0) / samples.length)
+          : null;
+
+      void recordOpeningDrillReview({
+        node: {
+          id: target.id,
+          eco: target.eco,
+          name: target.name,
+          color: target.color,
+          gate: target.gate ?? 1,
+          sourceGames: target.sourceGames ?? 1,
+          keyLinePgn: target.keyLinePgn,
+          studyId: target.studyId,
+          isWarmupSaved: target.isWarmupSaved,
+        },
+        accuracyPct: pct,
+        avgResponseMs,
+      }).then((res) => {
+        setNodes(res.nodes);
+        setPendingSyncCount(res.pendingSyncCount);
+        setCachedCount(res.cachedCount);
+        setCloudSynced(res.syncedToCloud);
+        setLastOutcome({
+          outcome: res.outcome,
+          avgResponseMs,
+          syncedToCloud: res.syncedToCloud,
+        });
+
+        const nextDays = res.outcome.next.intervalDays;
+        const intervalText = nextDays === 1 ? "tomorrow" : `in ${nextDays}d`;
+        setFeedback(
+          pct >= 85
+            ? `★ ${pct}% Tournament Gold! SM-2 scheduled next review ${intervalText} (EF ${res.outcome.next.easeFactor.toFixed(2)}).`
+            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${intervalText}.`,
+        );
+      });
+    },
+    [userStepCount],
+  );
+
   // Auto-play opponent's book replies
   useEffect(() => {
-    if (!activeNode || isCompleted || derived.isUsersTurn) return;
+    if (!activeTarget || isCompleted || derived.isUsersTurn) return;
     const oppStep = steps[stepIdx];
     if (!oppStep) return;
 
@@ -168,32 +528,23 @@ export default function OpeningTreePage() {
       setHintMove(null);
 
       if (nextStep >= steps.length) {
-        const pct = Math.round(
-          (firstTryHits / Math.max(1, userStepCount)) * 100,
-        );
-        const updated = bumpOpeningMastery(activeNode.id, pct);
-        setNodes(updated);
-        setFeedback(
-          pct >= 85
-            ? `★ ${pct}% Gold Mastery achieved! Gate progress updated.`
-            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold.`,
-        );
+        finalizeDrill(firstTryHits, activeTarget);
       } else {
         setFeedback(
           `Opponent played ${formatFigurineSan(oppStep.san)} — your move.`,
         );
       }
-    }, 320);
+    }, 300);
 
     return () => window.clearTimeout(timer);
   }, [
-    activeNode,
+    activeTarget,
     derived.isUsersTurn,
+    finalizeDrill,
     firstTryHits,
     isCompleted,
     stepIdx,
     steps,
-    userStepCount,
   ]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
@@ -203,12 +554,17 @@ export default function OpeningTreePage() {
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
-      if (!activeNode || isCompleted || !derived.isUsersTurn) return;
+      if (!activeTarget || isCompleted || !derived.isUsersTurn) return;
       const expected = steps[stepIdx];
       if (!expected) return;
 
       const uci = `${orig}${dest}`;
       if (expected.uci.startsWith(uci)) {
+        if (turnStartedAtRef.current !== null) {
+          const elapsed = Math.max(0, Date.now() - turnStartedAtRef.current);
+          responseTimesRef.current.push(Math.min(elapsed, 60_000));
+          turnStartedAtRef.current = null;
+        }
         const nextHits = stepMissed ? firstTryHits : firstTryHits + 1;
         const nextStep = stepIdx + 1;
         setFirstTryHits(nextHits);
@@ -217,18 +573,11 @@ export default function OpeningTreePage() {
         setStepIdx(nextStep);
 
         if (nextStep >= steps.length) {
-          const pct = Math.round(
-            (nextHits / Math.max(1, userStepCount)) * 100,
-          );
-          const updated = bumpOpeningMastery(activeNode.id, pct);
-          setNodes(updated);
-          setFeedback(
-            pct >= 85
-              ? `★ ${pct}% Gold Mastery achieved! Gate progress updated.`
-              : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold.`,
-          );
+          finalizeDrill(nextHits, activeTarget);
         } else {
-          setFeedback(`✓ ${formatFigurineSan(expected.san)} — opponent replying…`);
+          setFeedback(
+            `✓ ${formatFigurineSan(expected.san)} — opponent replying…`,
+          );
         }
         return;
       }
@@ -238,15 +587,131 @@ export default function OpeningTreePage() {
       setFeedback("Off-repertoire move — try again or click Hint.");
     },
     [
-      activeNode,
+      activeTarget,
       derived.isUsersTurn,
+      finalizeDrill,
       firstTryHits,
       isCompleted,
       stepIdx,
       stepMissed,
       steps,
-      userStepCount,
     ],
+  );
+
+  const handleLaunchQuickWarmup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qs = new URLSearchParams();
+    if (draftEco.trim()) qs.set("eco", draftEco.trim().toUpperCase());
+    if (draftMoves.trim()) qs.set("moves", draftMoves.trim());
+    qs.set("color", draftColor);
+    if (draftName.trim()) qs.set("name", draftName.trim());
+    if (draftOpponent.trim()) qs.set("opponent", draftOpponent.trim());
+
+    const parsed = parseWarmupQuery(qs, nodes);
+    if (parsed.kind === "error") {
+      setWarmupError(parsed.message);
+      return;
+    }
+    if (parsed.kind === "ok") {
+      setQuickWarmupOpen(false);
+      activateWarmupSpec(parsed.spec, { syncUrl: true });
+    }
+  };
+
+  const handleFlipWarmupColor = () => {
+    if (!warmupSpec) return;
+    const flipped: "white" | "black" =
+      warmupSpec.color === "white" ? "black" : "white";
+    const nextSpec: WarmupSpec = {
+      ...warmupSpec,
+      color: flipped,
+      colorExplicit: true,
+    };
+    activateWarmupSpec(nextSpec, { syncUrl: true });
+  };
+
+  const handleSaveWarmupToRepertoire = () => {
+    if (!warmupSpec) return;
+    saveWarmupLineLocal({
+      id: warmupSpec.id,
+      eco: warmupSpec.eco,
+      name: warmupSpec.name,
+      color: warmupSpec.color,
+      keyLinePgn: warmupSpec.pgn,
+    });
+    const updated = loadOpeningMastery();
+    setNodes(updated);
+    setSelectedId(warmupSpec.id);
+    setFeedback(
+      `Saved ${warmupSpec.eco} ${warmupSpec.name} to your offline Repertoire Tree.`,
+    );
+  };
+
+  const handleExitWarmup = () => {
+    setWarmupSpec(null);
+    setWarmupError(null);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", "/openings");
+    }
+    const fallback =
+      nodes.find((n) => !n.locked && n.isDue) ??
+      nodes.find((n) => !n.locked) ??
+      nodes[0];
+    if (fallback) {
+      selectOpeningNode(fallback);
+    }
+  };
+
+  const handleCopyWarmupLink = async () => {
+    if (!activeTarget || typeof window === "undefined") return;
+    const movesSan = steps.map((s) => s.san);
+    const rel = buildWarmupUrl({
+      eco: activeTarget.eco,
+      moves: movesSan,
+      color: activeTarget.color,
+      name: activeTarget.name,
+      opponent: activeTarget.opponent,
+    });
+    const fullUrl = `${window.location.origin}${rel}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setFeedback(`Warm-Up URL: ${rel}`);
+    }
+  };
+
+  const handleAnalyzeInStudio = () => {
+    if (!activeTarget) return;
+    setStudioHandoff({
+      pgn: activeTarget.keyLinePgn,
+      title: `${activeTarget.eco} · ${activeTarget.name}`,
+      orientation: activeTarget.color,
+      source: "opening",
+    });
+    router.push("/studio");
+  };
+
+  const handleManualSync = async () => {
+    if (syncingNow) return;
+    setSyncingNow(true);
+    try {
+      const res = await flushPendingOpeningSync();
+      setPendingSyncCount(res.pendingSyncCount);
+      setCloudSynced(res.cloudSynced);
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
+  const dueCount = useMemo(
+    () => nodes.filter((n) => !n.locked && n.isDue).length,
+    [nodes],
+  );
+  const goldCount = useMemo(
+    () => nodes.filter((n) => !n.locked && n.masteryPct >= 85).length,
+    [nodes],
   );
 
   const progressPct =
@@ -256,38 +721,355 @@ export default function OpeningTreePage() {
     <AppShell
       section="openings"
       breadcrumb="Opening Tree"
-      subBreadcrumb={activeNode?.name}
+      subBreadcrumb={
+        activeTarget
+          ? activeTarget.isWarmupMode
+            ? `Warm-Up · ${activeTarget.eco}`
+            : activeTarget.name
+          : undefined
+      }
     >
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+        {/* Header & Primary Controls */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#0B0F1A]">
-              Gated Opening Tree &amp; Lichess Studies
+              Gated Opening Tree &amp; SM-2 Warm-Up
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Master each gate to 85%+ Tournament Gold to unlock deeper branches, or drill full multi-chapter Lichess studies.
+              Spaced-repetition opening recall with Tournament Gold gates, targeted{" "}
+              <code className="rounded bg-slate-100 px-1 py-0.5 text-[11px] text-slate-700">
+                ?eco=&amp;moves=
+              </code>{" "}
+              pre-round warm-ups, and offline IndexedDB caching.
             </p>
           </div>
-          <Link
-            href="/studies"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
-          >
-            Lichess Studies →
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQuickWarmupOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-[#4338CA] transition-colors hover:bg-indigo-100/70"
+            >
+              {quickWarmupOpen ? "Close Warm-Up Builder" : "⚡ Quick Warm-Up Line"}
+            </button>
+            <Link
+              href="/studies"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+            >
+              Lichess Studies →
+            </Link>
+          </div>
         </div>
 
-        {nodes.length === 0 ? (
+        {/* SM-2 & Offline Tournament Readiness Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full bg-[#4338CA]" />
+              <span className="font-semibold text-slate-700">
+                {dueCount} due for SM-2 review
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
+              <span className="font-semibold text-slate-700">
+                {goldCount} / {nodes.length} Tournament Gold
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-slate-500">
+              <span className="font-mono font-semibold text-slate-700">
+                {cachedCount}
+              </span>
+              <span>lines cached in IndexedDB</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                isOnline
+                  ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70"
+                  : "bg-amber-50 text-amber-900 ring-1 ring-amber-300/70"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isOnline ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              {isOnline
+                ? cloudSynced
+                  ? "Online · Cloud & Offline Ready"
+                  : "Online · IndexedDB Ready"
+                : "Offline Hall Mode · Local Cache Active"}
+            </span>
+            {pendingSyncCount > 0 && (
+              <button
+                type="button"
+                disabled={!isOnline || syncingNow}
+                onClick={handleManualSync}
+                className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-[#4338CA] ring-1 ring-indigo-200 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {syncingNow
+                  ? "Syncing…"
+                  : `Sync ${pendingSyncCount} pending`}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Collapsible Quick Warm-Up Builder */}
+        {quickWarmupOpen && (
+          <section className="rounded-2xl border border-indigo-200/90 bg-indigo-50/35 p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#0B0F1A]">
+                  Launch Targeted Single-Branch Warm-Up
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Paste SAN or UCI moves (or pick a preset) to open a shareable{" "}
+                  <code className="rounded bg-white px-1 py-0.5 text-[11px]">
+                    ?eco=&amp;moves=
+                  </code>{" "}
+                  pre-round warm-up board — works 100% offline.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WARMUP_PRESETS.map((preset) => (
+                  <button
+                    key={preset.eco}
+                    type="button"
+                    onClick={() => {
+                      setDraftEco(preset.eco);
+                      setDraftName(preset.name);
+                      setDraftMoves(preset.moves);
+                      setDraftColor(preset.color);
+                    }}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#4338CA] hover:text-[#4338CA]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleLaunchQuickWarmup}
+              className="mt-3 grid gap-3 sm:grid-cols-12"
+            >
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="warmup-eco"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  ECO Code
+                </label>
+                <input
+                  id="warmup-eco"
+                  type="text"
+                  value={draftEco}
+                  onChange={(e) => setDraftEco(e.target.value)}
+                  placeholder="C50"
+                  maxLength={6}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs uppercase text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label
+                  htmlFor="warmup-name"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  Line Name (optional)
+                </label>
+                <input
+                  id="warmup-name"
+                  type="text"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder="Italian Game: Giuoco Piano"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="warmup-opponent"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  Opponent (optional)
+                </label>
+                <input
+                  id="warmup-opponent"
+                  type="text"
+                  value={draftOpponent}
+                  onChange={(e) => setDraftOpponent(e.target.value)}
+                  placeholder="Round 3 opponent"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="warmup-color"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  Drill As
+                </label>
+                <select
+                  id="warmup-color"
+                  value={draftColor}
+                  onChange={(e) =>
+                    setDraftColor(e.target.value as "white" | "black")
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                >
+                  <option value="white">White</option>
+                  <option value="black">Black</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-9">
+                <label
+                  htmlFor="warmup-moves"
+                  className="block text-[11px] font-semibold text-slate-600"
+                >
+                  Move Sequence (SAN, PGN, or UCI)
+                </label>
+                <input
+                  id="warmup-moves"
+                  type="text"
+                  required
+                  value={draftMoves}
+                  onChange={(e) => setDraftMoves(e.target.value)}
+                  placeholder="e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#4338CA] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-end sm:col-span-3">
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                >
+                  Start Warm-Up Drill →
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* Warm-Up Parse Error Banner */}
+        {warmupError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+            <div>
+              <span className="font-bold">Warm-Up URL notice:</span>{" "}
+              {warmupError}
+            </div>
+            <button
+              type="button"
+              onClick={handleExitWarmup}
+              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Active Pre-Round Warm-Up Banner (when `?eco=&moves=` is active) */}
+        {warmupSpec && (
+          <section className="rounded-2xl border border-amber-300/90 bg-gradient-to-r from-amber-50/90 via-white to-indigo-50/60 p-4 shadow-2xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                    Pre-Round Warm-Up
+                  </span>
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                    {warmupSpec.eco}
+                  </span>
+                  {warmupSpec.opponent && (
+                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                      vs {warmupSpec.opponent}
+                    </span>
+                  )}
+                  {warmupSpec.matchedNodeId && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                      Linked to Repertoire SM-2
+                    </span>
+                  )}
+                </div>
+                <h2 className="truncate text-base font-bold text-[#0B0F1A]">
+                  {warmupSpec.name}
+                </h2>
+                <p className="truncate font-mono text-[11px] text-slate-600">
+                  {steps
+                    .map(
+                      (s) =>
+                        `${formatMoveNumberPrefix(s.ply)}${formatFigurineSan(s.san)}`,
+                    )
+                    .join(" ")}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleFlipWarmupColor}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Side: {warmupSpec.color === "white" ? "White ♔" : "Black ♚"} (Flip)
+                </button>
+                {!activeTarget?.isWarmupSaved && (
+                  <button
+                    type="button"
+                    onClick={handleSaveWarmupToRepertoire}
+                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-indigo-100"
+                  >
+                    + Save to Tree
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyWarmupLink}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedLink ? "✓ Link Copied" : "Copy Link"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitWarmup}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Exit Warm-Up
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Main Workspace: Empty State OR Repertoire Tree + Interactive Board */}
+        {!activeTarget ? (
           <section className="rounded-2xl border border-slate-200/90 bg-white px-6 py-14 text-center shadow-2xs">
             <h2 className="text-lg font-bold text-[#0B0F1A]">
               No opening repertoire gates built yet
             </h2>
             <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-slate-500">
-              Your gated opening tree is generated dynamically from your synced Lichess games, imported Lichess studies, and recorded OTB scoresheets — with zero pre-filled lines.
+              Your gated opening tree is generated dynamically from your synced
+              Lichess games, imported Lichess studies, recorded OTB scoresheets,
+              or any targeted{" "}
+              <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">
+                ?eco=&amp;moves=
+              </code>{" "}
+              warm-up line.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setQuickWarmupOpen(true)}
+                className="rounded-xl bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+              >
+                ⚡ Launch Quick Warm-Up Line
+              </button>
               <Link
                 href="/studies"
-                className="rounded-xl bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#3730A3]"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Import Lichess Study →
               </Link>
@@ -301,211 +1083,379 @@ export default function OpeningTreePage() {
           </section>
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
-            {/* Left on desktop, second on mobile: Gated Repertoire Tree List */}
+            {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
             <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Repertoire Gates ({nodes.length})
-              </h2>
-              {nodes.map((node) => {
-                const active = activeNode?.id === node.id;
-                const isGold = !node.locked && node.masteryPct >= 85;
-                return (
-                  <button
-                    key={node.id}
-                    type="button"
-                    disabled={node.locked}
-                    onClick={() => {
-                      selectOpeningNode(node);
-                      if (window.innerWidth < 1024) {
-                        window.scrollTo({ top: 0, behavior: "smooth" });
-                      }
-                    }}
-                    className={`w-full rounded-xl border p-3 text-left transition-all sm:p-3.5 ${
-                      node.locked
-                        ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-65"
-                        : active
-                          ? "border-[#4338CA] bg-indigo-50/40 shadow-2xs"
-                          : "border-slate-200 hover:border-indigo-300"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                        {node.eco} · {node.color}
-                      </span>
-                      {node.locked ? (
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                          Locked · Gate {node.gate}
-                        </span>
-                      ) : isGold ? (
-                        <span className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50">
-                          ★ {node.masteryPct}% Gold
-                        </span>
-                      ) : (
-                        <span className="font-mono text-xs font-bold text-[#4338CA]">
-                          {node.masteryPct}%
-                        </span>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Repertoire Gates ({nodes.length})
+                </h2>
+                {nodes.length > 1 && (
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setSortMode("due")}
+                      className={`rounded-md px-2 py-0.5 transition-colors ${
+                        sortMode === "due"
+                          ? "bg-white text-[#4338CA] shadow-2xs"
+                          : "text-slate-500 hover:text-slate-700"
+                      }`}
+                    >
+                      Due First
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSortMode("gate")}
+                      className={`rounded-md px-2 py-0.5 transition-colors ${
+                        sortMode === "gate"
+                          ? "bg-white text-[#4338CA] shadow-2xs"
+                          : "text-slate-500 hover:text-slate-700"
+                      }`}
+                    >
+                      Gate Order
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {sortedNodes.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                  Drilling an ad-hoc warm-up line. Click{" "}
+                  <span className="font-semibold text-[#4338CA]">
+                    + Save to Tree
+                  </span>{" "}
+                  above to keep it in your offline repertoire.
+                </div>
+              ) : (
+                sortedNodes.map((node) => {
+                  const active =
+                    !warmupSpec
+                      ? activeTarget.id === node.id
+                      : warmupSpec.matchedNodeId === node.id ||
+                        warmupSpec.id === node.id;
+                  const isGold = !node.locked && node.masteryPct >= 85;
+                  const dueMeta = formatDueLabel(node);
+                  return (
+                    <div
+                      key={node.id}
+                      className={`rounded-xl border p-3 transition-all sm:p-3.5 ${
+                        node.locked
+                          ? "border-slate-200 bg-slate-50 opacity-65"
+                          : active
+                            ? "border-[#4338CA] bg-indigo-50/40 shadow-2xs"
+                            : "border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={node.locked}
+                        onClick={() => {
+                          selectOpeningNode(node, { clearWarmupUrl: true });
+                          if (window.innerWidth < 1024) {
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }
+                        }}
+                        className={`w-full text-left ${
+                          node.locked ? "cursor-not-allowed" : "cursor-pointer"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                              {node.eco} · {node.color}
+                            </span>
+                            {node.isWarmupSaved && (
+                              <span className="rounded bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                Warm-Up
+                              </span>
+                            )}
+                            {!node.locked && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  dueMeta.isDue
+                                    ? "bg-indigo-100/80 text-[#4338CA]"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {dueMeta.label}
+                              </span>
+                            )}
+                          </div>
+
+                          {node.locked ? (
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              Locked · Gate {node.gate}
+                            </span>
+                          ) : isGold ? (
+                            <span className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900 ring-1 ring-[#F59E0B]/50">
+                              ★ {node.masteryPct}% Gold
+                            </span>
+                          ) : (
+                            <span className="font-mono text-xs font-bold text-[#4338CA]">
+                              {node.masteryPct}%
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 truncate text-sm font-bold text-slate-900">
+                          {node.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {node.unlockRequirement ?? node.gateTitle}
+                        </p>
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className={`h-full rounded-full ${
+                              node.locked
+                                ? "bg-slate-300"
+                                : isGold
+                                  ? "bg-[#F59E0B]"
+                                  : "bg-[#4338CA]"
+                            }`}
+                            style={{ width: `${node.masteryPct}%` }}
+                          />
+                        </div>
+
+                        {!node.locked && (
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                            <span className="font-mono">
+                              EF {node.easeFactor.toFixed(2)} ·{" "}
+                              {node.intervalDays > 0
+                                ? `Int ${node.intervalDays}d`
+                                : "New"}
+                            </span>
+                            <span>
+                              {node.drilledCount}{" "}
+                              {node.drilledCount === 1 ? "drill" : "drills"}
+                              {node.drilledCount > 0
+                                ? ` · ${node.correctCount} passed`
+                                : ""}
+                            </span>
+                          </div>
+                        )}
+                      </button>
+
+                      {node.isWarmupSaved && (
+                        <div className="mt-2 flex justify-end border-t border-slate-100 pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeSavedWarmupLineLocal(node.id);
+                              setNodes(loadOpeningMastery());
+                            }}
+                            className="text-[11px] font-medium text-slate-400 hover:text-rose-600"
+                          >
+                            Remove saved warm-up
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <p className="mt-1 truncate text-sm font-bold text-slate-900">
-                      {node.name}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">
-                      {node.unlockRequirement ?? node.gateTitle}
-                    </p>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${
-                          node.locked
-                            ? "bg-slate-300"
-                            : isGold
-                              ? "bg-[#F59E0B]"
-                              : "bg-[#4338CA]"
-                        }`}
-                        style={{ width: `${node.masteryPct}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+                  );
+                })
+              )}
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
             <section className="order-1 min-w-0 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7">
-              {activeNode && (
-                <>
-                  {/* Mobile 1-tap opening switcher so users don't have to scroll */}
-                  {nodes.filter((n) => !n.locked).length > 1 && (
-                    <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
-                      <label htmlFor="mobile-opening-select" className="sr-only">
-                        Select opening line
-                      </label>
-                      <select
-                        id="mobile-opening-select"
-                        value={activeNode.id}
-                        onChange={(e) => {
-                          const found = nodes.find(
-                            (n) => n.id === e.target.value,
-                          );
-                          if (found) selectOpeningNode(found);
-                        }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#4338CA] focus:bg-white focus:outline-none"
-                      >
-                        {nodes.map((n) => (
-                          <option key={n.id} value={n.id} disabled={n.locked}>
-                            {n.locked ? "🔒 " : ""}
-                            {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%
-                          </option>
-                        ))}
-                      </select>
+              {/* Mobile 1-tap opening switcher so users don't have to scroll */}
+              {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
+                <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
+                  <label htmlFor="mobile-opening-select" className="sr-only">
+                    Select opening line
+                  </label>
+                  <select
+                    id="mobile-opening-select"
+                    value={activeTarget.id}
+                    onChange={(e) => {
+                      const found = nodes.find((n) => n.id === e.target.value);
+                      if (found) selectOpeningNode(found, { clearWarmupUrl: true });
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                  >
+                    {sortedNodes.map((n) => (
+                      <option key={n.id} value={n.id} disabled={n.locked}>
+                        {n.locked ? "🔒 " : n.isDue ? "● " : ""}
+                        {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="mx-auto mb-3 max-w-[540px]">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                  <span className="min-w-0 truncate text-slate-700">
+                    {activeTarget.eco} · {activeTarget.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[#4338CA]">
+                    {stepIdx} / {steps.length} plies ({progressPct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-[#4338CA] transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="mx-auto w-full max-w-[540px]">
+                <ChessgroundBoard
+                  fen={currentFen}
+                  orientation={activeTarget.color}
+                  turnColor={derived.turnColor}
+                  dests={derived.dests}
+                  lastMove={lastMove}
+                  inCheck={derived.inCheck}
+                  theme="indigo"
+                  autoShapes={autoShapes}
+                  syncToken={syncToken}
+                  onMove={handleMove}
+                />
+              </div>
+
+              <div className="mx-auto mt-4 max-w-[540px] space-y-3">
+                <div className="rounded-xl bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-800 ring-1 ring-indigo-200/70">
+                  <p>{feedback}</p>
+                  {lastOutcome && isCompleted && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-indigo-200/60 pt-2 text-[11px] text-slate-600">
+                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
+                        SM-2 Q={lastOutcome.outcome.quality}/5
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
+                        EF {lastOutcome.outcome.next.easeFactor.toFixed(2)}
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-slate-800">
+                        Next: {lastOutcome.outcome.next.intervalDays}d
+                      </span>
+                      {formatLatencySeconds(lastOutcome.avgResponseMs) && (
+                        <span className="rounded bg-white px-2 py-0.5 font-mono text-slate-700">
+                          {formatLatencySeconds(lastOutcome.avgResponseMs)}
+                        </span>
+                      )}
+                      <span className="ml-auto font-semibold text-emerald-700">
+                        {lastOutcome.syncedToCloud
+                          ? "✓ Saved locally & synced"
+                          : "✓ Saved offline (queued for sync)"}
+                      </span>
                     </div>
                   )}
+                </div>
 
-                  <div className="mx-auto mb-3 max-w-[540px]">
-                    <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
-                      <span className="min-w-0 truncate text-slate-700">
-                        {activeNode.eco} · {activeNode.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-[#4338CA]">
-                        {stepIdx} / {steps.length} plies ({progressPct}%)
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-[#4338CA] transition-all duration-300"
-                        style={{ width: `${progressPct}%` }}
-                      />
-                    </div>
+                {/* Compact SM-2 status line when drilling an existing node */}
+                {activeTargetSm2Node && !isCompleted && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-600">
+                    <span>
+                      SM-2 Schedule:{" "}
+                      <strong className="text-slate-800">
+                        {formatDueLabel(activeTargetSm2Node).label}
+                      </strong>
+                    </span>
+                    <span className="font-mono">
+                      EF {activeTargetSm2Node.easeFactor.toFixed(2)} · Rep{" "}
+                      {activeTargetSm2Node.repetitions} · Best{" "}
+                      {activeTargetSm2Node.masteryPct}%
+                    </span>
                   </div>
+                )}
 
-                  <div className="mx-auto w-full max-w-[540px]">
-                    <ChessgroundBoard
-                      fen={currentFen}
-                      orientation={activeNode.color}
-                      turnColor={derived.turnColor}
-                      dests={derived.dests}
-                      lastMove={lastMove}
-                      inCheck={derived.inCheck}
-                      theme="indigo"
-                      autoShapes={autoShapes}
-                      syncToken={syncToken}
-                      onMove={handleMove}
-                    />
-                  </div>
-
-                  <div className="mx-auto mt-4 max-w-[540px] space-y-3">
-                    <div className="rounded-xl bg-indigo-50/60 px-3.5 py-2.5 text-xs font-medium text-slate-800 ring-1 ring-indigo-200/70">
-                      {feedback}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isCompleted || !derived.isUsersTurn}
-                          onClick={() => {
-                            const exp = steps[stepIdx];
-                            if (exp) {
-                              const orig = exp.uci.slice(0, 2) as Key;
-                              const dest = exp.uci.slice(2, 4) as Key;
-                              setHintMove({ orig, dest, san: exp.san });
-                              setStepMissed(true);
-                              setFeedback(
-                                `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
-                              );
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isCompleted || !derived.isUsersTurn}
+                      onClick={() => {
+                        const exp = steps[stepIdx];
+                        if (exp) {
+                          const orig = exp.uci.slice(0, 2) as Key;
+                          const dest = exp.uci.slice(2, 4) as Key;
+                          setHintMove({ orig, dest, san: exp.san });
+                          setStepMissed(true);
+                          setFeedback(
+                            `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
+                          );
+                        }
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      Hint
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        resetDrillCounters(
+                          `${activeTarget.eco} ${activeTarget.name}`,
+                          activeTarget.color,
+                        )
+                      }
+                      className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                        isCompleted
+                          ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
+                      }`}
+                    >
+                      {activeTarget.isWarmupMode
+                        ? "Repeat Warm-Up"
+                        : "Restart Gate Drill"}
+                    </button>
+                    {!activeTarget.isWarmupMode &&
+                      (() => {
+                        const unlocked = sortedNodes.filter((n) => !n.locked);
+                        if (unlocked.length <= 1) return null;
+                        const curIdx = unlocked.findIndex(
+                          (n) => n.id === activeTarget.id,
+                        );
+                        const nextNode =
+                          unlocked[(curIdx + 1) % unlocked.length];
+                        if (!nextNode) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              selectOpeningNode(nextNode, {
+                                clearWarmupUrl: true,
+                              })
                             }
-                          }}
-                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                        >
-                          Hint
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectOpeningNode(activeNode)}
-                          className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
-                            isCompleted
-                              ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                              : "bg-[#4338CA] text-white hover:bg-[#3730A3]"
-                          }`}
-                        >
-                          Restart Gate Drill
-                        </button>
-                        {(() => {
-                          const unlocked = nodes.filter((n) => !n.locked);
-                          if (unlocked.length <= 1) return null;
-                          const curIdx = unlocked.findIndex(
-                            (n) => n.id === activeNode.id,
-                          );
-                          const nextNode =
-                            unlocked[(curIdx + 1) % unlocked.length];
-                          if (!nextNode) return null;
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => selectOpeningNode(nextNode)}
-                              className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
-                                isCompleted
-                                  ? "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
-                                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                              }`}
-                            >
-                              Next Opening →
-                            </button>
-                          );
-                        })()}
-                      </div>
-
-                      {activeNode.studyId && (
-                        <Link
-                          href="/studies"
-                          className="text-xs font-semibold text-[#4338CA] hover:underline"
-                        >
-                          Open full Lichess study ({activeNode.studyId}) →
-                        </Link>
-                      )}
-                    </div>
+                            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                              isCompleted
+                                ? "bg-[#4338CA] text-white shadow-xs hover:bg-[#3730A3]"
+                                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            Next Due Opening →
+                          </button>
+                        );
+                      })()}
                   </div>
-                </>
-              )}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleAnalyzeInStudio}
+                      className="text-xs font-semibold text-slate-600 hover:text-[#4338CA] hover:underline"
+                    >
+                      Analyze in Studio →
+                    </button>
+                    {!activeTarget.isWarmupMode && (
+                      <button
+                        type="button"
+                        onClick={handleCopyWarmupLink}
+                        className="text-xs font-semibold text-slate-500 hover:text-[#4338CA] hover:underline"
+                      >
+                        {copiedLink ? "✓ Warm-Up Copied" : "Share Warm-Up Link"}
+                      </button>
+                    )}
+                    {activeTarget.studyId && (
+                      <Link
+                        href="/studies"
+                        className="text-xs font-semibold text-[#4338CA] hover:underline"
+                      >
+                        Study ({activeTarget.studyId}) →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
             </section>
           </div>
         )}

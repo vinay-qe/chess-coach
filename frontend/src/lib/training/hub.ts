@@ -8,6 +8,12 @@ import {
   type StoredStudy,
 } from "@/lib/chess/studies";
 import { loadSavedWorkbenchGames } from "@/lib/chess/workbench";
+import {
+  computeSm2Review,
+  isNodeDue,
+  normalizeSm2State,
+  type Sm2State,
+} from "@/lib/training/sm2";
 
 export interface PerfStat {
   games: number;
@@ -108,17 +114,38 @@ export interface OpeningMasteryNode {
   gateTitle: string;
   masteryPct: number;
   drilledCount: number;
+  correctCount: number;
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  dueAt: string;
+  lastDrilledAt: string | null;
+  lastAccuracyPct: number;
+  lastResponseMs: number | null;
+  updatedAt: string;
+  isDue: boolean;
   sourceGames: number;
   locked: boolean;
   unlockRequirement?: string;
   keyLinePgn: string;
   studyId?: string;
+  isWarmupSaved?: boolean;
+}
+
+export interface SavedWarmupLine {
+  id: string;
+  eco: string;
+  name: string;
+  color: "white" | "black";
+  keyLinePgn: string;
+  savedAt: string;
 }
 
 const SYNC_KEY = "aichess_lichess_sync_v2";
 const OTB_KEY = "aichess_otb_rating_v2";
 const SOLVED_MISTAKES_KEY = "aichess_solved_mistakes_v2";
 const OPENING_PROGRESS_KEY = "aichess_opening_progress_v2";
+const SAVED_WARMUP_LINES_KEY = "vyuham_saved_warmups_v1";
 const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
 
 export const SYNC_EVENT = "aichess:sync-updated";
@@ -565,19 +592,79 @@ export function computeDynamicErrorRate(
   return null;
 }
 
-interface StoredOpeningProgress {
-  bestPct: number;
-  drilledCount: number;
-}
+export type StoredOpeningProgress = Sm2State;
 
-function loadOpeningProgressMap(): Record<string, StoredOpeningProgress> {
+export function readOpeningProgressMap(): Record<string, StoredOpeningProgress> {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(OPENING_PROGRESS_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, StoredOpeningProgress>) : {};
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, Partial<Sm2State>>;
+    const normalized: Record<string, StoredOpeningProgress> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      normalized[key] = normalizeSm2State(val);
+    }
+    return normalized;
   } catch {
     return {};
   }
+}
+
+export function writeOpeningProgressMap(
+  map: Record<string, StoredOpeningProgress>,
+  options?: { silent?: boolean },
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(OPENING_PROGRESS_KEY, JSON.stringify(map));
+    if (!options?.silent) {
+      window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    }
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadSavedWarmupLines(): SavedWarmupLine[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_WARMUP_LINES_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as SavedWarmupLine[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWarmupLineLocal(
+  line: Omit<SavedWarmupLine, "savedAt">,
+): SavedWarmupLine[] {
+  if (typeof window === "undefined") return [];
+  const existing = loadSavedWarmupLines().filter((item) => item.id !== line.id);
+  const next: SavedWarmupLine[] = [
+    { ...line, savedAt: new Date().toISOString() },
+    ...existing,
+  ].slice(0, 20);
+  try {
+    window.localStorage.setItem(SAVED_WARMUP_LINES_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function removeSavedWarmupLineLocal(id: string): SavedWarmupLine[] {
+  if (typeof window === "undefined") return [];
+  const next = loadSavedWarmupLines().filter((item) => item.id !== id);
+  try {
+    window.localStorage.setItem(SAVED_WARMUP_LINES_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+  } catch {
+    // ignore
+  }
+  return next;
 }
 
 function trimPgnToPlies(rawPgn: string, maxPlies: number): string | null {
@@ -601,13 +688,16 @@ function trimPgnToPlies(rawPgn: string, maxPlies: number): string | null {
 
 /**
  * Dynamically builds Gated Opening Mastery nodes from the user's own synced Lichess games,
- * imported Lichess studies, and saved OTB scoresheets. Zero hardcoded openings or percentages!
+ * imported Lichess studies, saved OTB scoresheets, and saved warm-up branches.
+ * Zero hardcoded openings or percentages!
  */
 export function loadOpeningMastery(): OpeningMasteryNode[] {
   const syncData = loadCachedLichessSync();
   const studies = loadStoredStudies();
   const otbGames = loadSavedWorkbenchGames();
-  const progressMap = loadOpeningProgressMap();
+  const savedWarmups = loadSavedWarmupLines();
+  const progressMap = readOpeningProgressMap();
+  const nowMs = Date.now();
 
   const candidates = new Map<
     string,
@@ -687,15 +777,16 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     (a, b) => b[1].sourceGames - a[1].sourceGames,
   );
 
-  // Build progressive gates: first 3 lines are unlocked Gate 1/2; subsequent deeper gates unlock when earlier gates reach >=85% Gold.
+  // Build progressive gates: first 4 lines are unlocked Gate 1/2; subsequent deeper gates unlock when earlier gates reach >=85% Gold.
   const nodes: OpeningMasteryNode[] = [];
+  const seenIds = new Set<string>();
   let goldCount = 0;
 
   sorted.slice(0, 8).forEach(([key, item], idx) => {
     const id = `op-${key.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
-    const prog = progressMap[id];
-    const masteryPct = prog?.bestPct ?? 0;
-    const drilledCount = prog?.drilledCount ?? 0;
+    seenIds.add(id);
+    const sm2 = normalizeSm2State(progressMap[id]);
+    const masteryPct = sm2.bestPct;
     if (masteryPct >= 85) goldCount += 1;
 
     const gate: 1 | 2 | 3 = idx < 2 ? 1 : idx < 4 ? 2 : 3;
@@ -712,7 +803,17 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
         ? `Gate ${gate} · Locked (Earn 1 Gold Gate ≥85% to unlock)`
         : `Gate ${gate} · ${item.sourceGames} ${item.sourceGames === 1 ? "game/chapter" : "games/chapters"}`,
       masteryPct,
-      drilledCount,
+      drilledCount: sm2.drilledCount,
+      correctCount: sm2.correctCount,
+      easeFactor: sm2.easeFactor,
+      intervalDays: sm2.intervalDays,
+      repetitions: sm2.repetitions,
+      dueAt: sm2.dueAt,
+      lastDrilledAt: sm2.lastDrilledAt,
+      lastAccuracyPct: sm2.lastAccuracyPct,
+      lastResponseMs: sm2.lastResponseMs,
+      updatedAt: sm2.updatedAt,
+      isDue: !locked && isNodeDue(sm2, nowMs),
       sourceGames: item.sourceGames,
       locked,
       unlockRequirement: locked
@@ -723,23 +824,53 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     });
   });
 
+  // 4. Append user-saved Warm-Up branches (always unlocked Gate 1 for tournament readiness)
+  for (const w of savedWarmups) {
+    if (seenIds.has(w.id)) continue;
+    seenIds.add(w.id);
+    const sm2 = normalizeSm2State(progressMap[w.id]);
+    nodes.push({
+      id: w.id,
+      eco: w.eco,
+      name: w.name,
+      color: w.color,
+      gate: 1,
+      gateTitle: "Saved Warm-Up · Tournament Prep",
+      masteryPct: sm2.bestPct,
+      drilledCount: sm2.drilledCount,
+      correctCount: sm2.correctCount,
+      easeFactor: sm2.easeFactor,
+      intervalDays: sm2.intervalDays,
+      repetitions: sm2.repetitions,
+      dueAt: sm2.dueAt,
+      lastDrilledAt: sm2.lastDrilledAt,
+      lastAccuracyPct: sm2.lastAccuracyPct,
+      lastResponseMs: sm2.lastResponseMs,
+      updatedAt: sm2.updatedAt,
+      isDue: isNodeDue(sm2, nowMs),
+      sourceGames: 1,
+      locked: false,
+      keyLinePgn: w.keyLinePgn,
+      isWarmupSaved: true,
+    });
+  }
+
   return nodes;
 }
 
 export function bumpOpeningMastery(
   nodeId: string,
   accuracyPct: number,
+  avgResponseMs?: number | null,
 ): OpeningMasteryNode[] {
   if (typeof window === "undefined") return [];
   try {
-    const map = loadOpeningProgressMap();
-    const prev = map[nodeId];
-    map[nodeId] = {
-      bestPct: Math.min(100, Math.max(prev?.bestPct ?? 0, accuracyPct)),
-      drilledCount: (prev?.drilledCount ?? 0) + 1,
-    };
-    window.localStorage.setItem(OPENING_PROGRESS_KEY, JSON.stringify(map));
-    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    const map = readOpeningProgressMap();
+    const outcome = computeSm2Review(map[nodeId], accuracyPct, {
+      avgResponseMs,
+    });
+    map[nodeId] = outcome.next;
+    writeOpeningProgressMap(map);
   } catch {
     // ignore
   }
@@ -748,10 +879,18 @@ export function bumpOpeningMastery(
 
 export const STUDIO_HANDOFF_EVENT = "vyuham:studio-handoff";
 
+export type StudioSourceKind = "scratchpad" | "otb" | "lichess" | "opening";
+
 export interface StudioHandoffPayload {
   pgn: string;
   title?: string;
+  white?: string;
+  black?: string;
+  result?: string;
+  date?: string;
   orientation?: "white" | "black";
+  source?: StudioSourceKind;
+  sourceGameId?: string;
 }
 
 export function setStudioHandoff(payload: StudioHandoffPayload): void {
