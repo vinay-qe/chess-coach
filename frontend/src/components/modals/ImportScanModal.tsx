@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import { apiFetch } from "@/lib/api/client";
@@ -9,6 +9,8 @@ import {
   persistSavedWorkbenchGames,
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
+import { stageOtbPhotoBlob } from "@/lib/storage/offlineDb";
+import { enqueueOfflineMutation } from "@/lib/storage/offlineSync";
 import { OPENINGS_EVENT, setStudioHandoff } from "@/lib/training/hub";
 
 interface ImportScanModalProps {
@@ -25,6 +27,7 @@ export function ImportScanModal({
   defaultPlayerName,
 }: ImportScanModalProps) {
   const router = useRouter();
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const [tab, setTab] = useState<ModalTab>("otb");
   const [eventTitle, setEventTitle] = useState("");
   const [federation, setFederation] = useState<"CFC" | "FIDE">("CFC");
@@ -33,10 +36,40 @@ export function ImportScanModal({
   const [result, setResult] = useState<"1-0" | "0-1" | "1/2-1/2" | "*">("*");
   const [movesText, setMovesText] = useState("");
   const [rawPgnOrFen, setRawPgnOrFen] = useState("");
+  const [stagedPhoto, setStagedPhoto] = useState<{
+    id: string;
+    fileName: string;
+    sizeBytes: number;
+    previewUrl: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  async function handleCameraCapture(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const meta = await stageOtbPhotoBlob(file);
+      const previewUrl = URL.createObjectURL(file);
+      setStagedPhoto({
+        id: meta.id,
+        fileName: meta.fileName,
+        sizeBytes: meta.sizeBytes,
+        previewUrl,
+      });
+      enqueueOfflineMutation({
+        kind: "otb_photo",
+        payload: { blobId: meta.id, fileName: meta.fileName },
+        isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
+      });
+    } catch {
+      setError("Could not stage scoresheet photo locally.");
+    }
+    e.target.value = "";
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,7 +87,7 @@ export function ImportScanModal({
     if (!payloadText || (tab === "otb" && !movesText.trim())) {
       setError(
         tab === "otb"
-          ? "Enter the SAN moves from your OTB scoresheet."
+          ? "Enter the SAN moves from your OTB scoresheet (or type moves while viewing your staged photo above)."
           : "Paste a PGN game or a single-line FEN string.",
       );
       return;
@@ -81,17 +114,25 @@ export function ImportScanModal({
       return;
     }
 
-    setBusy(true);
-    try {
-      await apiFetch("/games/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: payloadText }),
-      });
-    } catch {
-      // Local chess.js validation already succeeded
+    const onlineNow =
+      typeof navigator === "undefined" ? true : navigator.onLine;
+    let syncedOnline = false;
+
+    if (onlineNow) {
+      setBusy(true);
+      try {
+        await apiFetch("/games/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: payloadText }),
+        });
+        syncedOnline = true;
+      } catch {
+        // Local chess.js validation already succeeded; queue for FIFO replay
+      } finally {
+        setBusy(false);
+      }
     }
-    setBusy(false);
 
     const resolvedWhiteName =
       tab === "otb" ? resolvedWhite : parsedHeaders.White || "White";
@@ -120,12 +161,22 @@ export function ImportScanModal({
         savedAt: new Date().toISOString(),
       };
       persistSavedWorkbenchGames([entry, ...existing]);
+      if (!syncedOnline) {
+        enqueueOfflineMutation({
+          kind: "otb_game",
+          payload: { id: savedId, pgn: payloadText, title: entry.title },
+          isOnline: false,
+        });
+      }
       window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     }
 
     setStudioHandoff({
       pgn: payloadText,
-      title: tab === "otb" ? `${resolvedEvent} (${federation})` : parsedHeaders.Event || "Imported Position",
+      title:
+        tab === "otb"
+          ? `${resolvedEvent} (${federation})`
+          : parsedHeaders.Event || "Imported Position",
       white: resolvedWhiteName,
       black: resolvedBlackName,
       result: resolvedResultVal,
@@ -139,7 +190,7 @@ export function ImportScanModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/75 p-3 backdrop-blur-xs sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -148,7 +199,7 @@ export function ImportScanModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-modal-title"
-        className="w-full max-w-lg rounded-2xl bg-[#1E293B] p-6 shadow-2xl ring-1 ring-[#334155]"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -156,10 +207,10 @@ export function ImportScanModal({
               id="import-modal-title"
               className="text-lg font-bold tracking-tight text-[#F8FAFC]"
             >
-              Import Game or OTB Scoresheet
+              Scan OTB Scoresheet or Import PGN
             </h2>
             <p className="mt-0.5 text-xs text-[#94A3B8]">
-              Validate moves, save to Games, and open in Analysis Studio.
+              Snap a scoresheet photo offline, record SAN moves, and launch Analysis Studio.
             </p>
           </div>
           <button
@@ -181,9 +232,9 @@ export function ImportScanModal({
               setTab("otb");
               setError(null);
             }}
-            className={`rounded-lg py-2 text-xs font-semibold transition-all ${
+            className={`min-h-[38px] rounded-lg py-2 text-xs font-semibold transition-all ${
               tab === "otb"
-                ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
+                ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
                 : "text-[#CBD5E1] hover:text-[#F8FAFC]"
             }`}
           >
@@ -195,9 +246,9 @@ export function ImportScanModal({
               setTab("pgn");
               setError(null);
             }}
-            className={`rounded-lg py-2 text-xs font-semibold transition-all ${
+            className={`min-h-[38px] rounded-lg py-2 text-xs font-semibold transition-all ${
               tab === "pgn"
-                ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
+                ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
                 : "text-[#CBD5E1] hover:text-[#F8FAFC]"
             }`}
           >
@@ -208,6 +259,55 @@ export function ImportScanModal({
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           {tab === "otb" ? (
             <>
+              {/* Native Mobile Camera Capture & Offline IndexedDB Blob Staging (TC-OTB-01) */}
+              <div className="rounded-xl border border-dashed border-[#F59E0B]/45 bg-[#0F172A]/80 p-3">
+                <input
+                  ref={cameraInputRef}
+                  id="otb-camera-input"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleCameraCapture}
+                  className="sr-only"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F8FAFC]">
+                      OTB Scoresheet Camera Capture
+                    </p>
+                    <p className="text-[11px] text-[#94A3B8]">
+                      Staged locally on-device for zero-Wi-Fi tournament halls.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                  >
+                    📷 Capture / Photo
+                  </button>
+                </div>
+
+                {stagedPhoto && (
+                  <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-[#334155] bg-[#1E293B] p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={stagedPhoto.previewUrl}
+                      alt="Staged OTB scoresheet preview"
+                      className="h-12 w-12 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
+                    />
+                    <div className="min-w-0 flex-1 text-[11px]">
+                      <p className="truncate font-semibold text-[#F8FAFC]">
+                        {stagedPhoto.fileName}
+                      </p>
+                      <p className="text-emerald-300">
+                        ✓ Staged locally ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · Offline Ready)
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
@@ -217,8 +317,8 @@ export function ImportScanModal({
                     type="text"
                     value={eventTitle}
                     onChange={(e) => setEventTitle(e.target.value)}
-                    placeholder="Event name & round"
-                    className="w-full rounded-xl border border-[#475569] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none focus:ring-3 focus:ring-[#F59E0B]/20"
+                    placeholder="e.g. Hart House Open · R1"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -230,7 +330,7 @@ export function ImportScanModal({
                     onChange={(e) =>
                       setFederation(e.target.value as "CFC" | "FIDE")
                     }
-                    className="w-full rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   >
                     <option value="CFC">CFC</option>
                     <option value="FIDE">FIDE</option>
@@ -248,7 +348,7 @@ export function ImportScanModal({
                     value={whiteName}
                     onChange={(e) => setWhiteName(e.target.value)}
                     placeholder={defaultPlayerName || "White player"}
-                    className="w-full rounded-xl border border-[#475569] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -259,8 +359,8 @@ export function ImportScanModal({
                     type="text"
                     value={blackName}
                     onChange={(e) => setBlackName(e.target.value)}
-                    placeholder="Black player"
-                    className="w-full rounded-xl border border-[#475569] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                    placeholder="Opponent name"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                 </div>
                 <div>
@@ -274,67 +374,64 @@ export function ImportScanModal({
                         e.target.value as "1-0" | "0-1" | "1/2-1/2" | "*",
                       )
                     }
-                    className="w-full rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 font-mono text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   >
-                    <option value="1-0">1-0</option>
-                    <option value="0-1">0-1</option>
-                    <option value="1/2-1/2">1/2-1/2</option>
-                    <option value="*">*</option>
+                    <option value="1-0">1-0 (White)</option>
+                    <option value="0-1">0-1 (Black)</option>
+                    <option value="1/2-1/2">½-½ (Draw)</option>
+                    <option value="*">In progress (*)</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                  Scoresheet Moves (SAN)
+                  Moves (SAN)
                 </label>
                 <textarea
-                  rows={5}
+                  rows={4}
                   value={movesText}
                   onChange={(e) => setMovesText(e.target.value)}
-                  placeholder="1. e4 e5 2. Nf3 Nc6 ..."
-                  className="w-full rounded-xl border border-[#475569] p-3 font-mono text-xs text-[#F8FAFC] placeholder-slate-400 focus:border-[#F59E0B] focus:outline-none focus:ring-3 focus:ring-[#F59E0B]/20"
+                  placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6..."
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                 />
               </div>
             </>
           ) : (
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                PGN or Single-Line FEN
+                PGN or FEN String
               </label>
               <textarea
                 rows={7}
                 value={rawPgnOrFen}
                 onChange={(e) => setRawPgnOrFen(e.target.value)}
-                placeholder="Paste PGN game or FEN string..."
-                className="w-full rounded-xl border border-[#475569] p-3 font-mono text-xs text-[#F8FAFC] placeholder-slate-400 focus:border-[#F59E0B] focus:outline-none focus:ring-3 focus:ring-[#F59E0B]/20"
+                placeholder="Paste a full PGN scoresheet or a single-line FEN position..."
+                className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
               />
             </div>
           )}
 
           {error && (
-            <p
-              role="alert"
-              className="rounded-xl bg-rose-500/15 px-3 py-2 text-xs font-medium text-[#F87171] ring-1 ring-rose-500/35"
-            >
+            <p className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-medium text-[#F87171]">
               {error}
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155]"
+              className="min-h-[40px] rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155] hover:text-[#F8FAFC]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] disabled:opacity-60"
+              className="min-h-[40px] rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] disabled:opacity-60"
             >
-              {busy ? "Validating…" : "Save & Open in Studio →"}
+              {busy ? "Validating…" : "Validate & Open in Studio →"}
             </button>
           </div>
         </form>

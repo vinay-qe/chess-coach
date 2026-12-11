@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/training/sm2.test.ts src/lib/chess/warmupParser.test.ts"
+    "test": "node --test src/lib/training/sm2.test.ts src/lib/chess/warmupParser.test.ts src/lib/storage/offlineSync.test.ts"
   },
   "dependencies": {
     "@lichess-org/chessground": "^10.1.1",

@@ -22,7 +22,15 @@ export function RegisterSW() {
           if (navigator.onLine && reg.active) {
             reg.active.postMessage({
               type: "WARM_OFFLINE_SHELLS",
-              paths: ["/openings", "/prep", "/studio"],
+              paths: [
+                "/dashboard",
+                "/openings",
+                "/prep",
+                "/mistakes",
+                "/studio",
+                "/studies",
+                "/games",
+              ],
             });
           }
         })

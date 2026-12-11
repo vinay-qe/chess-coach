@@ -204,18 +204,34 @@ export default function StudiesPage() {
         }
       }
 
-      const cloudRes = await syncUserCloudState(user);
+      await syncUserCloudState(user);
       if (!active) return;
 
-      if (cloudRes.studiesHydrated) {
-        const hydratedStudies = loadStoredStudies();
+      const hydratedStudies = loadStoredStudies();
+      if (hydratedStudies.length > 0) {
         setStudies(hydratedStudies);
-        if (localStudies.length === 0 && hydratedStudies.length > 0) {
-          setSelectedStudyId(hydratedStudies[0].local_id);
-          setSelectedChapterIdx(0);
+        if (localStudies.length === 0) {
+          const params = new URLSearchParams(window.location.search);
+          const reqStudy = params.get("study");
+          const reqChapter = params.get("chapter");
+          const targetStudy =
+            (reqStudy
+              ? hydratedStudies.find(
+                  (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
+                )
+              : null) ?? hydratedStudies[0];
+          const reqChapterIdx =
+            reqChapter !== null
+              ? targetStudy.chapters.findIndex(
+                  (c) => String(c.index) === reqChapter,
+                )
+              : -1;
+          const chapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
+          setSelectedStudyId(targetStudy.local_id);
+          setSelectedChapterIdx(chapterIdx);
           setActiveNodeId("root");
           setOrientation(
-            hydratedStudies[0].chapters[0]?.orientation === "black"
+            targetStudy.chapters[chapterIdx]?.orientation === "black"
               ? "black"
               : "white",
           );
@@ -229,6 +245,14 @@ export default function StudiesPage() {
       setCoachHandle(coach);
     }
 
+    function refreshStudiesFromStorage() {
+      const latest = loadStoredStudies();
+      setStudies(latest);
+      if (latest.length > 0) {
+        setSelectedStudyId((prev) => prev || latest[0].local_id);
+      }
+    }
+
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
       const uname = detail?.username?.trim() || loadCachedLichessSync()?.username || "";
@@ -236,14 +260,18 @@ export default function StudiesPage() {
         setOwnHandle(uname);
         setQueryUsername((prev) => prev || uname);
       }
-      setStudies(loadStoredStudies());
+      refreshStudiesFromStorage();
     }
 
     void init();
     window.addEventListener(SYNC_EVENT, onSync);
+    window.addEventListener(OPENINGS_EVENT, refreshStudiesFromStorage);
+    window.addEventListener(MISTAKES_EVENT, refreshStudiesFromStorage);
     return () => {
       active = false;
       window.removeEventListener(SYNC_EVENT, onSync);
+      window.removeEventListener(OPENINGS_EVENT, refreshStudiesFromStorage);
+      window.removeEventListener(MISTAKES_EVENT, refreshStudiesFromStorage);
     };
   }, []);
 

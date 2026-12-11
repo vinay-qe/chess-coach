@@ -18,6 +18,10 @@ import {
   saveOtbConfig,
   type OtbRatingConfig,
 } from "@/lib/training/hub";
+import {
+  flushOfflineMutationQueue,
+  type QueuedMutation,
+} from "@/lib/storage/offlineSync";
 
 interface OtbLookupResponse {
   federation: "CFC" | "FIDE";
@@ -145,18 +149,38 @@ export async function persistStudyToCloud(st: StoredStudy): Promise<void> {
   }
 }
 
+let inFlightSync: Promise<{
+  otbHydrated: boolean;
+  studiesHydrated: boolean;
+  studiesCount: number;
+}> | null = null;
+
 /**
  * Bidirectional multi-device cloud hydration for OTB (CFC/FIDE) ratings and Studies.
- * - New device: pulls OTB config + Studies/Chapters from Supabase into localStorage and notifies UI.
- * - Existing device: backfills any local-only OTB config or Studies up to Supabase.
+ * Deduplicates concurrent calls across AppShell, Studies, and Mistakes so cold mobile
+ * sessions await a single deterministic hydration pass without race conditions.
  */
 export async function syncUserCloudState(user: User): Promise<{
   otbHydrated: boolean;
   studiesHydrated: boolean;
+  studiesCount: number;
+}> {
+  if (inFlightSync) return inFlightSync;
+  inFlightSync = runSyncUserCloudState(user).finally(() => {
+    inFlightSync = null;
+  });
+  return inFlightSync;
+}
+
+async function runSyncUserCloudState(user: User): Promise<{
+  otbHydrated: boolean;
+  studiesHydrated: boolean;
+  studiesCount: number;
 }> {
   const supabase = createClient();
   let otbHydrated = false;
   let studiesHydrated = false;
+  let studiesCount = loadStoredStudies().length;
 
   // 1. OTB / CFC / FIDE rating hydration
   try {
@@ -218,7 +242,6 @@ export async function syncUserCloudState(user: User): Promise<{
         }
       }
     } else if (!cloudMetaOtb) {
-      // Backfill existing local OTB config to cloud so other devices receive it
       void persistOtbConfigToCloud(localOtb);
     }
   } catch {
@@ -313,24 +336,52 @@ export async function syncUserCloudState(user: User): Promise<{
       }
 
       const merged = Array.from(mergedMap.values());
-      if (merged.length > localStudies.length) {
+      studiesCount = merged.length;
+      if (cloudStudies.length > 0 || merged.length !== localStudies.length) {
         persistStoredStudies(merged);
         studiesHydrated = true;
       }
 
-      // Backfill any local-only studies up to Supabase for other devices
       for (const st of localOnlyToPush) {
         void pushStudyToSupabase(user.id, st);
       }
     }
   } catch {
-    // non-fatal (e.g. if studies table doesn't exist yet)
+    // non-fatal
   }
+
+  // 3. Replay any offline-queued mutations in FIFO order once connected
+  void replayPendingCloudMutations(user.id);
 
   if (otbHydrated || studiesHydrated) {
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
   }
 
-  return { otbHydrated, studiesHydrated };
+  return { otbHydrated, studiesHydrated, studiesCount };
+}
+
+/** Replays offline-queued OTB scoresheets & studies sequentially in FIFO order on reconnect. */
+export async function replayPendingCloudMutations(
+  userId?: string,
+): Promise<{ committed: number; remaining: number }> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { committed: 0, remaining: 0 };
+  }
+  return flushOfflineMutationQueue(async (item: QueuedMutation) => {
+    if (item.kind === "otb_game") {
+      const p = item.payload as { pgn?: string };
+      if (p?.pgn) {
+        await apiFetch("/games/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: p.pgn }),
+        });
+      }
+      return;
+    }
+    if (item.kind === "study_upsert" && userId) {
+      await pushStudyToSupabase(userId, item.payload as StoredStudy);
+    }
+  });
 }

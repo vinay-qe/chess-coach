@@ -17,7 +17,15 @@ import {
   runLiveLichessSync,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
-import { syncUserCloudState } from "@/lib/training/cloudSync";
+import {
+  replayPendingCloudMutations,
+  syncUserCloudState,
+} from "@/lib/training/cloudSync";
+import {
+  SYNC_QUEUE_EVENT,
+  getSyncQueueSummary,
+  type SyncStateKind,
+} from "@/lib/storage/offlineSync";
 
 export type NavSection =
   | "dashboard"
@@ -83,6 +91,10 @@ export function AppShell({
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [queueSummary, setQueueSummary] = useState<{
+    pendingCount: number;
+    state: SyncStateKind;
+  }>({ pendingCount: 0, state: "committed" });
 
   const refreshMistakeBadge = useCallback(() => {
     const unresolved = getMistakeQueue().filter((m) => !m.solved).length;
@@ -96,6 +108,7 @@ export function AppShell({
       const onlineNow =
         typeof navigator !== "undefined" ? navigator.onLine : true;
       setIsOnline(onlineNow);
+      setQueueSummary(getSyncQueueSummary());
       refreshMistakeBadge();
       const cached = loadCachedLichessSync();
       if (cached && active) {
@@ -212,9 +225,16 @@ export function AppShell({
     function onMistakesEvent() {
       refreshMistakeBadge();
     }
+    function onQueueEvent() {
+      setQueueSummary(getSyncQueueSummary());
+    }
     function onOnline() {
       setIsOnline(true);
       setSyncError(null);
+      setQueueSummary(getSyncQueueSummary());
+      void replayPendingCloudMutations().then(() => {
+        if (active) setQueueSummary(getSyncQueueSummary());
+      });
       apiFetch<{ id: string; email: string | null }>("/me")
         .then((me) => {
           if (active) setBackendState({ kind: "ok", ...me });
@@ -225,16 +245,19 @@ export function AppShell({
       setIsOnline(false);
       setBackendState({ kind: "offline" });
       setSyncError(null);
+      setQueueSummary(getSyncQueueSummary());
     }
 
     window.addEventListener(SYNC_EVENT, onSyncEvent);
     window.addEventListener(MISTAKES_EVENT, onMistakesEvent);
+    window.addEventListener(SYNC_QUEUE_EVENT, onQueueEvent);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       active = false;
       window.removeEventListener(SYNC_EVENT, onSyncEvent);
       window.removeEventListener(MISTAKES_EVENT, onMistakesEvent);
+      window.removeEventListener(SYNC_QUEUE_EVENT, onQueueEvent);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -596,9 +619,9 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Main Column with Sticky Top Bar */}
+      {/* Main Column with Sticky Top Bar & Safe-Area Bottom Clearance (TC-UX-03) */}
       <div
-        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-24 transition-[padding] duration-200 lg:pb-0 ${
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 lg:pb-0 ${
           sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-60"
         }`}
       >
@@ -669,12 +692,36 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Offline Ready Pill / Lichess Sync + Gold Scan CTA + Mobile Secondary Hubs */}
+            {/* Right: Sync State Pill + Offline/Lichess Handle + Gold Scan CTA + Mobile Menu */}
             <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+              {queueSummary.pendingCount > 0 && (
+                <span
+                  title="Offline mutations staged locally in IndexedDB and queued for FIFO replay on reconnect."
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    queueSummary.state === "queued"
+                      ? "border-sky-400/40 bg-sky-500/15 text-sky-300"
+                      : "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24]"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      queueSummary.state === "queued"
+                        ? "animate-pulse bg-sky-400"
+                        : "bg-[#F59E0B]"
+                    }`}
+                  />
+                  <span>
+                    {queueSummary.state === "queued"
+                      ? `Pending Sync (${queueSummary.pendingCount})`
+                      : `Local Only (${queueSummary.pendingCount})`}
+                  </span>
+                </span>
+              )}
+
               {!isOnline ? (
                 <span
                   title="Offline Ready: cached Opening Drills, Opponent Watchlist, Studies, and Built-in Analysis Engine work without Wi-Fi."
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FBBF24] sm:px-3"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FBBF24] sm:px-3"
                 >
                   <span className="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" />
                   <span className="sm:hidden">Offline</span>

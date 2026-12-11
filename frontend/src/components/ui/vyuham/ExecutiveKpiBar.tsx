@@ -33,16 +33,16 @@ export function ExecutiveKpiBar({
   return (
     <section
       aria-label="Executive ratings KPI strip"
-      className="rounded-2xl border border-[#334155] bg-[#1E293B]/90 px-3 py-2.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.3)] sm:px-5"
+      className="rounded-2xl border border-[#334155] bg-[#1E293B]/90 px-3.5 py-2.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.3)] sm:px-4"
     >
-      <div className="no-scrollbar flex items-center gap-3 overflow-x-auto snap-x sm:justify-between sm:gap-4">
-        <div className="flex shrink-0 items-center divide-x divide-[#334155] text-xs sm:text-sm">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-2">
+        <div className="no-scrollbar flex items-center gap-x-3 gap-y-1.5 overflow-x-auto snap-x text-xs sm:flex-wrap sm:overflow-visible xl:text-[13px]">
           {/* FIDE Capsule (Always rendered per UX Spec §4.1) */}
           <button
             type="button"
             onClick={onEditOtb}
             title="Click to link or update FIDE / OTB ID"
-            className="snap-start flex items-center gap-1.5 pr-3.5 text-left transition-colors hover:text-[#FBBF24] sm:pr-5"
+            className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 text-left transition-colors hover:text-[#FBBF24] border-r border-[#334155] xl:pr-4"
           >
             <span className="text-[#94A3B8]">FIDE:</span>
             <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
@@ -56,7 +56,7 @@ export function ExecutiveKpiBar({
               type="button"
               onClick={onEditOtb}
               title={`Click to link or update ${domesticFedLabel} ID`}
-              className="snap-start flex items-center gap-1.5 px-3.5 text-left transition-colors hover:text-[#FBBF24] sm:px-5"
+              className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 text-left transition-colors hover:text-[#FBBF24] border-r border-[#334155] xl:pr-4"
             >
               <span className="text-[#94A3B8]">{domesticFedLabel}:</span>
               <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
@@ -66,17 +66,20 @@ export function ExecutiveKpiBar({
           )}
 
           {/* Performance Rating (30d) */}
-          <div className="snap-start flex items-center gap-1.5 px-3.5 sm:px-5">
-            <span className="text-[#94A3B8]">Performance Rating (30d):</span>
+          <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 border-r border-[#334155] xl:pr-4">
+            <span className="text-[#94A3B8]">
+              <span className="2xl:hidden">Perf. Rating:</span>
+              <span className="hidden 2xl:inline">Performance Rating (30d):</span>
+            </span>
             <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
               {tpr30d ?? "—"}
             </span>
           </div>
 
           {/* Lichess */}
-          <div className="snap-start flex items-center gap-1.5 px-3.5 sm:px-5">
+          <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 border-r border-[#334155] xl:pr-4">
             <span
-              className="inline-block h-2 w-2 rounded-full bg-emerald-400"
+              className="inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-400"
               aria-hidden="true"
             />
             <span className="text-[#94A3B8]">Lichess:</span>
@@ -95,9 +98,9 @@ export function ExecutiveKpiBar({
           </div>
 
           {/* Chess.com */}
-          <div className="snap-start flex items-center gap-1.5 pl-3.5 sm:pl-5">
+          <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap">
             <span
-              className="inline-block h-2 w-2 rounded-full bg-lime-400"
+              className="inline-block h-2 w-2 shrink-0 rounded-full bg-lime-400"
               aria-hidden="true"
             />
             <span className="text-[#94A3B8]">Chess.com:</span>
@@ -107,17 +110,19 @@ export function ExecutiveKpiBar({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#334155]/70 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
           {onEditOtb && (
             <button
               type="button"
               onClick={onEditOtb}
-              className="rounded-lg border border-[#334155] bg-[#0F172A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:border-[#475569] hover:text-[#F8FAFC]"
+              className="whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#94A3B8] transition-colors hover:border-[#475569] hover:text-[#F8FAFC]"
             >
               Edit OTB
             </button>
           )}
-          <StatusPill tone="gold">{tierLabel}</StatusPill>
+          <StatusPill tone="gold" className="whitespace-nowrap">
+            {tierLabel}
+          </StatusPill>
         </div>
       </div>
     </section>

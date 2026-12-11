@@ -91,7 +91,7 @@ export function StatusPill({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${toneStyles[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${toneStyles[tone]} ${className}`}
     >
       {children}
     </span>
@@ -113,7 +113,7 @@ export function SegmentedControl<T extends string>({
 }) {
   return (
     <div
-      className={`inline-flex items-center rounded-xl border border-[#334155] bg-[#0F172A] p-1 ${className}`}
+      className={`inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-[#334155] bg-[#0F172A] p-1 ${className}`}
     >
       {options.map((opt) => {
         const isActive = opt.id === value;

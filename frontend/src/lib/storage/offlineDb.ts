@@ -3,11 +3,38 @@
 import type { Sm2Quality, Sm2State } from "@/lib/training/sm2";
 
 const DB_NAME = "vyuham_offline_v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const OPENING_NODES_STORE = "opening_nodes";
 export const DRILL_EVENTS_STORE = "drill_events";
 export const SCOUT_WATCHLIST_STORE = "scout_watchlist";
+export const MUTATION_QUEUE_STORE = "mutation_queue";
+export const OTB_BLOBS_STORE = "otb_blobs";
+export const GAMES_LEDGER_STORE = "games_ledger";
+export const MISTAKE_PUZZLES_STORE = "mistake_puzzles";
+
+export type OfflineSyncState = "staged" | "queued" | "committed";
+
+export interface OfflineMutationRecord {
+  id: string;
+  seq: number;
+  kind: "otb_game" | "study_upsert" | "otb_photo";
+  payload: unknown;
+  status: OfflineSyncState;
+  createdAt: string;
+  attempts: number;
+  nextRetryAt?: string;
+  lastError?: string;
+}
+
+export interface StagedOtbBlob {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  blob: Blob;
+  stagedAt: string;
+}
 
 export interface CachedOpeningRecord {
   id: string;
@@ -81,6 +108,22 @@ function openOfflineDb(): Promise<IDBDatabase | null> {
             keyPath: "id",
           });
           store.createIndex("by_cachedAt", "cachedAt", { unique: false });
+        }
+        if (!db.objectStoreNames.contains(MUTATION_QUEUE_STORE)) {
+          const store = db.createObjectStore(MUTATION_QUEUE_STORE, {
+            keyPath: "id",
+          });
+          store.createIndex("by_seq", "seq", { unique: false });
+          store.createIndex("by_status", "status", { unique: false });
+        }
+        if (!db.objectStoreNames.contains(OTB_BLOBS_STORE)) {
+          db.createObjectStore(OTB_BLOBS_STORE, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(GAMES_LEDGER_STORE)) {
+          db.createObjectStore(GAMES_LEDGER_STORE, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(MISTAKE_PUZZLES_STORE)) {
+          db.createObjectStore(MISTAKE_PUZZLES_STORE, { keyPath: "id" });
         }
       };
 
@@ -353,4 +396,36 @@ export async function deleteScoutWatchlistEntry(
     }
   }
   return next;
+}
+
+/** Stages a captured OTB scoresheet image Blob locally in IndexedDB prior to OCR/validation. */
+export async function stageOtbPhotoBlob(
+  file: File,
+): Promise<{ id: string; fileName: string; sizeBytes: number; stagedAt: string }> {
+  const id = `otb-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const stagedAt = new Date().toISOString();
+  const record: StagedOtbBlob = {
+    id,
+    fileName: file.name || "scoresheet.jpg",
+    mimeType: file.type || "image/jpeg",
+    sizeBytes: file.size,
+    blob: file,
+    stagedAt,
+  };
+  const db = await openOfflineDb();
+  if (db) {
+    try {
+      const tx = db.transaction(OTB_BLOBS_STORE, "readwrite");
+      tx.objectStore(OTB_BLOBS_STORE).put(record);
+      await txDone(tx);
+    } catch {
+      // non-fatal if IDB unavailable
+    }
+  }
+  return {
+    id,
+    fileName: record.fileName,
+    sizeBytes: record.sizeBytes,
+    stagedAt,
+  };
 }

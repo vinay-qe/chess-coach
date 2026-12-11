@@ -1571,7 +1571,7 @@ export default function StudioPage() {
               </div>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[596px] items-stretch gap-2 sm:gap-2.5">
+            <div className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[596px] sm:gap-2.5">
               <EvalBar
                 score={activeEval}
                 orientation={orientation}

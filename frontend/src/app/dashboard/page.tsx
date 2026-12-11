@@ -699,7 +699,7 @@ export default function DashboardPage() {
               />
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {/* Column 1: Core Strengths */}
               <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
@@ -713,12 +713,21 @@ export default function DashboardPage() {
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="min-w-0 break-words">
                       <strong className="text-[#F8FAFC]">Best Repertoire Line:</strong>{" "}
-                      {topMasteredOpening
-                        ? `${topMasteredOpening.eco} ${topMasteredOpening.name} (${topMasteredOpening.masteryPct}% mastered)`
-                        : "Import a Study to track line mastery"}
+                      {topMasteredOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                            {topMasteredOpening.eco}
+                          </span>
+                          <span>
+                            {topMasteredOpening.name} ({topMasteredOpening.masteryPct}% mastered)
+                          </span>
+                        </>
+                      ) : (
+                        "Import a Study to track line mastery"
+                      )}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
@@ -775,7 +784,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Column 3: Today's 3 Focus Actions */}
-              <div className="rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4">
+              <div className="rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 md:col-span-2 xl:col-span-1">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   Today&apos;s 3 Focus Actions
                 </h2>
@@ -828,7 +837,7 @@ export default function DashboardPage() {
         </div>
 
         {/* (3) Bottom 3-Column Analytical Row (Wireframe 03) */}
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {/* Card A: Phase Accuracy & Time Pressure */}
           <VyuhamCard
             className={`p-5 ${
@@ -937,7 +946,7 @@ export default function DashboardPage() {
 
           {/* Card C: Pre-Round Tournament Watchlist (Live IndexedDB Watchlist) */}
           <VyuhamCard
-            className={`flex flex-col justify-between p-5 ${
+            className={`flex flex-col justify-between p-5 md:col-span-2 xl:col-span-1 ${
               mobileTab === "games" ? "block" : "hidden md:block"
             }`}
           >

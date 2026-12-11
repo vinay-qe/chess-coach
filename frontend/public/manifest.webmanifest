@@ -1,13 +1,13 @@
 {
-  "name": "Vyuham Chess",
+  "name": "Vyuham Chess Studio",
   "short_name": "Vyuham",
-  "description": "Structured Chess Mastery — OTB & Lichess ratings, Mistake Queue, Gated Opening Tree, and Analysis Studio.",
-  "start_url": "/dashboard",
+  "description": "Structured Chess Mastery — OTB & Lichess ratings, Mistake Queue, Gated Opening Repertoire, Opponent Scout, and Offline Analysis Studio.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0B0F1A",
-  "theme_color": "#0B0F1A",
+  "background_color": "#0B0E14",
+  "theme_color": "#0F172A",
   "icons": [
     {
       "src": "/icons/icon-192.png",

@@ -473,6 +473,16 @@ export default function OpponentPrepPage() {
           </div>
         </div>
 
+        {!isOnline && (
+          <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
+            <p className="font-bold text-[#FBBF24]">Offline Tournament Hall Mode</p>
+            <p className="mt-0.5 text-[#CBD5E1]">
+              <strong className="text-[#F8FAFC]">Available Offline:</strong> Pinned Offline Watchlist dossiers, cached Opening Warm-Up drills, manual OTB SAN/PGN recording, and Stockfish 19 WASM.{" "}
+              <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh FIDE/CFC lookups and live Lichess/Chess.com scouting.
+            </p>
+          </div>
+        )}
+
         {/* Unified Multi-Mode Scout Bar */}
         {searchDrawerOpen && (
           <VyuhamCard className="space-y-4 p-4 sm:p-5">

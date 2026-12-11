@@ -19,8 +19,11 @@ import {
   VyuhamCard,
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
+import { createClient } from "@/lib/supabase/client";
+import { syncUserCloudState } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
+  OPENINGS_EVENT,
   SYNC_EVENT,
   getMistakeQueue,
   markMistakeSolved,
@@ -51,6 +54,8 @@ export default function MistakeQueuePage() {
   const [sourceFilter, setSourceFilter] = useState<MistakeSourceFilter>("all");
   const [queueTab, setQueueTab] = useState<QueueTab>("due");
   const [page, setPage] = useState(1);
+  const [hydrating, setHydrating] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
 
   const [allItems, setAllItems] = useState<MistakePuzzleItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -100,8 +105,11 @@ export default function MistakeQueuePage() {
   );
 
   useEffect(() => {
+    let active = true;
+
     function reload() {
       const list = getMistakeQueue({ onlyMine });
+      if (!active) return;
       setAllItems(list);
       const filtered =
         sourceFilter === "all"
@@ -120,13 +128,46 @@ export default function MistakeQueuePage() {
       }
     }
 
-    const timer = window.setTimeout(reload, 0);
+    async function hydrateCloudAndReload() {
+      const onlineNow =
+        typeof navigator === "undefined" ? true : navigator.onLine;
+      setIsOnline(onlineNow);
+      reload();
+      if (onlineNow) {
+        try {
+          const {
+            data: { user },
+          } = await createClient().auth.getUser();
+          if (user && active) {
+            await syncUserCloudState(user);
+            if (active) reload();
+          }
+        } catch {
+          // keep local cache on network/auth failure
+        }
+      }
+      if (active) setHydrating(false);
+    }
+
+    const timer = window.setTimeout(() => {
+      void hydrateCloudAndReload();
+    }, 0);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+
     window.addEventListener(SYNC_EVENT, reload);
     window.addEventListener(MISTAKES_EVENT, reload);
+    window.addEventListener(OPENINGS_EVENT, reload);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       window.removeEventListener(SYNC_EVENT, reload);
       window.removeEventListener(MISTAKES_EVENT, reload);
+      window.removeEventListener(OPENINGS_EVENT, reload);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
   }, [onlyMine, sourceFilter, selectItem]);
 
@@ -239,18 +280,32 @@ export default function MistakeQueuePage() {
       subBreadcrumb={current?.opening}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+        {!isOnline && (
+          <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
+            <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>
+            <p className="mt-0.5 text-[#CBD5E1]">
+              <strong className="text-[#F8FAFC]">Available Offline:</strong> Cached Mistake Queue, Opening Drills, OTB SAN/PGN recording, and Stockfish 19 WASM analysis.{" "}
+              <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh Lichess sync and new cloud study imports.
+            </p>
+          </div>
+        )}
+
         {!current ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
-              {allItems.length > 0 && sourceFilter !== "all"
-                ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
-                : "No mistakes queued yet"}
+              {hydrating
+                ? "Syncing your games & studies…"
+                : allItems.length > 0 && sourceFilter !== "all"
+                  ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
+                  : "No mistakes queued yet"}
             </h1>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
-              {allItems.length > 0 && sourceFilter !== "all"
-                ? "Try switching back to All sources or import an annotated Study."
-                : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
+              {hydrating
+                ? "Loading your persisted Supabase studies and Lichess games for this profile."
+                : allItems.length > 0 && sourceFilter !== "all"
+                  ? "Try switching back to All sources or import an annotated Study."
+                  : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               {allItems.length > 0 && sourceFilter !== "all" && (
