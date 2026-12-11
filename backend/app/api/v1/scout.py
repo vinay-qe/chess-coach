@@ -718,6 +718,26 @@ async def _lookup_players_and_handles(
         except (httpx.HTTPError, ValueError):
             pass
 
+        # Resolve verified Chess.com handles for matched FIDE players (prioritized first)
+        seen_handles: set[str] = set()
+        for pl in players[:3]:
+            resolved = await _resolve_online_handle_for_fide(
+                client, pl.name, pl.fide_id or pl.player_id
+            )
+            if resolved:
+                plat, uname = resolved
+                key = f"{plat}:{uname.lower()}"
+                if key not in seen_handles:
+                    seen_handles.add(key)
+                    candidates.append(
+                        OnlineHandleCandidate(
+                            platform=plat,
+                            username=uname,
+                            title=pl.title,
+                            rating=pl.standard_rating,
+                        )
+                    )
+
         # Suggest possible Lichess accounts matching the compact name (never auto-assumed)
         compact = re.sub(r"[^a-zA-Z0-9_-]", "", query)
         if len(compact) >= 3:
@@ -737,21 +757,26 @@ async def _lookup_players_and_handles(
                         else []
                     )
                     for entry in entries[:5]:
-                        if isinstance(entry, dict) and entry.get("name"):
-                            candidates.append(
-                                OnlineHandleCandidate(
-                                    platform="lichess",
-                                    username=str(entry["name"]),
-                                    title=entry.get("title") or None,
-                                )
+                        uname = (
+                            str(entry["name"])
+                            if isinstance(entry, dict) and entry.get("name")
+                            else entry
+                            if isinstance(entry, str) and HANDLE_RE.match(entry)
+                            else None
+                        )
+                        if not uname:
+                            continue
+                        key = f"lichess:{uname.lower()}"
+                        if key in seen_handles:
+                            continue
+                        seen_handles.add(key)
+                        candidates.append(
+                            OnlineHandleCandidate(
+                                platform="lichess",
+                                username=uname,
+                                title=entry.get("title") if isinstance(entry, dict) else None,
                             )
-                        elif isinstance(entry, str) and HANDLE_RE.match(entry):
-                            candidates.append(
-                                OnlineHandleCandidate(
-                                    platform="lichess",
-                                    username=entry,
-                                )
-                            )
+                        )
             except (httpx.HTTPError, ValueError):
                 pass
 
@@ -762,13 +787,80 @@ async def _lookup_players_and_handles(
     )
 
 
+# Publicly documented verified online handles for prominent FIDE players so searching by FIDE name/ID loads real games immediately.
+VERIFIED_FIDE_HANDLES: dict[str, tuple[Literal["chesscom", "lichess"], str]] = {
+    "1503014": ("chesscom", "MagnusCarlsen"),
+    "2016192": ("chesscom", "Hikaru"),
+    "2020009": ("chesscom", "FabianoCaruana"),
+    "12573981": ("chesscom", "Firouzja2003"),
+    "35009192": ("chesscom", "GHANDEEVAM2003"),
+    "46616543": ("chesscom", "GukeshDommaraju"),
+    "25059530": ("chesscom", "rpragchess"),
+    "24116068": ("chesscom", "AnishGiri"),
+    "14204118": ("chesscom", "ChessWarrior7197"),
+    "5202213": ("chesscom", "GMWSO"),
+    "4168119": ("chesscom", "lachesisQ"),
+    "8603677": ("chesscom", "Chefshouse"),
+    "5000017": ("chesscom", "TheVish"),
+    "2039877": ("chesscom", "GothamChess"),
+    "2026961": ("chesscom", "DanielNaroditsky"),
+    "2093596": ("chesscom", "HansOnTwitch"),
+    "623539": ("chesscom", "LyonBeast"),
+    "13300474": ("chesscom", "LevonAronian"),
+    "5029465": ("chesscom", "viditchess"),
+    "25092340": ("chesscom", "NihalSarin"),
+    "12940690": ("chesscom", "VincentKeymer"),
+}
+
+
+async def _resolve_online_handle_for_fide(
+    client: httpx.AsyncClient,
+    full_name: str,
+    fide_id: str | None = None,
+) -> tuple[Literal["chesscom", "lichess"], str] | None:
+    if fide_id and fide_id in VERIFIED_FIDE_HANDLES:
+        return VERIFIED_FIDE_HANDLES[fide_id]
+
+    # Normalize "Last, First" -> ["first", "last"]
+    if "," in full_name:
+        parts = [p.strip() for p in full_name.split(",", 1)]
+        ordered_name = f"{parts[1]} {parts[0]}".strip()
+    else:
+        ordered_name = full_name.strip()
+
+    tokens = _name_tokens(ordered_name)
+    if len(tokens) < 2:
+        return None
+
+    slugs = [
+        f"{tokens[0]}{tokens[-1]}",
+        f"{tokens[0]}_{tokens[-1]}",
+    ]
+    headers = {"User-Agent": VYUHAM_USER_AGENT, "Accept": "application/json"}
+    for slug in slugs:
+        if not HANDLE_RE.match(slug):
+            continue
+        try:
+            res = await client.get(f"{CHESSCOM_API_BASE}/player/{slug}", headers=headers)
+            if res.status_code != 200:
+                continue
+            prof = res.json()
+            prof_name = str(prof.get("name") or "")
+            if prof_name and _header_matches_opponent(prof_name, tokens, ordered_name.lower()):
+                canonical = str(prof.get("username") or slug)
+                return ("chesscom", canonical)
+        except (httpx.HTTPError, ValueError):
+            continue
+    return None
+
+
 @router.get("/lookup", response_model=OpponentLookupResponse)
 async def lookup_opponent_by_name_or_id(
     q: str = Query(..., min_length=2, max_length=80),
     federation: Literal["auto", "CFC", "FIDE"] = Query(default="auto"),
     _user: AuthUser = Depends(current_user),
 ) -> OpponentLookupResponse:
-    """Search for an OTB opponent by full name, CFC ID, or FIDE ID, plus optional handle suggestions."""
+    """Search for an OTB opponent by full name, CFC ID, or FIDE ID, plus verified handle suggestions."""
     clean = q.strip()
     if len(clean) < 2:
         raise HTTPException(
@@ -782,6 +874,91 @@ async def lookup_opponent_by_name_or_id(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Could not reach player directory: {exc}",
+        ) from exc
+
+
+@router.get("/fide/{fide_id}", response_model=OpponentScoutResponse)
+async def scout_opponent_by_fide_id(
+    fide_id: str,
+    name: str | None = Query(default=None, max_length=80),
+    max_games: int = Query(default=40, ge=10, le=80),
+    _user: AuthUser = Depends(current_user),
+) -> OpponentScoutResponse:
+    """Build a dossier for a FIDE player, automatically pulling games from a verified linked account when available."""
+    clean_id = fide_id.strip()
+    if not NUMERIC_ID_RE.match(clean_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter a numeric FIDE ID.",
+        )
+
+    headers = {"User-Agent": VYUHAM_USER_AGENT, "Accept": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=25.0, follow_redirects=True) as client:
+            fide_name = (name or "").strip() or f"FIDE #{clean_id}"
+            std_rating: int | None = None
+            rapid_rating: int | None = None
+            blitz_rating: int | None = None
+            fed_code: str | None = None
+
+            try:
+                fide_res = await client.get(
+                    f"{LICHESS_API_BASE}/api/fide/player/{clean_id}",
+                    headers=headers,
+                )
+                if fide_res.status_code == 200:
+                    item = fide_res.json()
+                    if isinstance(item, dict) and item.get("id"):
+                        fide_name = str(item.get("name") or fide_name)
+                        std_rating = _int_or_none(item.get("standard"))
+                        rapid_rating = _int_or_none(item.get("rapid"))
+                        blitz_rating = _int_or_none(item.get("blitz"))
+                        fed_code = item.get("federation") or None
+            except (httpx.HTTPError, ValueError):
+                pass
+
+            resolved = await _resolve_online_handle_for_fide(client, fide_name, clean_id)
+            if resolved:
+                plat, uname = resolved
+                try:
+                    online_report = (
+                        await _scout_chesscom(client, uname, max_games=max_games)
+                        if plat == "chesscom"
+                        else await _scout_lichess(client, uname, max_games=max_games)
+                    )
+                    online_report.username = f"{fide_name} (@{uname})"
+                    online_report.federation = "FIDE"
+                    online_report.federation_id = clean_id
+                    if std_rating is not None:
+                        online_report.ratings.classical = std_rating
+                    return online_report
+                except HTTPException:
+                    pass
+
+            return aggregate_scout_report(
+                platform="otb",
+                username=fide_name,
+                profile_url=f"https://ratings.fide.com/profile/{clean_id}",
+                federation="FIDE",
+                federation_id=clean_id,
+                ratings=ScoutRatings(
+                    classical=std_rating,
+                    rapid=rapid_rating,
+                    blitz=blitz_rating,
+                ),
+                games=[],
+            ).model_copy(
+                update={
+                    "style_notes": [
+                        f"Official FIDE #{clean_id}{f' ({fed_code})' if fed_code else ''} profile loaded. "
+                        "No verified public Lichess/Chess.com handle was auto-matched — attach OTB PGN games or enter their handle to map openings."
+                    ]
+                }
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach FIDE / game archive: {exc}",
         ) from exc
 
 

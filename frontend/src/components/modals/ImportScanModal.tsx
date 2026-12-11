@@ -273,10 +273,10 @@ export function ImportScanModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#F8FAFC]">
-                      OTB Scoresheet Camera Capture
+                      OTB Scoresheet Photo (Accepted &amp; Saved Offline)
                     </p>
                     <p className="text-[11px] text-[#94A3B8]">
-                      Staged locally on-device for zero-Wi-Fi tournament halls.
+                      Camera or gallery images are saved locally as a visual reference while entering SAN moves (auto handwriting OCR coming in Sprint C).
                     </p>
                   </div>
                   <button
@@ -284,7 +284,7 @@ export function ImportScanModal({
                     onClick={() => cameraInputRef.current?.click()}
                     className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
                   >
-                    📷 Capture / Photo
+                    📷 Capture / Upload Image
                   </button>
                 </div>
 
@@ -294,14 +294,17 @@ export function ImportScanModal({
                     <img
                       src={stagedPhoto.previewUrl}
                       alt="Staged OTB scoresheet preview"
-                      className="h-12 w-12 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
+                      className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
                     />
                     <div className="min-w-0 flex-1 text-[11px]">
                       <p className="truncate font-semibold text-[#F8FAFC]">
                         {stagedPhoto.fileName}
                       </p>
                       <p className="text-emerald-300">
-                        ✓ Staged locally ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · Offline Ready)
+                        ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
+                      </p>
+                      <p className="text-[10px] text-[#94A3B8]">
+                        Type SAN moves below to open in Studio, or save the photo now to transcribe later.
                       </p>
                     </div>
                   </div>
@@ -418,7 +421,7 @@ export function ImportScanModal({
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
@@ -426,6 +429,15 @@ export function ImportScanModal({
             >
               Cancel
             </button>
+            {tab === "otb" && stagedPhoto && !movesText.trim() && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[40px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+              >
+                ✓ Keep Photo Saved Offline
+              </button>
+            )}
             <button
               type="submit"
               disabled={busy}

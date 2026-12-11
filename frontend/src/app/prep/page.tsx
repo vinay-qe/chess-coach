@@ -273,7 +273,43 @@ export default function OpponentPrepPage() {
     }
   }
 
-  function openFederationDossier(player: FederationPlayerMatch) {
+  async function openFederationDossier(player: FederationPlayerMatch) {
+    setPgnOpponentName(player.name);
+    setPgnRating(
+      player.standard_rating
+        ? String(player.standard_rating)
+        : player.rapid_rating
+          ? String(player.rapid_rating)
+          : "",
+    );
+    setPgnFed(player.source);
+    setPgnFedId(player.player_id);
+
+    const fideId =
+      player.fide_id || (player.source === "FIDE" ? player.player_id : null);
+
+    if (isOnline && fideId) {
+      setBusy(true);
+      setError(null);
+      try {
+        const data = await apiFetch<OpponentScoutResponse>(
+          `/scout/fide/${encodeURIComponent(fideId)}?name=${encodeURIComponent(player.name)}&max_games=40`,
+        );
+        setReport(data);
+        setLookupResult(null);
+        showToast(
+          data.total_games_sampled > 0
+            ? `Scouted ${data.total_games_sampled} games for ${player.name}`
+            : `Loaded ${player.source} profile for ${player.name}`,
+        );
+        return;
+      } catch {
+        // Fall through to local federation profile stub if live fetch fails
+      } finally {
+        setBusy(false);
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const otbReport: OpponentScoutResponse = {
       platform: "otb",
@@ -301,16 +337,6 @@ export default function OpponentPrepPage() {
       scouted_at: nowIso,
     };
     setReport(otbReport);
-    setPgnOpponentName(player.name);
-    setPgnRating(
-      player.standard_rating
-        ? String(player.standard_rating)
-        : player.rapid_rating
-          ? String(player.rapid_rating)
-          : "",
-    );
-    setPgnFed(player.source);
-    setPgnFedId(player.player_id);
     showToast(`Loaded ${player.source} profile for ${player.name}`);
   }
 
@@ -516,7 +542,7 @@ export default function OpponentPrepPage() {
                     type="text"
                     value={pgnOpponentName}
                     onChange={(e) => setPgnOpponentName(e.target.value)}
-                    placeholder="Opponent Name (e.g. Anish Diganth)"
+                    placeholder="Opponent full name"
                     className="min-h-[42px] rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                   <input
@@ -566,7 +592,7 @@ export default function OpponentPrepPage() {
                   onChange={(e) => setQueryInput(e.target.value)}
                   placeholder={
                     mode === "directory"
-                      ? "Enter player name (e.g. Anish Diganth), CFC ID, or FIDE ID…"
+                      ? "Enter player name, CFC ID, or FIDE ID…"
                       : mode === "lichess"
                         ? "Enter Lichess username (no spaces)…"
                         : "Enter Chess.com username (no spaces)…"
@@ -633,10 +659,11 @@ export default function OpponentPrepPage() {
 
                           <div className="flex flex-wrap items-center gap-2">
                             <GoldButton
-                              onClick={() => openFederationDossier(pl)}
+                              disabled={busy}
+                              onClick={() => void openFederationDossier(pl)}
                               className="min-h-[34px] px-3 py-1"
                             >
-                              Open OTB Dossier
+                              {busy ? "Scouting…" : "Scout Dossier →"}
                             </GoldButton>
                             <SlateButton
                               onClick={() => prefillPgnFromFederation(pl)}

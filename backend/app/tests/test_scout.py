@@ -245,3 +245,91 @@ def test_scout_pgn_builds_otb_repertoire(client):
     assert body["as_black"][0]["eco"] == "B90"
     assert body["ratings"]["classical"] == 1865
 
+
+def test_scout_fide_auto_fetches_verified_games(client, monkeypatch):
+    sample_pgn = (
+        '[Event "Live Chess"]\n'
+        '[White "MagnusCarlsen"]\n'
+        '[Black "TopRival"]\n'
+        '[Result "1-0"]\n'
+        '[ECO "C50"]\n'
+        '[ECOUrl "https://www.chess.com/openings/Italian-Game"]\n\n'
+        "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0"
+    )
+    now_ts = int(datetime.now(tz=UTC).timestamp())
+
+    async def fake_get(self, url: str, **kwargs):
+        req = httpx.Request("GET", url)
+        if "/api/fide/player/1503014" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "id": 1503014,
+                    "name": "Carlsen, Magnus",
+                    "title": "GM",
+                    "federation": "NOR",
+                    "standard": 2831,
+                    "rapid": 2819,
+                    "blitz": 2888,
+                },
+                request=req,
+            )
+        if url.endswith("/player/magnuscarlsen"):
+            return httpx.Response(
+                200,
+                json={
+                    "username": "MagnusCarlsen",
+                    "url": "https://www.chess.com/member/MagnusCarlsen",
+                    "name": "Magnus Carlsen",
+                },
+                request=req,
+            )
+        if url.endswith("/player/magnuscarlsen/stats"):
+            return httpx.Response(
+                200,
+                json={
+                    "chess_rapid": {"last": {"rating": 2920}},
+                    "chess_blitz": {"last": {"rating": 3290}},
+                },
+                request=req,
+            )
+        if url.endswith("/player/magnuscarlsen/games/archives"):
+            return httpx.Response(
+                200,
+                json={
+                    "archives": [
+                        "https://api.chess.com/pub/player/magnuscarlsen/games/2026/12"
+                    ]
+                },
+                request=req,
+            )
+        if url.endswith("/games/2026/12"):
+            return httpx.Response(
+                200,
+                json={
+                    "games": [
+                        {
+                            "end_time": now_ts,
+                            "white": {"username": "MagnusCarlsen", "result": "win"},
+                            "black": {"username": "TopRival", "result": "resigned"},
+                            "pgn": sample_pgn,
+                        }
+                    ]
+                },
+                request=req,
+            )
+        return httpx.Response(404, request=req)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    res = client.get("/api/v1/scout/fide/1503014", headers=_auth_headers())
+    assert res.status_code == 200
+    body = res.json()
+    assert body["platform"] == "chesscom"
+    assert body["federation"] == "FIDE"
+    assert body["federation_id"] == "1503014"
+    assert body["ratings"]["classical"] == 2831
+    assert body["total_games_sampled"] == 1
+    assert body["as_white"][0]["eco"] == "C50"
+
+

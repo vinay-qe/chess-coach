@@ -530,6 +530,66 @@ export default function DashboardPage() {
         ? `Middlegame Accuracy ${phaseMetrics.middleAcc}%`
         : `Opening Accuracy ${phaseMetrics.openingAcc}%`;
 
+  const chessDiagnostics = useMemo(() => {
+    const recent = syncData?.recent_games ?? [];
+    const whiteGames = recent.filter((g) => g.user_color === "white");
+    const blackGames = recent.filter((g) => g.user_color === "black");
+    const scorePct = (arr: SyncedLichessGame[]) => {
+      if (arr.length === 0) return null;
+      const pts = arr.reduce(
+        (acc, g) =>
+          acc + (g.result_for_user === "win" ? 1 : g.result_for_user === "draw" ? 0.5 : 0),
+        0,
+      );
+      return Math.round((pts / arr.length) * 100);
+    };
+    const wPct = scorePct(whiteGames);
+    const bPct = scorePct(blackGames);
+
+    let strongerSide = "Play or sync games to compare White vs. Black scoring";
+    let weakerSide: string | null = null;
+    if (wPct !== null && bPct !== null) {
+      if (wPct >= bPct) {
+        strongerSide = `White pieces (${wPct}% score across ${whiteGames.length} games)`;
+        weakerSide = `Black pieces (${bPct}% score across ${blackGames.length} games)`;
+      } else {
+        strongerSide = `Black pieces (${bPct}% score across ${blackGames.length} games)`;
+        weakerSide = `White pieces (${wPct}% score across ${whiteGames.length} games)`;
+      }
+    } else if (wPct !== null) {
+      strongerSide = `White pieces (${wPct}% score across ${whiteGames.length} games)`;
+    } else if (bPct !== null) {
+      strongerSide = `Black pieces (${bPct}% score across ${blackGames.length} games)`;
+    }
+
+    const topOps = (syncData?.top_openings ?? []).filter((o) => o.games >= 2);
+    const poolOps = topOps.length > 0 ? topOps : (syncData?.top_openings ?? []);
+    const bestOpening =
+      poolOps.length > 0
+        ? [...poolOps].sort(
+            (a, b) => b.win_rate - a.win_rate || b.games - a.games,
+          )[0]
+        : null;
+    const toughestOpening =
+      poolOps.length > 1
+        ? [...poolOps].sort(
+            (a, b) => a.win_rate - b.win_rate || b.games - a.games,
+          )[0]
+        : null;
+
+    const cleanestMotif = [...radarData.axes].sort((a, b) => a.score - b.score)[0];
+    const blunderRate = syncData?.blunder_rate_per_game ?? null;
+
+    return {
+      strongerSide,
+      weakerSide,
+      bestOpening,
+      toughestOpening,
+      cleanestMotif,
+      blunderRate,
+    };
+  }, [syncData, radarData.axes]);
+
   const primaryOpponent = watchlist[0] ?? null;
 
   return (
@@ -707,7 +767,7 @@ export default function DashboardPage() {
                 </h2>
                 <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
                     <span>
                       <strong className="text-[#F8FAFC]">Top Phase:</strong> {topPhase}
                     </span>
@@ -715,8 +775,17 @@ export default function DashboardPage() {
                   <li className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
                     <span className="min-w-0 break-words">
-                      <strong className="text-[#F8FAFC]">Best Repertoire Line:</strong>{" "}
-                      {topMasteredOpening ? (
+                      <strong className="text-[#F8FAFC]">Highest-Scoring Opening:</strong>{" "}
+                      {chessDiagnostics.bestOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                            {chessDiagnostics.bestOpening.eco}
+                          </span>
+                          <span>
+                            {chessDiagnostics.bestOpening.name} ({chessDiagnostics.bestOpening.win_rate}% score · {chessDiagnostics.bestOpening.games}g)
+                          </span>
+                        </>
+                      ) : topMasteredOpening ? (
                         <>
                           <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
                             {topMasteredOpening.eco}
@@ -726,22 +795,22 @@ export default function DashboardPage() {
                           </span>
                         </>
                       ) : (
-                        "Import a Study to track line mastery"
+                        "Sync games to calculate your strongest opening"
                       )}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Solved Drills:</strong>{" "}
-                      {scopedMistakes.filter((m) => m.solved).length} pattern transfers cleared
+                      <strong className="text-[#F8FAFC]">Stronger Color:</strong>{" "}
+                      {chessDiagnostics.strongerSide}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Offline Readiness:</strong>{" "}
-                      {watchlist.length} opponent{watchlist.length === 1 ? "" : "s"} &amp; {openings.length} lines cached locally
+                      <strong className="text-[#F8FAFC]">Cleanest Tactical Area:</strong>{" "}
+                      {chessDiagnostics.cleanestMotif.label} (lowest error rate)
                     </span>
                   </li>
                 </ul>
@@ -754,30 +823,46 @@ export default function DashboardPage() {
                 </h2>
                 <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span>
                       <strong className="text-[#F8FAFC]">Weakest Phase:</strong> {weakestPhase}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span>
-                      <strong className="text-[#F8FAFC]">Late-Game Vulnerability:</strong>{" "}
-                      {phaseMetrics.lateBlunderShare}% of errors occur after move 22
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="min-w-0 break-words">
+                      <strong className="text-[#F8FAFC]">Toughest Opening:</strong>{" "}
+                      {chessDiagnostics.toughestOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F87171]">
+                            {chessDiagnostics.toughestOpening.eco}
+                          </span>
+                          <span>
+                            {chessDiagnostics.toughestOpening.name} ({chessDiagnostics.toughestOpening.win_rate}% as {chessDiagnostics.toughestOpening.color})
+                          </span>
+                        </>
+                      ) : chessDiagnostics.weakerSide ? (
+                        chessDiagnostics.weakerSide
+                      ) : (
+                        "Sync more games to isolate opening leaks"
+                      )}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Primary Risk Index:</strong>{" "}
+                      <strong className="text-[#F8FAFC]">Primary Tactical Blind Spot:</strong>{" "}
                       {radarData.riskHeadline}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <span className="mt-0.5 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Pending Mistake Queue:</strong>{" "}
-                      {unresolvedMistakes.length} unresolved tactical error{unresolvedMistakes.length === 1 ? "" : "s"}
+                      <strong className="text-[#F8FAFC]">Late-Game Error Concentration:</strong>{" "}
+                      {phaseMetrics.lateBlunderShare}% of mistakes occur after move 22
+                      {chessDiagnostics.blunderRate !== null
+                        ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game)`
+                        : ""}
                     </span>
                   </li>
                 </ul>
@@ -952,13 +1037,15 @@ export default function DashboardPage() {
           >
             <div>
               <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[#F59E0B]" aria-hidden="true">🎯</span>
-                  <h2 className="text-sm font-bold text-[#F8FAFC]">
-                    Pre-Round Tournament Watchlist
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 text-[#F59E0B]" aria-hidden="true">🎯</span>
+                  <h2 className="truncate text-sm font-bold text-[#F8FAFC]">
+                    Tournament Watchlist
                   </h2>
                 </div>
-                <StatusPill tone="success">Offline Ready</StatusPill>
+                <StatusPill tone="success" className="shrink-0 whitespace-nowrap">
+                  Offline Ready
+                </StatusPill>
               </div>
 
               {watchlist.length === 0 ? (
