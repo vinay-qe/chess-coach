@@ -1039,8 +1039,8 @@ export default function DashboardPage() {
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 text-[#F59E0B]" aria-hidden="true">🎯</span>
-                  <h2 className="truncate text-sm font-bold text-[#F8FAFC]">
-                    Tournament Watchlist
+                  <h2 className="whitespace-nowrap text-sm font-bold text-[#F8FAFC]">
+                    Watchlist
                   </h2>
                 </div>
                 <StatusPill tone="success" className="shrink-0 whitespace-nowrap">

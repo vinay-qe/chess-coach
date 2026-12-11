@@ -51,6 +51,49 @@ interface AppShellProps {
   children: ReactNode;
 }
 
+const SHELL_PROFILE_KEY = "vyuham.shellProfile.v1";
+
+interface CachedShellProfile {
+  displayName: string;
+  email: string | null;
+  lichessHandle: string;
+}
+
+function loadCachedShellProfile(): CachedShellProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SHELL_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedShellProfile>;
+    return {
+      displayName: typeof parsed.displayName === "string" ? parsed.displayName : "",
+      email: typeof parsed.email === "string" ? parsed.email : null,
+      lichessHandle:
+        typeof parsed.lichessHandle === "string" ? parsed.lichessHandle : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedShellProfile(profile: CachedShellProfile): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SHELL_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+function clearCachedShellProfile(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SHELL_PROFILE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function formatSyncAge(iso?: string): string {
   if (!iso) return "Not synced yet";
   const diffSec = Math.max(
@@ -77,6 +120,7 @@ export function AppShell({
   const [userId, setUserId] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState<string | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [lichessHandle, setLichessHandle] = useState("");
   const [handleEditorOpen, setHandleEditorOpen] = useState(false);
   const [handleDraft, setHandleDraft] = useState("");
@@ -110,6 +154,17 @@ export function AppShell({
       setIsOnline(onlineNow);
       setQueueSummary(getSyncQueueSummary());
       refreshMistakeBadge();
+
+      const cachedProfile = loadCachedShellProfile();
+      if (cachedProfile && active) {
+        if (cachedProfile.displayName) setDisplayName(cachedProfile.displayName);
+        if (cachedProfile.email) setEmail(cachedProfile.email);
+        if (cachedProfile.lichessHandle) {
+          setLichessHandle((prev) => prev || cachedProfile.lichessHandle);
+        }
+        setProfileLoaded(true);
+      }
+
       const cached = loadCachedLichessSync();
       if (cached && active) {
         setSyncData(cached);
@@ -117,7 +172,10 @@ export function AppShell({
       }
 
       if (!onlineNow) {
-        if (active) setBackendState({ kind: "offline" });
+        if (active) {
+          setProfileLoaded(true);
+          setBackendState({ kind: "offline" });
+        }
         return;
       }
 
@@ -139,7 +197,11 @@ export function AppShell({
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (!active || !user) return;
+      if (!active) return;
+      if (!user) {
+        setProfileLoaded(true);
+        return;
+      }
 
       setUserId(user.id);
       setEmail(user.email ?? null);
@@ -177,6 +239,12 @@ export function AppShell({
       setLichessHandle(resolvedHandle);
       setHandleDraft(resolvedHandle);
       setChesscomDraft(resolvedChesscom);
+      setProfileLoaded(true);
+      saveCachedShellProfile({
+        displayName: resolvedName,
+        email: user.email ?? null,
+        lichessHandle: resolvedHandle,
+      });
 
       // Hydrate OTB (CFC/FIDE) ratings & Studies from Supabase on new devices
       void syncUserCloudState(user).then((res) => {
@@ -323,12 +391,18 @@ export function AppShell({
   }
 
   async function handleSignOut() {
+    clearCachedShellProfile();
     await createClient().auth.signOut();
     router.replace("/login");
     router.refresh();
   }
 
-  const initial = (displayName || email || "?").trim().charAt(0).toUpperCase();
+  const resolvedUserLabel = displayName || email || "";
+  const initial = resolvedUserLabel
+    ? resolvedUserLabel.trim().charAt(0).toUpperCase()
+    : profileLoaded
+      ? "P"
+      : "";
 
   const navItems: {
     id: NavSection;
@@ -582,9 +656,20 @@ export function AppShell({
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-[#F8FAFC]">
-                    {displayName || email || "Tournament Player"}
-                  </p>
+                  {resolvedUserLabel ? (
+                    <p className="truncate text-xs font-semibold text-[#F8FAFC]">
+                      {resolvedUserLabel}
+                    </p>
+                  ) : !profileLoaded ? (
+                    <div
+                      aria-label="Loading profile"
+                      className="my-0.5 h-3 w-20 animate-pulse rounded bg-[#334155]"
+                    />
+                  ) : (
+                    <p className="truncate text-xs font-semibold text-[#F8FAFC]">
+                      Player
+                    </p>
+                  )}
                   <p className="truncate text-[10px] text-[#94A3B8]">
                     {isOnline ? "Online · Offline Ready" : "Offline Ready"}
                   </p>
