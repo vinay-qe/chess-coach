@@ -950,8 +950,10 @@ async def scout_opponent_by_fide_id(
             ).model_copy(
                 update={
                     "style_notes": [
-                        f"Official FIDE #{clean_id}{f' ({fed_code})' if fed_code else ''} profile loaded. "
-                        "No verified public Lichess/Chess.com handle was auto-matched — attach OTB PGN games or enter their handle to map openings."
+                        (
+                            f"Official FIDE #{clean_id}{f' ({fed_code})' if fed_code else ''} profile loaded. "
+                            "No verified public Lichess/Chess.com handle was auto-matched — attach OTB PGN games or enter their handle to map openings."
+                        )
                     ]
                 }
             )
