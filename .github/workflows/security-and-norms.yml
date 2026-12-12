@@ -1,0 +1,85 @@
+name: Security & Coding Norms Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  vulnerability-scan:
+    name: Vulnerability Scan (Semgrep & Dependency Audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep Community Security Rules
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/security-audit
+            p/owasp-top-ten
+            p/python
+            p/typescript
+            p/nextjs
+      - name: Audit Python Dependencies
+        run: |
+          pip install pip-audit
+          if [ -f requirements.txt ]; then pip-audit -r requirements.txt; fi
+      - name: Audit Node Dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm audit --audit-level=high; fi
+
+  coding-norms-and-vyuham-rules:
+    name: Coding Norms & Vyuham Standards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Python Norms (Ruff Lint & Format)
+        run: |
+          pip install ruff
+          ruff check .
+          ruff format --check .
+
+      - name: TypeScript & React Norms (ESLint + Typecheck)
+        run: |
+          npm ci
+          npm run lint
+          npx tsc --noEmit
+
+      - name: Vyuham Zero-Hardcoding & Terminology Guard
+        run: |
+          if grep -rnE "([rnbqkpRNBQKP1-8]{1,8}/){7}[rnbqkpRNBQKP1-8]{1,8}\s+[wb]" src/ app/ lib/ api/ 2>/dev/null; then
+            echo "FAIL: Hardcoded FEN found outside __tests__/fixtures/."
+            exit 1
+          fi
+          if grep -rniE "MultiPV" src/ app/ 2>/dev/null; then
+            echo "FAIL: Use 'Top Lines' instead of 'MultiPV' in UI code."
+            exit 1
+          fi
+          if grep -rnE "SUPABASE_SERVICE_ROLE_KEY" src/ app/ components/ 2>/dev/null; then
+            echo "FAIL: SUPABASE_SERVICE_ROLE_KEY must never appear in client-side directories."
+            exit 1
+          fi
