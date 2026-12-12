@@ -37,10 +37,12 @@ jobs:
             --exclude="__tests__" \
             --exclude="node_modules" \
             --exclude="frontend/public/stockfish"
+            
       - name: Audit Python Dependencies
         run: |
           pip install pip-audit
-          find . -maxdepth 2 -name "requirements.txt" -exec pip-audit -r {} +
+          if [ -f backend/pyproject.toml ]; then pip-audit backend/; fi
+          
       - name: Audit Node Dependencies
         run: |
           for lockfile in $(find . -maxdepth 2 -name "package-lock.json" -not -path "*/node_modules/*"); do
@@ -72,12 +74,12 @@ jobs:
             dir=$(dirname "$pkg")
             echo "Checking frontend norms in $dir"
             if [ -f "$dir/package-lock.json" ]; then
-              (cd "$dir" && npm ci && npm run lint && npx tsc --noEmit)
+              (cd "$dir" && npm ci && npx next typegen && npm run lint && npx tsc --noEmit)
             else
-              (cd "$dir" && npm install && npm run lint && npx tsc --noEmit)
+              (cd "$dir" && npm install && npx next typegen && npm run lint && npx tsc --noEmit)
             fi
           done
-
+          
       - name: Vyuham Zero-Hardcoding & Terminology Guard
         run: |
           if grep -rnE "([rnbqkpRNBQKP1-8]{1,8}/){7}[rnbqkpRNBQKP1-8]{1,8}\s+[wb]" src/ app/ lib/ api/ frontend/src/ frontend/app/ backend/ 2>/dev/null; then
