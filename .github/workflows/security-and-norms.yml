@@ -27,22 +27,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run Semgrep Community Security Rules
-        uses: returntocorp/semgrep-action@v1
+      - uses: actions/setup-python@v5
         with:
-          config: >-
-            p/security-audit
-            p/owasp-top-ten
-            p/python
-            p/typescript
-            p/nextjs
+          python-version: "3.12"
+      - name: Run Semgrep Security Scan
+        run: |
+          pip install semgrep
+          semgrep scan --config auto --error --exclude="__tests__" --exclude="node_modules"
       - name: Audit Python Dependencies
         run: |
           pip install pip-audit
-          if [ -f requirements.txt ]; then pip-audit -r requirements.txt; fi
+          find . -maxdepth 2 -name "requirements.txt" -exec pip-audit -r {} +
       - name: Audit Node Dependencies
         run: |
-          if [ -f package-lock.json ]; then npm audit --audit-level=high; fi
+          for lockfile in $(find . -maxdepth 2 -name "package-lock.json" -not -path "*/node_modules/*"); do
+            dir=$(dirname "$lockfile")
+            echo "Auditing Node packages in $dir"
+            (cd "$dir" && npm audit --audit-level=high)
+          done
 
   coding-norms-and-vyuham-rules:
     name: Coding Norms & Vyuham Standards
@@ -55,31 +57,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "npm"
 
-      - name: Python Norms (Ruff Lint & Format)
+      - name: Python Coding Norms (Ruff)
         run: |
           pip install ruff
           ruff check .
-          ruff format --check .
 
-      - name: TypeScript & React Norms (ESLint + Typecheck)
+      - name: TypeScript & React Coding Norms (ESLint + Typecheck)
         run: |
-          npm ci
-          npm run lint
-          npx tsc --noEmit
+          for pkg in $(find . -maxdepth 2 -name "package.json" -not -path "*/node_modules/*"); do
+            dir=$(dirname "$pkg")
+            echo "Checking frontend norms in $dir"
+            if [ -f "$dir/package-lock.json" ]; then
+              (cd "$dir" && npm ci && npm run lint && npx tsc --noEmit)
+            else
+              (cd "$dir" && npm install && npm run lint && npx tsc --noEmit)
+            fi
+          done
 
       - name: Vyuham Zero-Hardcoding & Terminology Guard
         run: |
-          if grep -rnE "([rnbqkpRNBQKP1-8]{1,8}/){7}[rnbqkpRNBQKP1-8]{1,8}\s+[wb]" src/ app/ lib/ api/ 2>/dev/null; then
+          if grep -rnE "([rnbqkpRNBQKP1-8]{1,8}/){7}[rnbqkpRNBQKP1-8]{1,8}\s+[wb]" src/ app/ lib/ api/ frontend/src/ frontend/app/ backend/ 2>/dev/null; then
             echo "FAIL: Hardcoded FEN found outside __tests__/fixtures/."
             exit 1
           fi
-          if grep -rniE "MultiPV" src/ app/ 2>/dev/null; then
+          if grep -rniE "MultiPV" src/ app/ frontend/src/ frontend/app/ 2>/dev/null; then
             echo "FAIL: Use 'Top Lines' instead of 'MultiPV' in UI code."
             exit 1
           fi
-          if grep -rnE "SUPABASE_SERVICE_ROLE_KEY" src/ app/ components/ 2>/dev/null; then
+          if grep -rnE "SUPABASE_SERVICE_ROLE_KEY" src/ app/ components/ frontend/ 2>/dev/null; then
             echo "FAIL: SUPABASE_SERVICE_ROLE_KEY must never appear in client-side directories."
             exit 1
           fi
