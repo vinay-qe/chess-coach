@@ -63,8 +63,11 @@ function formatSpeedLabel(speed: string): string {
 }
 
 function extractPgnHeader(pgn: string, header: string): string {
-  const re = new RegExp(`\\[${header}\\s+"([^"]*)"\\]`, "i");
-  const val = pgn.match(re)?.[1]?.trim() ?? "";
+  const target = header.toLowerCase();
+  const line = pgn
+    .split(/\r?\n/)
+    .find((l) => l.trimStart().toLowerCase().startsWith(`[${target} `));
+  const val = line?.match(/^\[[A-Za-z0-9_]+\s+"([^"]*)"\]/)?.[1]?.trim() ?? "";
   if (!val || val === "?" || val === "????.??.??") return "";
   return val;
 }
