@@ -18,7 +18,7 @@ from __future__ import annotations
 import io
 import re
 from collections import Counter
-from typing import Any, Literal
+from typing import Literal
 
 import chess
 import chess.pgn
@@ -63,6 +63,16 @@ PASSIVE_FLANK_PAWN_MOVES = {
 }
 
 
+# Progressive mastery gate ply ceilings (Gate 1 Mainline -> Gate 2 Variations -> Gate 3+ Deep)
+GATE_PLY_CAPS: dict[int, int] = {1: 10, 2: 16, 3: 24}
+GOLD_MASTERY_THRESHOLD = 85
+IMPACT_GATE_CP_LOSS_THRESHOLD = 100
+SOUND_CREATIVE_CP_LOSS_MAX = 50
+MAX_CONFIGURED_OPENINGS = 4
+UCI_MOVE_RE = re.compile(r"^[a-h][1-8][a-h][1-8][qrbn]?$")
+EVAL_COMMENT_RE = re.compile(r"\[%eval\s+(#?[+-]?\d+(?:\.\d+)?)\]")
+
+
 class CanonicalRepertoireNode(BaseModel):
     """A verified, drillable opening branch backed strictly by a Study or Explorer Mainline."""
 
@@ -82,6 +92,44 @@ class CanonicalRepertoireNode(BaseModel):
     step_nags: dict[int, str] = Field(default_factory=dict)
     # 1-indexed ply -> { bad_move_uci: warning_comment } extracted from Study sidelines
     deviation_warnings: dict[int, dict[str, str]] = Field(default_factory=dict)
+
+
+class ProgressiveGateState(BaseModel):
+    """Progressive mastery gate state for a canonical opening line."""
+
+    active_gate: Literal[1, 2, 3]
+    unlocked_gates: list[int]
+    active_ply_cap: int
+    gate1_mastery_pct: int
+    gate2_mastery_pct: int
+    gate3_mastery_pct: int
+    has_gate2_theory: bool
+    has_gate3_theory: bool
+    next_unlock_requirement: str | None = None
+
+
+class DeviationImpactDecision(BaseModel):
+    """Result of the Impact-Gated Deviation Filter."""
+
+    flagged: bool
+    reason: Literal[
+        "cosmetic_transposition",
+        "sound_creative_plan",
+        "minor_inaccuracy",
+        "cp_loss_threshold",
+        "tactical_refutation",
+        "unverified_deviation",
+    ]
+    cp_loss: int | None = None
+    tactical_refutation: bool = False
+    severity: Literal["inaccuracy", "mistake", "blunder"] = "mistake"
+
+
+class GateStateRequest(BaseModel):
+    total_plies: int = Field(..., ge=0, le=120)
+    gate1_mastery_pct: int = Field(default=0, ge=0, le=100)
+    gate2_mastery_pct: int = Field(default=0, ge=0, le=100)
+    gate3_mastery_pct: int = Field(default=0, ge=0, le=100)
 
 
 class OpeningDeviationRecord(BaseModel):
@@ -105,12 +153,15 @@ class OpeningDeviationRecord(BaseModel):
     cognitive_cause: Literal["Hope Chess", "Passive Drift"]
     coach_explanation: str
     repertoire_node_id: str
+    cp_loss: int | None = None
+    tactical_refutation: bool = False
+    engine_verified: bool = False
 
 
 class MainlineRequest(BaseModel):
-    eco: str = Field(..., min_length=2, max_length=6)
+    eco: str = Field(..., min_length=2, max_length=6, pattern=r"^[A-Za-z0-9]{2,6}$")
     color: Literal["white", "black"]
-    opening_name: str | None = None
+    opening_name: str | None = Field(default=None, max_length=120)
     seed_moves_uci: list[str] | None = None
     max_plies: int = Field(default=10, ge=6, le=16)
 
@@ -134,6 +185,7 @@ class EvaluateGamesRequest(BaseModel):
     canonical_nodes: list[CanonicalRepertoireNode]
     games: list[EvaluateGameItem]
     persist: bool = False
+    require_engine_confirmation: bool = False
 
 
 class EvaluateGamesResponse(BaseModel):
@@ -200,7 +252,7 @@ def extract_study_repertoire_branches(
     *,
     orientation: Literal["white", "black"] | None = None,
     study_id: str | None = None,
-    max_plies: int = 16,
+    max_plies: int = 24,
     force_repertoire: bool = False,
 ) -> list[CanonicalRepertoireNode]:
     """Parse imported Lichess Study / Coach PGN chapters into canonical repertoire nodes.
@@ -496,6 +548,183 @@ def classify_deviation_cause(played_san: str, played_uci: str) -> Literal["Hope 
     return "Hope Chess"
 
 
+def compute_progressive_gate_state(
+    total_plies: int,
+    gate1_mastery_pct: int = 0,
+    gate2_mastery_pct: int = 0,
+    gate3_mastery_pct: int = 0,
+) -> ProgressiveGateState:
+    """Compute progressive mastery gate unlocks: Gate 1 (1–10) -> Gate 2 (11–16) -> Gate 3+ (17+)."""
+    g1 = max(0, min(100, int(gate1_mastery_pct)))
+    g2 = max(0, min(100, int(gate2_mastery_pct)))
+    g3 = max(0, min(100, int(gate3_mastery_pct)))
+
+    has_gate2 = total_plies > GATE_PLY_CAPS[1]
+    has_gate3 = total_plies > GATE_PLY_CAPS[2]
+
+    unlocked: list[int] = [1]
+    if g1 >= GOLD_MASTERY_THRESHOLD:
+        unlocked.append(2)
+        if g2 >= GOLD_MASTERY_THRESHOLD:
+            unlocked.append(3)
+
+    if 3 in unlocked and has_gate3:
+        active_gate: Literal[1, 2, 3] = 3
+    elif 2 in unlocked and has_gate2:
+        active_gate = 2
+    else:
+        active_gate = 1
+
+    if active_gate == 1 and has_gate2 and 2 not in unlocked:
+        next_req: str | None = (
+            f"Reach ≥{GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate 1 "
+            "to unlock Gate 2 (Variations)."
+        )
+    elif active_gate == 2 and has_gate3 and 3 not in unlocked:
+        next_req = (
+            f"Reach ≥{GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate 2 "
+            "to unlock Gate 3+ (Deep Theory)."
+        )
+    else:
+        next_req = None
+
+    return ProgressiveGateState(
+        active_gate=active_gate,
+        unlocked_gates=unlocked,
+        active_ply_cap=GATE_PLY_CAPS[active_gate],
+        gate1_mastery_pct=g1,
+        gate2_mastery_pct=g2,
+        gate3_mastery_pct=g3,
+        has_gate2_theory=has_gate2,
+        has_gate3_theory=has_gate3,
+        next_unlock_requirement=next_req,
+    )
+
+
+def filter_configured_repertoire(
+    nodes: list[CanonicalRepertoireNode],
+    configured_keys: list[str] | None = None,
+    max_openings: int = MAX_CONFIGURED_OPENINGS,
+) -> list[CanonicalRepertoireNode]:
+    """Filter canonical repertoire nodes to the logged-in user's 2–4 configured focus openings."""
+    cap = max(1, min(MAX_CONFIGURED_OPENINGS, max_openings))
+    if configured_keys:
+        wanted = {k.strip().upper() for k in configured_keys if k and k.strip()}
+        wanted_raw = {k.strip() for k in configured_keys if k and k.strip()}
+        matched = [
+            n
+            for n in nodes
+            if f"{n.eco.upper()}::{n.color.upper()}" in wanted or n.id in wanted_raw
+        ]
+        if matched:
+            return matched[:cap]
+
+    ranked = sorted(
+        nodes,
+        key=lambda n: (
+            0 if n.source_type == "study" else 1,
+            -n.verified_clean_games,
+            n.eco,
+        ),
+    )
+    return ranked[:cap]
+
+
+def _parse_pgn_eval_cp(comment: str | None) -> tuple[int | None, int | None]:
+    """Parse `[%eval ...]` from a PGN comment as (cp_white_pov, mate_white_pov)."""
+    if not comment:
+        return None, None
+    match = EVAL_COMMENT_RE.search(comment)
+    if not match:
+        return None, None
+    raw = match.group(1).strip()
+    if raw.startswith("#"):
+        try:
+            return None, int(raw[1:])
+        except ValueError:
+            return None, None
+    try:
+        return round(float(raw) * 100), None
+    except ValueError:
+        return None, None
+
+
+def _compute_player_cp_loss(
+    before: tuple[int | None, int | None],
+    after: tuple[int | None, int | None],
+    player_color: Literal["white", "black"],
+) -> tuple[int | None, int | None]:
+    """Return (cp_loss, mate_for_opponent) from `player_color`'s perspective."""
+    b_cp, b_mate = before
+    a_cp, a_mate = after
+    sign = 1 if player_color == "white" else -1
+
+    # Forced mate against the player introduced on this move
+    if a_mate is not None:
+        player_mate_after = a_mate * sign
+        if player_mate_after < 0:
+            if b_mate is None or (b_mate * sign) >= 0:
+                return 900, abs(player_mate_after)
+            return None, abs(player_mate_after)
+
+    if b_cp is not None and a_cp is not None:
+        drop = (b_cp * sign) - (a_cp * sign)
+        return max(0, drop), None
+
+    return None, None
+
+
+def evaluate_deviation_impact(
+    *,
+    cp_loss: int | None = None,
+    mate_for_opponent: int | None = None,
+    is_transposition: bool = False,
+    has_tactical_refutation: bool = False,
+    require_engine_confirmation: bool = False,
+) -> DeviationImpactDecision:
+    """Impact-Gated Deviation Filter: flag only >=100 cp loss or tactical refutations."""
+    if is_transposition:
+        return DeviationImpactDecision(
+            flagged=False,
+            reason="cosmetic_transposition",
+            cp_loss=cp_loss,
+        )
+    if has_tactical_refutation or mate_for_opponent is not None:
+        return DeviationImpactDecision(
+            flagged=True,
+            reason="tactical_refutation",
+            cp_loss=cp_loss,
+            tactical_refutation=True,
+            severity="blunder",
+        )
+    if cp_loss is not None:
+        if cp_loss >= IMPACT_GATE_CP_LOSS_THRESHOLD:
+            return DeviationImpactDecision(
+                flagged=True,
+                reason="cp_loss_threshold",
+                cp_loss=cp_loss,
+                severity="blunder" if cp_loss >= 200 else "mistake",
+            )
+        reason: Literal["sound_creative_plan", "minor_inaccuracy"] = (
+            "sound_creative_plan" if cp_loss < SOUND_CREATIVE_CP_LOSS_MAX else "minor_inaccuracy"
+        )
+        return DeviationImpactDecision(
+            flagged=False,
+            reason=reason,
+            cp_loss=cp_loss,
+            severity="inaccuracy",
+        )
+    if require_engine_confirmation:
+        return DeviationImpactDecision(
+            flagged=False,
+            reason="unverified_deviation",
+        )
+    return DeviationImpactDecision(
+        flagged=True,
+        reason="unverified_deviation",
+    )
+
+
 def detect_opening_deviation(
     *,
     pgn_text: str,
@@ -504,14 +733,15 @@ def detect_opening_deviation(
     game_id: str | None = None,
     external_id: str | None = None,
     canonical_hash: str | None = None,
+    require_engine_confirmation: bool = False,
 ) -> tuple[OpeningDeviationRecord | None, list[str]]:
     """Walk a raw player game against the active canonical `opening_nodes` DAG for `player_color`.
 
-    Returns:
-      - `deviation`: the FIRST ply where the player deviated from all canonical branches
-        active at that position (routed to `public.mistakes`), or `None` if no deviation occurred.
-      - `clean_branch_ids`: list of canonical node IDs whose full line the player executed
-        cleanly with 0 opening deviations (used to increment `verified_clean_games`).
+    Features:
+      - Cosmetic move-order transposition lookahead (up to 4 plies): re-anchors without flagging.
+      - Impact-Gated Deviation Filter: when `[%eval ...]` comments are present (or
+        `require_engine_confirmation=True`), flags ONLY `cp_loss >= 100` or tactical refutations.
+      - Clean execution tracking: returns `clean_branch_ids` toward Tournament Gold certification.
     """
     color_nodes = [n for n in canonical_nodes if n.color == player_color and len(n.moves_uci) >= 4]
     if not color_nodes:
@@ -525,9 +755,9 @@ def detect_opening_deviation(
         return None, []
 
     # Build a position-keyed DAG from all canonical branches for this color.
-    # For each FEN key -> list of (expected_uci, expected_san, node, ply)
     dag: dict[str, list[tuple[str, str, CanonicalRepertoireNode, int]]] = {}
     branch_lengths: dict[str, int] = {}
+    terminal_fens: dict[str, list[str]] = {}
 
     for cnode in color_nodes:
         b = chess.Board()
@@ -547,22 +777,39 @@ def detect_opening_deviation(
             valid_len = ply_num
         if valid_len >= 4:
             branch_lengths[cnode.id] = valid_len
+            terminal_fens.setdefault(_fen_position_key(b.fen()), []).append(cnode.id)
 
-    # Walk the raw game's mainline moves
+    mainline_nodes = list(parsed_game.mainline())
     board = parsed_game.board()
     active_branch_ids: set[str] = set(branch_lengths.keys())
     clean_completed: list[str] = []
-    ply = 0
+    prev_eval = _parse_pgn_eval_cp(parsed_game.comment)
+    skip_until_ply = 0
 
-    for move in parsed_game.mainline_moves():
+    for idx, gnode in enumerate(mainline_nodes):
+        move = gnode.move
         if move not in board.legal_moves:
             break
-        ply += 1
+        ply = idx + 1
         turn_color: Literal["white", "black"] = "white" if board.turn == chess.WHITE else "black"
         fen_before = board.fen()
         fkey = _fen_position_key(fen_before)
         played_uci = move.uci()
         played_san = board.san(move)
+        cur_eval = _parse_pgn_eval_cp(gnode.comment)
+
+        if ply <= skip_until_ply:
+            board.push(move)
+            after_key = _fen_position_key(board.fen())
+            if cur_eval != (None, None):
+                prev_eval = cur_eval
+            if ply >= skip_until_ply:
+                for bid in terminal_fens.get(after_key, []):
+                    if bid not in clean_completed:
+                        clean_completed.append(bid)
+                if after_key in dag:
+                    active_branch_ids = {e[2].id for e in dag[after_key]}
+            continue
 
         entries_here = [e for e in dag.get(fkey, []) if e[2].id in active_branch_ids]
         if not entries_here:
@@ -573,13 +820,48 @@ def detect_opening_deviation(
 
         if turn_color == player_color:
             if not matching:
-                # FIRST ply where player deviated from canonical repertoire!
+                # 1) Cosmetic move-order transposition lookahead (up to 4 plies)
+                transposed_to_ply: int | None = None
+                probe = board.copy(stack=False)
+                probe.push(move)
+                max_look = min(len(mainline_nodes), idx + 4)
+                for j in range(idx + 1, max_look):
+                    next_mv = mainline_nodes[j].move
+                    if next_mv not in probe.legal_moves:
+                        break
+                    probe.push(next_mv)
+                    future_key = _fen_position_key(probe.fen())
+                    if future_key in dag or future_key in terminal_fens:
+                        transposed_to_ply = j + 1
+                        if future_key in dag:
+                            active_branch_ids = {e[2].id for e in dag[future_key]}
+                        break
+
+                if transposed_to_ply is not None:
+                    skip_until_ply = transposed_to_ply
+                    board.push(move)
+                    if cur_eval != (None, None):
+                        prev_eval = cur_eval
+                    continue
+
+                # 2) Impact-Gated Deviation Filter using embedded [%eval ...] when present
+                cp_loss, mate_for_opp = _compute_player_cp_loss(prev_eval, cur_eval, player_color)
+                decision = evaluate_deviation_impact(
+                    cp_loss=cp_loss,
+                    mate_for_opponent=mate_for_opp,
+                    require_engine_confirmation=require_engine_confirmation,
+                )
+                if not decision.flagged:
+                    # Respect sound creative plans (< 50 cp) and minor inaccuracies (< 100 cp)
+                    board.push(move)
+                    if cur_eval != (None, None):
+                        prev_eval = cur_eval
+                    return None, []
+
                 # Prioritize Study branch over Master Mainline when multiple branches share this FEN.
                 entries_here.sort(key=lambda e: 0 if e[2].source_type == "study" else 1)
                 best_uci, best_san, best_node, node_ply = entries_here[0]
 
-                # Look for a Study { ... } anti-pattern warning for this exact played move,
-                # or fall back to the Study comment on the canonical move.
                 warning_note: str | None = None
                 for _, _, cand_node, cand_ply in entries_here:
                     specific = cand_node.deviation_warnings.get(cand_ply, {}).get(played_uci)
@@ -616,24 +898,27 @@ def detect_opening_deviation(
                     eco_code=best_node.eco,
                     opening_name=best_node.name,
                     color=player_color,
-                    severity="mistake",
+                    severity=decision.severity,
                     phase="opening",
                     tactical_motif="opening_deviation",
                     cognitive_cause=classify_deviation_cause(played_san, played_uci),
                     coach_explanation=explanation,
                     repertoire_node_id=best_node.id,
+                    cp_loss=decision.cp_loss,
+                    tactical_refutation=decision.tactical_refutation,
+                    engine_verified=cp_loss is not None or mate_for_opp is not None,
                 )
                 return deviation, []
 
             active_branch_ids = {e[2].id for e in matching}
         else:
-            # Opponent's turn: narrow to branches matching the opponent's reply;
-            # opponent deviating is NOT a player mistake.
             if not matching:
                 break
             active_branch_ids = {e[2].id for e in matching}
 
         board.push(move)
+        if cur_eval != (None, None):
+            prev_eval = cur_eval
 
         for bid in list(active_branch_ids):
             if ply >= branch_lengths.get(bid, 999) and bid not in clean_completed:
@@ -646,6 +931,7 @@ def evaluate_games_against_canonical_repertoire(
     *,
     games: list[EvaluateGameItem],
     canonical_nodes: list[CanonicalRepertoireNode],
+    require_engine_confirmation: bool = False,
 ) -> tuple[list[OpeningDeviationRecord], dict[str, int]]:
     """Batch-evaluate games against canonical `opening_nodes` (deviations + clean execution counts)."""
     deviations: list[OpeningDeviationRecord] = []
@@ -659,6 +945,7 @@ def evaluate_games_against_canonical_repertoire(
             game_id=g.game_id,
             external_id=g.external_id,
             canonical_hash=g.canonical_hash,
+            require_engine_confirmation=require_engine_confirmation,
         )
         if dev is not None:
             deviations.append(dev)
@@ -800,6 +1087,13 @@ async def get_verified_master_mainline(
     _user: AuthUser = Depends(current_user),
 ) -> MainlineResponse:
     """Return a verified Master Mainline from explorer.lichess.org/masters (never raw user moves)."""
+    if body.seed_moves_uci:
+        for mv in body.seed_moves_uci:
+            if not UCI_MOVE_RE.match(mv.strip().lower()):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid UCI seed move format.",
+                )
     async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
         node, src = await fetch_verified_master_mainline(
             client,
@@ -817,6 +1111,20 @@ async def get_verified_master_mainline(
     return MainlineResponse(node=node, explorer_source=src)
 
 
+@router.post("/gate-state", response_model=ProgressiveGateState)
+def get_progressive_gate_state(
+    body: GateStateRequest,
+    _user: AuthUser = Depends(current_user),
+) -> ProgressiveGateState:
+    """Return the unlocked progressive mastery gate state for a canonical opening."""
+    return compute_progressive_gate_state(
+        total_plies=body.total_plies,
+        gate1_mastery_pct=body.gate1_mastery_pct,
+        gate2_mastery_pct=body.gate2_mastery_pct,
+        gate3_mastery_pct=body.gate3_mastery_pct,
+    )
+
+
 @router.post("/evaluate-games", response_model=EvaluateGamesResponse)
 async def evaluate_games_endpoint(
     body: EvaluateGamesRequest,
@@ -826,6 +1134,7 @@ async def evaluate_games_endpoint(
     deviations, clean_counts = evaluate_games_against_canonical_repertoire(
         games=body.games,
         canonical_nodes=body.canonical_nodes,
+        require_engine_confirmation=body.require_engine_confirmation,
     )
     if body.persist:
         async with httpx.AsyncClient(timeout=15.0) as client:

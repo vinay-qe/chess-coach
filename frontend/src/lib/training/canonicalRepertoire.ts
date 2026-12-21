@@ -1,5 +1,10 @@
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { StoredStudy, StudyChapterData } from "@/lib/chess/studies";
+import {
+  computePlayerCpLossFromScores,
+  evaluateDeviationImpact,
+  parseEmbeddedPgnEval,
+} from "./repertoireGate.ts";
 
 export type CanonicalRepertoireSource = "study" | "master_mainline" | "warmup";
 export type DeviationCognitiveCause = "Hope Chess" | "Passive Drift";
@@ -68,16 +73,21 @@ export interface OpeningDeviationMistake {
   bestSan: string;
   bestMoveUci: string;
   acceptedUci: string[];
-  severity: "mistake";
+  severity: "blunder" | "mistake" | "inaccuracy";
   tacticalMotif: "opening_deviation";
   cognitiveCause: DeviationCognitiveCause;
   coachExplanation: string;
   repertoireNodeId: string;
+  cpLoss?: number | null;
+  tacticalRefutation?: boolean;
+  engineVerified?: boolean;
+  impactReason?: string;
 }
 
 export interface CanonicalEvaluationResult {
   candidates: CanonicalRepertoireCandidate[];
   deviations: OpeningDeviationMistake[];
+  suppressedDeviationsCount: number;
   missingExplorerEcos: Array<{
     eco: string;
     color: "white" | "black";
@@ -202,7 +212,7 @@ export function isPlayedGameStudyChapter(
 function extractChapterCandidate(
   study: StoredStudy,
   chapter: StudyChapterData,
-  maxPlies = 16,
+  maxPlies = 24,
 ): CanonicalRepertoireCandidate | null {
   if (isPlayedGameStudyChapter(study, chapter)) return null;
   if (!chapter.opening && !chapter.eco) return null;
@@ -329,8 +339,14 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
   studies: StoredStudy[];
   rawGames: RawGameForRepertoireCheck[];
   explorerCache?: Record<string, MasterMainlineCacheEntry>;
+  requireEngineConfirmation?: boolean;
 }): CanonicalEvaluationResult {
-  const { studies, rawGames, explorerCache = {} } = params;
+  const {
+    studies,
+    rawGames,
+    explorerCache = {},
+    requireEngineConfirmation = false,
+  } = params;
 
   const candidatesById = new Map<string, CanonicalRepertoireCandidate>();
   const studyCoveredEcoColor = new Set<string>();
@@ -338,7 +354,7 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
   // 1) Highest priority: Imported Lichess Studies & Coach-Pinned PGN Chapters
   for (const st of studies) {
     for (const ch of st.chapters ?? []) {
-      const cand = extractChapterCandidate(st, ch, 16);
+      const cand = extractChapterCandidate(st, ch, 24);
       if (!cand) continue;
       studyCoveredEcoColor.add(`${cand.eco}::${cand.color}`);
 
@@ -489,6 +505,7 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
     black: new Map(),
   };
   const branchLengthById = new Map<string, number>();
+  const terminalFenToBranchIds = new Map<string, string[]>();
 
   for (const cand of candidates) {
     const b = new Chess(DEFAULT_POSITION);
@@ -507,24 +524,42 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
     }
     if (validLen >= 4) {
       branchLengthById.set(cand.id, validLen);
+      const termKey = fenPositionKey(b.fen());
+      const tList = terminalFenToBranchIds.get(termKey) ?? [];
+      tList.push(cand.id);
+      terminalFenToBranchIds.set(termKey, tList);
     }
   }
 
   const deviations: OpeningDeviationMistake[] = [];
+  let suppressedDeviationsCount = 0;
 
   for (const g of rawGames) {
     const colorDag = dagByColor[g.playerColor];
     if (colorDag.size === 0) continue;
 
-    let history: ReturnType<Chess["history"]> extends string[]
-      ? never
-      : Array<{ from: string; to: string; promotion?: string; san: string }>;
+    let history: Array<{
+      from: string;
+      to: string;
+      promotion?: string;
+      san: string;
+    }>;
+    const evalByFen = new Map<
+      string,
+      { cpWhite: number | null; mateWhite: number | null }
+    >();
     try {
       const parsed = new Chess();
       parsed.loadPgn(g.pgn);
       const startFen = parsed.getHeaders().FEN;
       if (startFen && fenPositionKey(startFen) !== fenPositionKey(DEFAULT_POSITION)) {
         continue;
+      }
+      for (const c of parsed.getComments()) {
+        const parsedEval = parseEmbeddedPgnEval(c.comment);
+        if (parsedEval.cpWhite !== null || parsedEval.mateWhite !== null) {
+          evalByFen.set(fenPositionKey(c.fen), parsedEval);
+        }
       }
       history = parsed.history({ verbose: true });
     } catch {
@@ -539,6 +574,12 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
     const completedInThisGame = new Set<string>();
     const replay = new Chess(DEFAULT_POSITION);
     let deviated = false;
+    let skipUntilPly = 0;
+    let prevEval: { cpWhite: number | null; mateWhite: number | null } =
+      evalByFen.get(fenPositionKey(DEFAULT_POSITION)) ?? {
+        cpWhite: null,
+        mateWhite: null,
+      };
 
     for (let i = 0; i < history.length; i++) {
       const mv = history[i];
@@ -547,6 +588,25 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
       const fenBefore = replay.fen();
       const fkey = fenPositionKey(fenBefore);
       const playedUci = `${mv.from}${mv.to}${mv.promotion ?? ""}`;
+
+      if (ply <= skipUntilPly) {
+        replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        const afterKey = fenPositionKey(replay.fen());
+        const afterEval = evalByFen.get(afterKey);
+        if (afterEval) prevEval = afterEval;
+        if (ply >= skipUntilPly) {
+          for (const bid of terminalFenToBranchIds.get(afterKey) ?? []) {
+            completedInThisGame.add(bid);
+          }
+          if (colorDag.has(afterKey)) {
+            activeBranchIds.clear();
+            for (const e of colorDag.get(afterKey) ?? []) {
+              activeBranchIds.add(e.node.id);
+            }
+          }
+        }
+        continue;
+      }
 
       const entriesHere = (colorDag.get(fkey) ?? []).filter((e) =>
         activeBranchIds.has(e.node.id),
@@ -557,7 +617,62 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
 
       if (turnColor === g.playerColor) {
         if (matching.length === 0) {
-          // First deviation from canonical repertoire!
+          // 1) Cosmetic move-order transposition lookahead (up to 4 plies)
+          let transposedToPly: number | null = null;
+          const probe = new Chess(fenBefore);
+          probe.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+          const maxLook = Math.min(history.length, i + 4);
+          for (let j = i + 1; j < maxLook; j++) {
+            const nextMv = history[j];
+            const moved = probe.move({
+              from: nextMv.from,
+              to: nextMv.to,
+              promotion: nextMv.promotion,
+            });
+            if (!moved) break;
+            const futureKey = fenPositionKey(probe.fen());
+            if (colorDag.has(futureKey) || terminalFenToBranchIds.has(futureKey)) {
+              transposedToPly = j + 1;
+              activeBranchIds.clear();
+              for (const e of colorDag.get(futureKey) ?? []) {
+                activeBranchIds.add(e.node.id);
+              }
+              break;
+            }
+          }
+
+          if (transposedToPly !== null) {
+            suppressedDeviationsCount += 1;
+            skipUntilPly = transposedToPly;
+            replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+            const afterEval = evalByFen.get(fenPositionKey(replay.fen()));
+            if (afterEval) prevEval = afterEval;
+            continue;
+          }
+
+          // 2) Impact-Gated Deviation Filter using embedded [%eval ...] when available
+          const probeAfter = new Chess(fenBefore);
+          probeAfter.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+          const curEval = evalByFen.get(fenPositionKey(probeAfter.fen())) ?? {
+            cpWhite: null,
+            mateWhite: null,
+          };
+          const { cpLoss, tacticalRefutation } = computePlayerCpLossFromScores(
+            { cp: prevEval.cpWhite, mate: prevEval.mateWhite },
+            { cp: curEval.cpWhite, mate: curEval.mateWhite },
+            g.playerColor,
+          );
+          const impact = evaluateDeviationImpact({
+            cpLoss,
+            tacticalRefutation,
+            requireEngineConfirmation,
+          });
+          if (!impact.flagged) {
+            suppressedDeviationsCount += 1;
+            break;
+          }
+
+          // Flagged deviation (either >=100 cp, tactical refutation, or pending Stockfish verification)
           entriesHere.sort((a, b) =>
             a.node.canonicalSource === b.node.canonicalSource
               ? 0
@@ -607,11 +722,15 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
             bestSan: `${prefix} ${bestSanList.join(" / ")}`,
             bestMoveUci: primary.expectedUci,
             acceptedUci,
-            severity: "mistake",
+            severity: impact.severity,
             tacticalMotif: "opening_deviation",
             cognitiveCause: classifyOpeningDeviationCause(mv.san, playedUci),
             coachExplanation: explanation,
             repertoireNodeId: primary.node.id,
+            cpLoss: impact.cpLoss,
+            tacticalRefutation: impact.tacticalRefutation,
+            engineVerified: cpLoss !== null || tacticalRefutation,
+            impactReason: impact.reason,
           });
           deviated = true;
           break;
@@ -625,6 +744,8 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
       }
 
       replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+      const afterEval = evalByFen.get(fenPositionKey(replay.fen()));
+      if (afterEval) prevEval = afterEval;
 
       for (const bid of activeBranchIds) {
         const targetLen = branchLengthById.get(bid);
@@ -657,7 +778,12 @@ export function buildCanonicalRepertoireAndEvaluateGames(params: {
     );
   });
 
-  return { candidates, deviations, missingExplorerEcos };
+  return {
+    candidates,
+    deviations,
+    suppressedDeviationsCount,
+    missingExplorerEcos,
+  };
 }
 
 /**

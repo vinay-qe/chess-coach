@@ -67,7 +67,7 @@ export default function LoginPage() {
     } else if (lichessLinked && lichessSignin === "needs_service_key") {
       nextBanner = {
         kind: "info",
-        text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, add SUPABASE_SERVICE_ROLE_KEY in Vercel env vars—or sign in with email first, then link Lichess from the top bar.`,
+        text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, configure your server-side auth secret in Vercel—or sign in with email first, then link Lichess from the top bar.`,
       };
     }
     if (!nextBanner) return;

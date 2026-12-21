@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import current_user
+from app.core.sanitization import reject_unsafe_query_input, sanitize_pgn_text_field
 from app.core.security import AuthUser
 
 router = APIRouter(prefix="/studies", tags=["studies"])
@@ -18,7 +19,9 @@ router = APIRouter(prefix="/studies", tags=["studies"])
 LICHESS_BASE = "https://lichess.org"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,30}$")
 STUDY_ID_BARE_RE = re.compile(r"^[A-Za-z0-9]{8}$")
-STUDY_URL_RE = re.compile(r"lichess\.org/(?:study|broadcast/[^/]+/[^/]+)/([A-Za-z0-9]{8})")
+STUDY_URL_RE = re.compile(
+    r"^https://(?:www\.)?lichess\.org/(?:study|broadcast/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+)/([A-Za-z0-9]{8})(?:[/?#].*)?$"
+)
 
 EVAL_TAG_RE = re.compile(r"\[%eval\s+([^\]]+)\]")
 CAL_TAG_RE = re.compile(r"\[%cal\s+([^\]]+)\]")
@@ -169,7 +172,7 @@ def _parse_comment_and_shapes(raw_comment: str) -> tuple[str | None, str | None,
     cleaned = re.sub(r"\$([a-h][1-8]|[NBRQK]?[a-h]?[1-8]?x?[a-h][1-8][+#]?)\$", r"\1", cleaned)
     lines = [ln.strip() for ln in cleaned.splitlines()]
     text = "\n".join(ln for ln in lines if ln).strip()
-    return (text or None), eval_text, shapes
+    return (sanitize_pgn_text_field(text) if text else None), eval_text, shapes
 
 
 def _extract_chapter_id(headers: chess.pgn.Headers) -> str | None:
@@ -313,6 +316,7 @@ def parse_pgn_into_study(
             else:
                 chapter_name = f"Chapter {idx + 1}"
 
+        chapter_name = sanitize_pgn_text_field(chapter_name) or f"Chapter {idx + 1}"
         orient_hdr = (h.get("Orientation") or "white").strip().lower()
         orientation = "black" if orient_hdr == "black" else "white"
 
@@ -337,9 +341,13 @@ def parse_pgn_into_study(
                 name=chapter_name,
                 orientation=orientation,
                 initial_fen=board.fen(),
-                eco=eco_hdr if eco_hdr and eco_hdr != "?" else None,
-                opening=opening_hdr if opening_hdr and opening_hdr != "?" else None,
-                pgn=game.accept(exporter).strip(),
+                eco=sanitize_pgn_text_field(eco_hdr) if eco_hdr and eco_hdr != "?" else None,
+                opening=(
+                    sanitize_pgn_text_field(opening_hdr)
+                    if opening_hdr and opening_hdr != "?"
+                    else None
+                ),
+                pgn=sanitize_pgn_text_field(game.accept(exporter).strip()) or "",
                 root_id="root",
                 nodes=nodes,
                 mainline_ply_count=mainline_plies,
@@ -356,8 +364,8 @@ def parse_pgn_into_study(
     return ImportedStudyData(
         source=source,
         lichess_study_id=lichess_study_id,
-        name=detected_study_name or fallback_name,
-        author_username=detected_author,
+        name=sanitize_pgn_text_field(detected_study_name or fallback_name) or "Study",
+        author_username=sanitize_pgn_text_field(detected_author),
         relation=relation,
         source_url=source_url,
         chapters=chapters,
@@ -503,10 +511,22 @@ def parse_manual_study_pgn(
     payload: ParseStudyPgnRequest,
     _user: AuthUser = Depends(current_user),
 ) -> ImportedStudyData:
+    safe_name = (
+        sanitize_pgn_text_field(reject_unsafe_query_input(payload.name, "name"))
+        if payload.name and payload.name.strip()
+        else None
+    )
+    safe_author = (
+        sanitize_pgn_text_field(
+            reject_unsafe_query_input(payload.author_username, "author_username")
+        )
+        if payload.author_username and payload.author_username.strip()
+        else None
+    )
     return parse_pgn_into_study(
         payload.pgn,
         source="pgn",
-        fallback_name=(payload.name or "").strip() or "Custom PGN Study",
+        fallback_name=safe_name or "Custom PGN Study",
         relation=payload.relation,
-        fallback_author=(payload.author_username or "").strip() or None,
+        fallback_author=safe_author,
     )

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import current_user
+from app.core.sanitization import sanitize_pgn_text_field
 from app.core.security import AuthUser
 
 router = APIRouter(prefix="/games", tags=["games"])
@@ -132,6 +133,7 @@ def validate_game(
 
     h = game.headers
     exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
+    raw_exported = game.accept(exporter).strip()
     return ValidateGameResponse(
         kind="pgn",
         valid=True,
@@ -139,16 +141,16 @@ def validate_game(
         final_fen=board.fen(),
         ply_count=len(san_moves),
         san_moves=san_moves,
-        normalized_pgn=game.accept(exporter).strip(),
+        normalized_pgn=sanitize_pgn_text_field(raw_exported) or "",
         headers=GameHeaders(
-            event=h.get("Event"),
-            site=h.get("Site"),
-            date=h.get("Date"),
-            white=h.get("White"),
-            black=h.get("Black"),
-            result=h.get("Result"),
-            eco=h.get("ECO"),
-            opening=h.get("Opening"),
+            event=sanitize_pgn_text_field(h.get("Event")),
+            site=sanitize_pgn_text_field(h.get("Site")),
+            date=sanitize_pgn_text_field(h.get("Date")),
+            white=sanitize_pgn_text_field(h.get("White")),
+            black=sanitize_pgn_text_field(h.get("Black")),
+            result=sanitize_pgn_text_field(h.get("Result")),
+            eco=sanitize_pgn_text_field(h.get("ECO")),
+            opening=sanitize_pgn_text_field(h.get("Opening")),
         ),
         warnings=warnings,
     )

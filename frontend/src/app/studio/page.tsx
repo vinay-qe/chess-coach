@@ -19,6 +19,7 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import {
   StockfishWorkerEngine,
+  buildLichessCloudEvalUrl,
   type StockfishEvalResult,
 } from "@/lib/chess/stockfishWorker";
 import {
@@ -636,7 +637,7 @@ export default function StudioPage() {
     setSfError(null);
     if (!engineRef.current) {
       engineRef.current = new StockfishWorkerEngine({
-        multiPv: 2,
+        topLines: 2,
         onError: (msg) => setSfError(msg),
       });
     }
@@ -671,7 +672,7 @@ export default function StudioPage() {
       if (!active) return;
       if (!engineRef.current) {
         engineRef.current = new StockfishWorkerEngine({
-          multiPv: 2,
+          topLines: 2,
           onError: (msg) => {
             if (active) setSfError(msg);
           },
@@ -702,10 +703,9 @@ export default function StudioPage() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(
-          `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`,
-          { signal: controller.signal },
-        );
+        const res = await fetch(buildLichessCloudEvalUrl(fen, 1), {
+          signal: controller.signal,
+        });
         if (!res.ok) {
           cloudEvalCache.set(fen, null);
           return;
@@ -1765,7 +1765,7 @@ export default function StudioPage() {
                 <div className="mt-2.5 space-y-1.5">
                   {activeSfResult.lines.map((line) => (
                     <button
-                      key={line.multipv}
+                      key={line.rank}
                       type="button"
                       onClick={() => {
                         const first = line.pvUci[0];

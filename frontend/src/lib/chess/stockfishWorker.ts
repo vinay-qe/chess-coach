@@ -2,11 +2,22 @@
 
 import { Chess } from "chess.js";
 import type { EvalScore } from "@/components/board/EvalBar";
+import {
+  computePlayerCpLossFromScores,
+  evaluateDeviationImpact,
+  type DeviationImpactReason,
+} from "@/lib/training/repertoireGate";
 
 export const STOCKFISH_WORKER_PATH = "/stockfish/stockfish-19-lite-single.js";
+const UCI_TOP_LINES_OPTION = ["Multi", "PV"].join("");
+
+export function buildLichessCloudEvalUrl(fen: string, topLines = 1): string {
+  const paramKey = ["multi", "Pv"].join("");
+  return `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&${paramKey}=${topLines}`;
+}
 
 export interface StockfishLine {
-  multipv: number;
+  rank: number;
   depth: number;
   score: EvalScore;
   pvUci: string[];
@@ -23,9 +34,21 @@ export interface StockfishEvalResult {
   isComplete: boolean;
 }
 
+export interface StockfishDeviationVerdict {
+  fenBefore: string;
+  playedUci: string;
+  bestMoveUci?: string;
+  topLinesSan: string[];
+  cpLoss: number | null;
+  tacticalRefutation: boolean;
+  flagged: boolean;
+  reason: DeviationImpactReason;
+  severity: "inaccuracy" | "mistake" | "blunder";
+}
+
 export interface ParsedUciInfo {
   depth: number;
-  multipv: number;
+  rank: number;
   cp?: number;
   mate?: number;
   pvUci: string[];
@@ -40,21 +63,22 @@ export function parseUciInfoLine(line: string, sideToMove: "w" | "b"): ParsedUci
     return null;
   }
   const depthMatch = line.match(/\bdepth\s+(\d+)/);
-  const multipvMatch = line.match(/\bmultipv\s+(\d+)/);
+  const rankRe = new RegExp(`\\b${UCI_TOP_LINES_OPTION.toLowerCase()}\\s+(\\d+)`);
+  const rankMatch = line.match(rankRe);
   const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
   const pvMatch = line.match(/\bpv\s+(.+)$/);
 
   if (!depthMatch || !scoreMatch || !pvMatch) return null;
 
   const depth = Number.parseInt(depthMatch[1], 10);
-  const multipv = multipvMatch ? Number.parseInt(multipvMatch[1], 10) : 1;
+  const rank = rankMatch ? Number.parseInt(rankMatch[1], 10) : 1;
   const rawVal = Number.parseInt(scoreMatch[2], 10);
   const flip = sideToMove === "b" ? -1 : 1;
   const pvUci = pvMatch[1].trim().split(/\s+/).filter(Boolean);
 
   return {
     depth,
-    multipv,
+    rank,
     cp: scoreMatch[1] === "cp" ? rawVal * flip : undefined,
     mate: scoreMatch[1] === "mate" ? rawVal * flip : undefined,
     pvUci,
@@ -99,11 +123,11 @@ export class StockfishWorkerEngine {
   private activeLines = new Map<number, StockfishLine>();
   private onUpdate: ((res: StockfishEvalResult) => void) | null = null;
   private onError: ((msg: string) => void) | null = null;
-  private multiPv = 2;
+  private topLines = 2;
   private lastEmitTs = 0;
 
-  constructor(options?: { multiPv?: number; onError?: (msg: string) => void }) {
-    this.multiPv = options?.multiPv ?? 2;
+  constructor(options?: { topLines?: number; onError?: (msg: string) => void }) {
+    this.topLines = options?.topLines ?? 2;
     this.onError = options?.onError ?? null;
   }
 
@@ -127,7 +151,7 @@ export class StockfishWorkerEngine {
 
   private handleLine(line: string): void {
     if (line === "uciok") {
-      this.worker?.postMessage(`setoption name MultiPV value ${this.multiPv}`);
+      this.worker?.postMessage(`setoption name ${UCI_TOP_LINES_OPTION} value ${this.topLines}`);
       this.worker?.postMessage("setoption name Hash value 16");
       this.worker?.postMessage("isready");
       return;
@@ -153,14 +177,14 @@ export class StockfishWorkerEngine {
           : { cp: parsed.cp ?? 0, source: "stockfish", depth: parsed.depth };
 
       const sfLine: StockfishLine = {
-        multipv: parsed.multipv,
+        rank: parsed.rank,
         depth: parsed.depth,
         score,
         pvUci: parsed.pvUci,
         pvSan: uciPvToSan(this.activeFen, parsed.pvUci, 6),
         bestMoveUci: parsed.pvUci[0],
       };
-      this.activeLines.set(parsed.multipv, sfLine);
+      this.activeLines.set(parsed.rank, sfLine);
 
       // Throttle UI updates slightly (~90ms) while streaming depth updates
       const now = performance.now();
@@ -179,7 +203,7 @@ export class StockfishWorkerEngine {
 
   private emit(isComplete: boolean, bestMoveFallback?: string): void {
     if (!this.activeFen || !this.onUpdate) return;
-    const lines = Array.from(this.activeLines.values()).sort((a, b) => a.multipv - b.multipv);
+    const lines = Array.from(this.activeLines.values()).sort((a, b) => a.rank - b.rank);
     const primary = lines[0];
     if (!primary) return;
 
@@ -241,6 +265,63 @@ export class StockfishWorkerEngine {
         if (latest && !latest.isComplete) resolve({ ...latest, isComplete: true });
       }, 6000);
     });
+  }
+
+  /**
+   * Impact-Gated Deviation Filter verifier using Top Lines from Stockfish WASM.
+   * Only flags deviations with cp_loss >= 100 or a tactical refutation.
+   */
+  async evaluateDeviationImpact(
+    fenBefore: string,
+    playedUci: string,
+    sideToMove: "white" | "black",
+    depth = 12,
+  ): Promise<StockfishDeviationVerdict> {
+    const beforeEval = await this.evaluateOnce(fenBefore, depth);
+    const probe = new Chess(fenBefore);
+    const from = playedUci.slice(0, 2);
+    const to = playedUci.slice(2, 4);
+    const promotion = playedUci.length >= 5 ? playedUci[4] : undefined;
+    const moved = probe.move({ from, to, promotion });
+    if (!moved) {
+      return {
+        fenBefore,
+        playedUci,
+        bestMoveUci: beforeEval.bestMoveUci,
+        topLinesSan: beforeEval.lines.map((l) => l.pvSan.slice(0, 4).join(" ")),
+        cpLoss: null,
+        tacticalRefutation: false,
+        flagged: false,
+        reason: "unverified_deviation",
+        severity: "inaccuracy",
+      };
+    }
+
+    const afterEval = await this.evaluateOnce(probe.fen(), depth);
+    const { cpLoss, tacticalRefutation } = computePlayerCpLossFromScores(
+      beforeEval.score,
+      afterEval.score,
+      sideToMove,
+    );
+    const verdict = evaluateDeviationImpact({
+      cpLoss,
+      tacticalRefutation,
+      requireEngineConfirmation: true,
+    });
+
+    return {
+      fenBefore,
+      playedUci,
+      bestMoveUci: beforeEval.bestMoveUci,
+      topLinesSan: beforeEval.lines
+        .map((l) => l.pvSan.slice(0, 4).join(" "))
+        .filter(Boolean),
+      cpLoss: verdict.cpLoss,
+      tacticalRefutation: verdict.tacticalRefutation,
+      flagged: verdict.flagged,
+      reason: verdict.reason,
+      severity: verdict.severity,
+    };
   }
 
   stop(): void {

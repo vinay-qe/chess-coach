@@ -22,6 +22,15 @@ import {
   type MasterMainlineCacheEntry,
   type RawGameForRepertoireCheck,
 } from "@/lib/training/canonicalRepertoire";
+import {
+  MAX_CONFIGURED_OPENINGS,
+  computeProgressiveGateState,
+  getOpeningFamilyKey,
+  selectActiveRepertoireNodes,
+  slicePgnToGatePlies,
+  type DeviationImpactReason,
+  type ProgressiveGateState,
+} from "@/lib/training/repertoireGate";
 
 export interface PerfStat {
   games: number;
@@ -118,6 +127,23 @@ export interface MistakePuzzleItem {
   tacticalMotif?: string;
   /** Optional cognitive failure cause such as "Hope Chess" | "Passive Drift" */
   cognitiveCause?: string;
+  /** Impact-Gated Deviation Filter metadata (Stockfish Top Lines) */
+  cpLoss?: number | null;
+  tacticalRefutation?: boolean;
+  engineVerified?: boolean;
+  impactReason?: DeviationImpactReason | string;
+  topLinesSan?: string[];
+}
+
+export interface CachedDeviationEval {
+  cpLoss: number | null;
+  tacticalRefutation: boolean;
+  flagged: boolean;
+  reason: DeviationImpactReason;
+  severity: "inaccuracy" | "mistake" | "blunder";
+  bestMoveUci?: string;
+  topLinesSan?: string[];
+  evaluatedAt: string;
 }
 
 export const SMART_MEMORY_REVIEW_TOOLTIP =
@@ -136,22 +162,22 @@ export function getOpeningStageMeta(gate: number): {
   }
   if (gate === 1) {
     return {
-      label: "Canonical Repertoire",
+      label: "Gate 1 · Mainline (1–10)",
       tooltip:
-        "Verified opening lines from your Lichess Studies and Master Mainlines.",
+        "Master plies 1–10 at ≥85% Tournament Gold to unlock Gate 2 Key Variations.",
     };
   }
   if (gate === 2) {
     return {
-      label: "Tournament Gold",
+      label: "Gate 2 · Variations (11–16)",
       tooltip:
-        "Unlocked after playing this canonical line cleanly with zero early deviations in real games.",
+        "Key responses and middlegame transitions (plies 11–16). Hit ≥85% Gold to unlock Gate 3+.",
     };
   }
   return {
-    label: "Master & Club Extensions",
+    label: "Gate 3+ · Deep Theory",
     tooltip:
-      "Explore deeper responses played at your rating level once your main line is Tournament Gold.",
+      "Deep theoretical lines (plies 17+) unlocked after achieving Tournament Gold on Gate 2.",
   };
 }
 
@@ -185,6 +211,12 @@ export interface OpeningMasteryNode {
   locked: boolean;
   unlockRequirement?: string;
   keyLinePgn: string;
+  /** Full canonical PGN line up to 24 plies so unlocked Gate 2 / Gate 3+ can switch depth seamlessly */
+  fullLinePgn?: string;
+  totalPlies?: number;
+  gateProgress?: ProgressiveGateState;
+  familyKey?: string;
+  isConfiguredFocus?: boolean;
   studyId?: string;
   isWarmupSaved?: boolean;
   sourceKind?: OpeningSourceKind;
@@ -219,11 +251,77 @@ const SOLVED_MISTAKES_KEY = "aichess_solved_mistakes_v2";
 const OPENING_PROGRESS_KEY = "aichess_opening_progress_v2";
 const SAVED_WARMUP_LINES_KEY = "vyuham_saved_warmups_v1";
 const EXPLORER_MAINLINE_CACHE_KEY = "vyuham_explorer_mainlines_v1";
+const CONFIGURED_OPENINGS_KEY = "vyuham_configured_openings_v1";
+const DEVIATION_EVAL_CACHE_KEY = "vyuham_deviation_eval_cache_v1";
 const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
 
 export const SYNC_EVENT = "aichess:sync-updated";
 export const MISTAKES_EVENT = "aichess:mistakes-updated";
 export const OPENINGS_EVENT = "aichess:openings-updated";
+
+export function loadConfiguredOpeningKeys(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CONFIGURED_OPENINGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string").slice(0, MAX_CONFIGURED_OPENINGS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveConfiguredOpeningKeys(keys: string[]): string[] {
+  const unique = Array.from(
+    new Set(keys.map((k) => k.trim()).filter(Boolean)),
+  ).slice(0, MAX_CONFIGURED_OPENINGS);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        CONFIGURED_OPENINGS_KEY,
+        JSON.stringify(unique),
+      );
+      window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    } catch {
+      // ignore storage quota
+    }
+  }
+  return unique;
+}
+
+export function loadDeviationEvalCache(): Record<string, CachedDeviationEval> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(DEVIATION_EVAL_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, CachedDeviationEval>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveDeviationEvalVerdict(
+  id: string,
+  verdict: Omit<CachedDeviationEval, "evaluatedAt">,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const map = loadDeviationEvalCache();
+    map[id] = {
+      ...verdict,
+      evaluatedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(DEVIATION_EVAL_CACHE_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+  } catch {
+    // ignore storage quota
+  }
+}
 
 export function loadExplorerMainlinesCache(): Record<
   string,
@@ -467,8 +565,11 @@ function detectUserSideInChapter(
  */
 export function getMistakeQueue(options?: {
   onlyMine?: boolean;
+  impactGatedOnly?: boolean;
 }): MistakePuzzleItem[] {
   const onlyMine = options?.onlyMine ?? true;
+  const impactGatedOnly = options?.impactGatedOnly ?? true;
+  const evalCache = loadDeviationEvalCache();
   const studies = loadStoredStudies();
   const solved = loadSolvedMistakeIds();
   const syncData = loadCachedLichessSync();
@@ -696,7 +797,21 @@ export function getMistakeQueue(options?: {
   for (const dev of canonicalEval.deviations) {
     const posKey = `${dev.fen.split(" ").slice(0, 4).join(" ")}::${dev.playedUci}`;
     if (existingPosKeys.has(posKey)) continue;
+    const cachedEval = evalCache[dev.id];
+    if (impactGatedOnly && cachedEval && !cachedEval.flagged) {
+      continue;
+    }
     existingPosKeys.add(posKey);
+    const cpLoss = cachedEval?.cpLoss ?? dev.cpLoss ?? null;
+    const tacticalRefutation =
+      cachedEval?.tacticalRefutation ?? dev.tacticalRefutation ?? false;
+    const engineVerified = Boolean(cachedEval) || Boolean(dev.engineVerified);
+    const severity = cachedEval?.severity ?? dev.severity;
+    const evalLabel = tacticalRefutation
+      ? "Tactical Refutation"
+      : cpLoss !== null
+        ? `-${cpLoss} cp`
+        : "Pending Top Lines check";
     items.push({
       id: dev.id,
       sourceGame: dev.sourceGame,
@@ -704,7 +819,7 @@ export function getMistakeQueue(options?: {
       sourceDetail: dev.sourceDetail ?? (dev.sourceType === "otb" ? "OTB" : "online"),
       opening: dev.opening,
       eco: dev.eco,
-      severity: dev.severity,
+      severity,
       sideToMove: dev.sideToMove,
       fen: dev.fen,
       playedSan: dev.playedSan,
@@ -712,10 +827,15 @@ export function getMistakeQueue(options?: {
       bestSan: dev.bestSan,
       acceptedUci: dev.acceptedUci,
       coachExplanation: dev.coachExplanation,
-      evalBeforeAfter: "Repertoire deviation",
+      evalBeforeAfter: evalLabel,
       solved: solved.has(dev.id),
       tacticalMotif: dev.tacticalMotif,
       cognitiveCause: dev.cognitiveCause,
+      cpLoss,
+      tacticalRefutation,
+      engineVerified,
+      impactReason: cachedEval?.reason ?? dev.impactReason,
+      topLinesSan: cachedEval?.topLinesSan,
     });
   }
 
@@ -920,12 +1040,16 @@ export function getMissingExplorerMainlineEcos(): Array<{
  * instead they are evaluated for opening deviations (routed to Mistake Queue) and clean
  * execution counts (`verifiedCleanGames`).
  */
-export function loadOpeningMastery(): OpeningMasteryNode[] {
+export function loadOpeningMastery(options?: {
+  includeUnconfigured?: boolean;
+}): OpeningMasteryNode[] {
+  const includeUnconfigured = options?.includeUnconfigured ?? false;
   const syncData = loadCachedLichessSync();
   const studies = loadStoredStudies();
   const otbGames = loadSavedWorkbenchGames();
   const savedWarmups = loadSavedWarmupLines();
   const progressMap = readOpeningProgressMap();
+  const configuredKeys = loadConfiguredOpeningKeys();
   const handleTokens = buildHandleTokens(syncData?.username);
   const nowMs = Date.now();
 
@@ -941,21 +1065,47 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     explorerCache: loadExplorerMainlinesCache(),
   });
 
+  const selection = selectActiveRepertoireNodes(
+    evaluation.candidates,
+    configuredKeys,
+    MAX_CONFIGURED_OPENINGS,
+  );
+  const activeKeySet = new Set(selection.activeKeys);
+  const candidatePool = includeUnconfigured
+    ? evaluation.candidates
+    : selection.active;
+
   const nodes: OpeningMasteryNode[] = [];
   const seenIds = new Set<string>();
-  let goldCount = 0;
 
-  evaluation.candidates.slice(0, 10).forEach((item, idx) => {
+  candidatePool.forEach((item) => {
     const id = item.id;
     seenIds.add(id);
-    const sm2 = normalizeSm2State(progressMap[id]);
-    const masteryPct = sm2.bestPct;
-    if (masteryPct >= 85) goldCount += 1;
+    const familyKey = getOpeningFamilyKey(item.eco, item.color);
+    const isConfiguredFocus = activeKeySet.has(familyKey);
 
-    const gate: 1 | 2 | 3 = idx < 2 ? 1 : idx < 4 ? 2 : 3;
-    const requiredGolds = gate === 1 ? 0 : gate === 2 ? 0 : 1;
-    const locked = goldCount < requiredGolds;
-    const stage = getOpeningStageMeta(gate);
+    const baseSm2 = normalizeSm2State(progressMap[id]);
+    const g1Sm2 = progressMap[`${id}::g1`]
+      ? normalizeSm2State(progressMap[`${id}::g1`])
+      : baseSm2;
+    const g2Sm2 = normalizeSm2State(progressMap[`${id}::g2`]);
+    const g3Sm2 = normalizeSm2State(progressMap[`${id}::g3`]);
+    const totalPlies = item.movesSan.length;
+
+    const gateProgress = computeProgressiveGateState(totalPlies, {
+      gate1Pct: g1Sm2.bestPct,
+      gate2Pct: g2Sm2.bestPct,
+      gate3Pct: g3Sm2.bestPct,
+    });
+
+    const activeGate = gateProgress.activeGate;
+    const sm2 =
+      activeGate === 3 && progressMap[`${id}::g3`]
+        ? g3Sm2
+        : activeGate === 2 && progressMap[`${id}::g2`]
+          ? g2Sm2
+          : baseSm2;
+    const masteryPct = sm2.bestPct;
     const verifiedText =
       item.verifiedCleanGames > 0
         ? `Verified in ${item.verifiedCleanGames} OTB/Online ${item.verifiedCleanGames === 1 ? "game" : "games"}`
@@ -968,26 +1118,29 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       eco: item.eco,
       name: item.name,
       color: item.color,
-      gate,
-      gateTitle: locked ? `${stage.label} · Locked` : verifiedText,
+      gate: activeGate,
+      gateTitle: verifiedText,
       masteryPct,
-      drilledCount: sm2.drilledCount,
-      correctCount: sm2.correctCount,
-      easeFactor: sm2.easeFactor,
-      intervalDays: sm2.intervalDays,
-      repetitions: sm2.repetitions,
-      dueAt: sm2.dueAt,
-      lastDrilledAt: sm2.lastDrilledAt,
-      lastAccuracyPct: sm2.lastAccuracyPct,
-      lastResponseMs: sm2.lastResponseMs,
-      updatedAt: sm2.updatedAt,
-      isDue: !locked && isNodeDue(sm2, nowMs),
+      drilledCount: baseSm2.drilledCount,
+      correctCount: baseSm2.correctCount,
+      easeFactor: baseSm2.easeFactor,
+      intervalDays: baseSm2.intervalDays,
+      repetitions: baseSm2.repetitions,
+      dueAt: baseSm2.dueAt,
+      lastDrilledAt: baseSm2.lastDrilledAt,
+      lastAccuracyPct: baseSm2.lastAccuracyPct,
+      lastResponseMs: baseSm2.lastResponseMs,
+      updatedAt: baseSm2.updatedAt,
+      isDue: isNodeDue(baseSm2, nowMs),
       sourceGames: item.playedGamesInEco || 1,
-      locked,
-      unlockRequirement: locked
-        ? "Reach ≥85% Tournament Gold on a Canonical Repertoire line to unlock Master & Club Extensions."
-        : undefined,
-      keyLinePgn: item.pgnLine,
+      locked: false,
+      unlockRequirement: gateProgress.nextUnlockRequirement,
+      keyLinePgn: slicePgnToGatePlies(item.pgnLine, activeGate),
+      fullLinePgn: item.pgnLine,
+      totalPlies,
+      gateProgress,
+      familyKey,
+      isConfiguredFocus,
       studyId: item.studyId,
       sourceKind: item.canonicalSource,
       sourceKinds: [item.canonicalSource],
@@ -1028,6 +1181,9 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       sourceGames: 1,
       locked: false,
       keyLinePgn: w.keyLinePgn,
+      fullLinePgn: w.keyLinePgn,
+      familyKey: getOpeningFamilyKey(w.eco, w.color),
+      isConfiguredFocus: true,
       isWarmupSaved: true,
       sourceKind: "warmup",
       sourceKinds: ["warmup"],

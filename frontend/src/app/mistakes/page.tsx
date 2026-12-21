@@ -18,6 +18,7 @@ import {
   StatusPill,
   VyuhamCard,
 } from "@/components/ui/vyuham/VyuhamPrimitives";
+import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import { createClient } from "@/lib/supabase/client";
 import { syncUserCloudState } from "@/lib/training/cloudSync";
@@ -28,6 +29,7 @@ import {
   getMistakeQueue,
   markMistakeSolved,
   resetSolvedMistakes,
+  saveDeviationEvalVerdict,
   type MistakePuzzleItem,
 } from "@/lib/training/hub";
 
@@ -51,6 +53,9 @@ function formatSourceBadge(item: MistakePuzzleItem): {
 
 export default function MistakeQueuePage() {
   const [onlyMine, setOnlyMine] = useState(true);
+  const [impactGatedOnly, setImpactGatedOnly] = useState(true);
+  const [verifyingDeviations, setVerifyingDeviations] = useState(false);
+  const [verifyStatus, setVerifyStatus] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<MistakeSourceFilter>("all");
   const [queueTab, setQueueTab] = useState<QueueTab>("due");
   const [page, setPage] = useState(1);
@@ -104,11 +109,61 @@ export default function MistakeQueuePage() {
     [allItems],
   );
 
+  const unverifiedDeviations = useMemo(
+    () =>
+      allItems.filter(
+        (m) => m.tacticalMotif === "opening_deviation" && !m.engineVerified,
+      ),
+    [allItems],
+  );
+
+  const handleVerifyDeviations = useCallback(async () => {
+    if (verifyingDeviations || unverifiedDeviations.length === 0) return;
+    setVerifyingDeviations(true);
+    let engine: StockfishWorkerEngine | null = null;
+    try {
+      engine = new StockfishWorkerEngine({ topLines: 2 });
+      let kept = 0;
+      let filtered = 0;
+      const batch = unverifiedDeviations.slice(0, 6);
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i];
+        setVerifyStatus(`Checking ${i + 1} / ${batch.length} via Top Lines…`);
+        const verdict = await engine.evaluateDeviationImpact(
+          item.fen,
+          item.playedUci,
+          item.sideToMove,
+          12,
+        );
+        saveDeviationEvalVerdict(item.id, {
+          cpLoss: verdict.cpLoss,
+          tacticalRefutation: verdict.tacticalRefutation,
+          flagged: verdict.flagged,
+          reason: verdict.reason,
+          severity: verdict.severity,
+          bestMoveUci: verdict.bestMoveUci,
+          topLinesSan: verdict.topLinesSan,
+        });
+        if (verdict.flagged) kept += 1;
+        else filtered += 1;
+      }
+      setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
+      setVerifyStatus(
+        `Verified ${batch.length}: ${kept} flagged (≥100 cp), ${filtered} sound creative plans ignored.`,
+      );
+    } catch {
+      setVerifyStatus("Top Lines verification unavailable offline — try again once engine loads.");
+    } finally {
+      engine?.terminate();
+      setVerifyingDeviations(false);
+    }
+  }, [impactGatedOnly, onlyMine, unverifiedDeviations, verifyingDeviations]);
+
   useEffect(() => {
     let active = true;
 
     function reload() {
-      const list = getMistakeQueue({ onlyMine });
+      const list = getMistakeQueue({ onlyMine, impactGatedOnly });
       if (!active) return;
       setAllItems(list);
       const filtered =
@@ -169,7 +224,7 @@ export default function MistakeQueuePage() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [onlyMine, sourceFilter, selectItem]);
+  }, [onlyMine, impactGatedOnly, sourceFilter, selectItem]);
 
   const current = useMemo(
     () =>
@@ -231,13 +286,13 @@ export default function MistakeQueuePage() {
         setStatus("solved");
         setHintOn(false);
         markMistakeSolved(current.id);
-        setAllItems(getMistakeQueue({ onlyMine }));
+        setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
         return;
       }
       setStatus("miss");
       setSyncToken((t) => t + 1);
     },
-    [current, onlyMine],
+    [current, impactGatedOnly, onlyMine],
   );
 
   const revealSolution = useCallback(() => {
@@ -260,8 +315,8 @@ export default function MistakeQueuePage() {
     setStatus("solved");
     setHintOn(false);
     markMistakeSolved(current.id);
-    setAllItems(getMistakeQueue({ onlyMine }));
-  }, [current, onlyMine]);
+    setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
+  }, [current, impactGatedOnly, onlyMine]);
 
   function jumpToNextUnsolved() {
     if (!current || sourceScoped.length === 0) return;
@@ -423,6 +478,16 @@ export default function MistakeQueuePage() {
                       {current.sourceGame}
                     </span>
                   </div>
+                  {current.topLinesSan && current.topLinesSan.length > 0 && (
+                    <div className="mt-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-1.5 text-[11px] text-[#CBD5E1]">
+                      <span className="font-semibold text-[#FBBF24]">
+                        Top Lines:{" "}
+                      </span>
+                      <span className="font-mono">
+                        {current.topLinesSan.join(" · ")}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Board Action Buttons */}
@@ -462,7 +527,7 @@ export default function MistakeQueuePage() {
                     My Mistake Queue
                   </h1>
                   <p className="mt-0.5 text-xs text-[#94A3B8]">
-                    Solve your real game blunders and inaccuracies on the board.
+                    Solve your real game blunders and impact-gated deviations (≥100 cp or tactical refutation).
                   </p>
                 </div>
                 {allItems.length > 0 && (
@@ -470,7 +535,7 @@ export default function MistakeQueuePage() {
                     className="min-h-[34px] px-2.5 py-1 text-[11px]"
                     onClick={() => {
                       resetSolvedMistakes();
-                      const fresh = getMistakeQueue({ onlyMine });
+                      const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
                       setAllItems(fresh);
                       const filtered =
                         sourceFilter === "all"
@@ -483,6 +548,39 @@ export default function MistakeQueuePage() {
                   </SlateButton>
                 )}
               </div>
+
+              {/* Impact-Gated Deviation Filter & Top Lines Verification Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px]">
+                <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-[#E2E8F0]">
+                  <input
+                    type="checkbox"
+                    checked={impactGatedOnly}
+                    onChange={(e) => {
+                      setImpactGatedOnly(e.target.checked);
+                      setPage(1);
+                    }}
+                    className="h-3.5 w-3.5 rounded border-[#475569] accent-[#F59E0B]"
+                  />
+                  <span>Impact-Gated (≥100 cp)</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={verifyingDeviations || unverifiedDeviations.length === 0}
+                  onClick={() => void handleVerifyDeviations()}
+                  className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1 font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {verifyingDeviations
+                    ? "Verifying…"
+                    : unverifiedDeviations.length > 0
+                      ? `Verify Deviations (${unverifiedDeviations.length}) · Top Lines`
+                      : "All Deviations Verified"}
+                </button>
+              </div>
+              {verifyStatus && (
+                <p className="text-[11px] font-medium text-[#CBD5E1]">
+                  {verifyStatus}
+                </p>
+              )}
 
               {/* Due Today vs All Mistakes Tab Switcher */}
               <SegmentedControl

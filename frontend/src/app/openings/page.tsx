@@ -19,10 +19,14 @@ import {
   SMART_MEMORY_REVIEW_TOOLTIP,
   SYNC_EVENT,
   getOpeningStageMeta,
+  loadConfiguredOpeningKeys,
   loadOpeningMastery,
+  readOpeningProgressMap,
   removeSavedWarmupLineLocal,
+  saveConfiguredOpeningKeys,
   saveWarmupLineLocal,
   setStudioHandoff,
+  writeOpeningProgressMap,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
 import {
@@ -31,6 +35,15 @@ import {
   recordOpeningDrillReview,
 } from "@/lib/training/openingsStore";
 import {
+  GATE_PLY_LIMITS,
+  GOLD_MASTERY_THRESHOLD,
+  MAX_CONFIGURED_OPENINGS,
+  getOpeningFamilyKey,
+  slicePgnToGatePlies,
+  type ProgressiveGateState,
+} from "@/lib/training/repertoireGate";
+import {
+  computeSm2Review,
   formatDueLabel,
   type Sm2ReviewOutcome,
 } from "@/lib/training/sm2";
@@ -49,7 +62,9 @@ interface ActiveDrillTarget {
   name: string;
   color: "white" | "black";
   keyLinePgn: string;
+  fullLinePgn?: string;
   gate?: 1 | 2 | 3;
+  gateProgress?: ProgressiveGateState;
   sourceGames?: number;
   studyId?: string;
   isWarmupMode: boolean;
@@ -100,6 +115,12 @@ function formatLatencySeconds(ms: number | null): string | null {
 export default function OpeningTreePage() {
   const router = useRouter();
   const [nodes, setNodes] = useState<OpeningMasteryNode[]>([]);
+  const [allCanonicalOptions, setAllCanonicalOptions] = useState<
+    OpeningMasteryNode[]
+  >([]);
+  const [configuredKeys, setConfiguredKeys] = useState<string[]>([]);
+  const [focusDrawerOpen, setFocusDrawerOpen] = useState(false);
+  const [selectedGate, setSelectedGate] = useState<1 | 2 | 3>(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"due" | "gate">("due");
   const [sourceFilter, setSourceFilter] = useState<
@@ -201,6 +222,7 @@ export default function OpeningTreePage() {
       setWarmupSpec(null);
       setWarmupError(null);
       setSelectedId(node.id);
+      setSelectedGate(node.gateProgress?.activeGate ?? node.gate ?? 1);
       resetDrillCounters(`${node.eco} ${node.name}`, node.color);
       if (options?.clearWarmupUrl && typeof window !== "undefined") {
         window.history.replaceState(
@@ -295,14 +317,24 @@ export default function OpeningTreePage() {
     async function bootstrap() {
       setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
       const initialList = loadOpeningMastery();
+      const allOpts = loadOpeningMastery({ includeUnconfigured: true }).filter(
+        (n) => n.canonicalSource !== "warmup",
+      );
       if (!cancelled) {
         setNodes(initialList);
+        setAllCanonicalOptions(allOpts);
+        setConfiguredKeys(loadConfiguredOpeningKeys());
         applySearchParams(initialList, false);
       }
 
       const hydrated = await hydrateOpeningsFromOfflineAndCloud();
       if (cancelled) return;
       setNodes(hydrated.nodes);
+      setAllCanonicalOptions(
+        loadOpeningMastery({ includeUnconfigured: true }).filter(
+          (n) => n.canonicalSource !== "warmup",
+        ),
+      );
       setCachedCount(hydrated.cachedCount);
       setPendingSyncCount(hydrated.pendingSyncCount);
       setCloudSynced(hydrated.cloudSynced);
@@ -318,6 +350,12 @@ export default function OpeningTreePage() {
     const onExternalUpdate = () => {
       const fresh = loadOpeningMastery();
       setNodes(fresh);
+      setAllCanonicalOptions(
+        loadOpeningMastery({ includeUnconfigured: true }).filter(
+          (n) => n.canonicalSource !== "warmup",
+        ),
+      );
+      setConfiguredKeys(loadConfiguredOpeningKeys());
       applySearchParams(fresh, true);
     };
 
@@ -348,6 +386,33 @@ export default function OpeningTreePage() {
       window.removeEventListener("offline", onOffline);
     };
   }, [applySearchParams]);
+
+  const toggleFocusOpening = useCallback(
+    (familyKey: string) => {
+      const current = loadConfiguredOpeningKeys();
+      const baseKeys =
+        current.length > 0
+          ? current
+          : nodes
+              .filter((n) => n.canonicalSource !== "warmup")
+              .map((n) => n.familyKey ?? getOpeningFamilyKey(n.eco, n.color));
+      const exists = baseKeys.includes(familyKey);
+      let next: string[];
+      if (exists) {
+        if (baseKeys.length <= 1) return;
+        next = baseKeys.filter((k) => k !== familyKey);
+      } else {
+        if (baseKeys.length >= MAX_CONFIGURED_OPENINGS) {
+          showGreenToast(`Focus repertoire holds up to ${MAX_CONFIGURED_OPENINGS} openings — uncheck one first.`);
+          return;
+        }
+        next = [...baseKeys, familyKey];
+      }
+      const saved = saveConfiguredOpeningKeys(next);
+      setConfiguredKeys(saved);
+    },
+    [nodes, showGreenToast],
+  );
 
   const sortedNodes = useMemo(() => {
     const copy = [...nodes];
@@ -435,13 +500,25 @@ export default function OpeningTreePage() {
       };
     }
     if (!activeNode) return null;
+    const gp = activeNode.gateProgress;
+    const effectiveGate: 1 | 2 | 3 =
+      gp && gp.unlockedGates.includes(selectedGate)
+        ? selectedGate
+        : (gp?.activeGate ?? activeNode.gate ?? 1);
+    const fullPgn = activeNode.fullLinePgn ?? activeNode.keyLinePgn;
+    const slicedPgn =
+      activeNode.canonicalSource === "warmup"
+        ? fullPgn
+        : slicePgnToGatePlies(fullPgn, effectiveGate);
     return {
       id: activeNode.id,
       eco: activeNode.eco,
       name: activeNode.name,
       color: activeNode.color,
-      keyLinePgn: activeNode.keyLinePgn,
-      gate: activeNode.gate,
+      keyLinePgn: slicedPgn,
+      fullLinePgn: fullPgn,
+      gate: effectiveGate,
+      gateProgress: gp,
       sourceGames: activeNode.sourceGames,
       studyId: activeNode.studyId,
       isWarmupMode: false,
@@ -452,7 +529,7 @@ export default function OpeningTreePage() {
       stepNags: activeNode.stepNags,
       deviationWarnings: activeNode.deviationWarnings,
     };
-  }, [activeNode, nodes, warmupSpec]);
+  }, [activeNode, nodes, selectedGate, warmupSpec]);
 
   const activeTargetSm2Node = useMemo(
     () =>
@@ -532,13 +609,25 @@ export default function OpeningTreePage() {
           ? Math.round(samples.reduce((a, b) => a + b, 0) / samples.length)
           : null;
 
+      // Persist per-gate SM-2 mastery so >=85% on Gate 1 immediately unlocks Gate 2 (and Gate 2 -> Gate 3+).
+      const targetGate = target.gate ?? 1;
+      if (!target.isWarmupMode && target.canonicalSource !== "warmup") {
+        const progressMap = readOpeningProgressMap();
+        const gateKey = `${target.id}::g${targetGate}`;
+        const gateOutcome = computeSm2Review(progressMap[gateKey], pct, {
+          avgResponseMs,
+        });
+        progressMap[gateKey] = gateOutcome.next;
+        writeOpeningProgressMap(progressMap, { silent: true });
+      }
+
       void recordOpeningDrillReview({
         node: {
           id: target.id,
           eco: target.eco,
           name: target.name,
           color: target.color,
-          gate: target.gate ?? 1,
+          gate: targetGate,
           sourceGames: target.sourceGames ?? 1,
           keyLinePgn: target.keyLinePgn,
           studyId: target.studyId,
@@ -960,6 +1049,97 @@ export default function OpeningTreePage() {
               </button>
             )}
           </div>
+        </div>
+
+        {/* Active Repertoire Focus (2–4 Configured Openings) */}
+        <div className="rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
+                Active Focus (2–4 Openings)
+              </span>
+              <span className="text-[#94A3B8]">
+                {nodes.filter((n) => n.canonicalSource !== "warmup").length} of{" "}
+                {Math.max(
+                  allCanonicalOptions.length,
+                  nodes.filter((n) => n.canonicalSource !== "warmup").length,
+                )}{" "}
+                canonical lines active · Gate 1 Mainline → Gate 2 Variations → Gate 3+ Deep
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {configuredKeys.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveConfiguredOpeningKeys([]);
+                    setConfiguredKeys([]);
+                  }}
+                  className="text-[11px] font-semibold text-[#94A3B8] hover:text-[#FBBF24]"
+                >
+                  Reset to Top 4
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFocusDrawerOpen((v) => !v)}
+                className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+              >
+                {focusDrawerOpen ? "Done Configuring" : "Configure Focus"}
+              </button>
+            </div>
+          </div>
+
+          {focusDrawerOpen && (
+            <div className="mt-3 grid gap-2 border-t border-[#334155] pt-3 sm:grid-cols-2 lg:grid-cols-4">
+              {allCanonicalOptions.length === 0 ? (
+                <p className="col-span-full text-[#94A3B8]">
+                  Import a Repertoire Study or sync 2+ games in an ECO to configure your 2–4 focus openings.
+                </p>
+              ) : (
+                allCanonicalOptions.map((opt) => {
+                  const fk = opt.familyKey ?? getOpeningFamilyKey(opt.eco, opt.color);
+                  const activeKeys =
+                    configuredKeys.length > 0
+                      ? configuredKeys
+                      : nodes
+                          .filter((n) => n.canonicalSource !== "warmup")
+                          .map((n) => n.familyKey ?? getOpeningFamilyKey(n.eco, n.color));
+                  const checked = activeKeys.includes(fk);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleFocusOpening(fk)}
+                      className={`flex items-start gap-2 rounded-xl border p-2.5 text-left transition-colors ${
+                        checked
+                          ? "border-[#F59E0B] bg-[#F59E0B]/10 text-[#F8FAFC]"
+                          : "border-[#334155] bg-[#0F172A]/75 text-[#CBD5E1] hover:border-[#475569]"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                          checked
+                            ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                            : "border-[#475569]"
+                        }`}
+                      >
+                        {checked ? "✓" : ""}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11px] font-bold">
+                          {opt.eco} · {opt.name}
+                        </span>
+                        <span className="block text-[10px] capitalize text-[#94A3B8]">
+                          {opt.color} · {opt.totalPlies ?? 0} plies
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
         </div>
 
         {/* Collapsible Quick Warm-Up Builder */}
@@ -1397,6 +1577,52 @@ export default function OpeningTreePage() {
                           {verifiedSublabel}
                         </p>
 
+                        {node.gateProgress && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1">
+                            {([1, 2, 3] as const).map((gNum) => {
+                              const gp = node.gateProgress!;
+                              const unlocked = gp.unlockedGates.includes(gNum);
+                              const hasTheory =
+                                gNum === 1
+                                  ? true
+                                  : gNum === 2
+                                    ? gp.hasGate2Theory
+                                    : gp.hasGate3Theory;
+                              if (!hasTheory && gNum > 1 && !unlocked) return null;
+                              const label =
+                                gNum === 1
+                                  ? "G1 Mainline"
+                                  : gNum === 2
+                                    ? "G2 Variations"
+                                    : "G3+ Deep";
+                              const pctVal =
+                                gNum === 1
+                                  ? gp.gate1Pct
+                                  : gNum === 2
+                                    ? gp.gate2Pct
+                                    : gp.gate3Pct;
+                              return (
+                                <span
+                                  key={gNum}
+                                  title={
+                                    unlocked
+                                      ? `${label} (up to ${GATE_PLY_LIMITS[gNum]} plies)`
+                                      : `Reach ≥${GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate ${gNum - 1} to unlock ${label}.`
+                                  }
+                                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                    unlocked
+                                      ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/45"
+                                      : "bg-[#0F172A] text-[#64748B] ring-1 ring-[#334155]"
+                                  }`}
+                                >
+                                  {unlocked ? (pctVal >= GOLD_MASTERY_THRESHOLD ? "★ " : "") : "🔒 "}
+                                  {label}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                           <div
                             className={`h-full rounded-full ${
@@ -1485,6 +1711,51 @@ export default function OpeningTreePage() {
                     {stepIdx} / {steps.length} plies ({progressPct}%)
                   </span>
                 </div>
+                {!activeTarget.isWarmupMode && activeTarget.gateProgress && (
+                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                    {([1, 2, 3] as const).map((gNum) => {
+                      const gp = activeTarget.gateProgress!;
+                      const unlocked = gp.unlockedGates.includes(gNum);
+                      const isCurrent = (activeTarget.gate ?? 1) === gNum;
+                      const label =
+                        gNum === 1
+                          ? "Gate 1 · Mainline (1–10)"
+                          : gNum === 2
+                            ? "Gate 2 · Variations (11–16)"
+                            : "Gate 3+ · Deep";
+                      return (
+                        <button
+                          key={gNum}
+                          type="button"
+                          disabled={!unlocked}
+                          title={
+                            unlocked
+                              ? `Drill ${label}`
+                              : `Reach ≥${GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate ${gNum - 1} to unlock`
+                          }
+                          onClick={() => {
+                            if (!unlocked || isCurrent) return;
+                            setSelectedGate(gNum);
+                            resetDrillCounters(
+                              `${activeTarget.eco} ${activeTarget.name}`,
+                              activeTarget.color,
+                            );
+                          }}
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                            isCurrent
+                              ? "bg-[#F59E0B] text-[#0F172A] shadow-2xs"
+                              : unlocked
+                                ? "border border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                : "cursor-not-allowed border border-[#334155] bg-[#0F172A] text-[#64748B]"
+                          }`}
+                        >
+                          {unlocked ? "" : "🔒 "}
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                   <div
                     className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"

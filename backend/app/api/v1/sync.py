@@ -25,6 +25,7 @@ from app.api.v1.repertoire import (
     persist_deviations_and_clean_counts_supabase,
 )
 from app.core.config import get_settings
+from app.core.sanitization import validate_safe_chesscom_archive_url
 from app.core.security import AuthUser
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -541,6 +542,26 @@ async def sync_games(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="No Lichess or Chess.com handles linked to profile or provided in request.",
             )
+
+        for handle in lichess_handles:
+            if not HANDLE_RE.match(handle.strip()):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid Lichess handle format.",
+                )
+        for handle in chesscom_handles:
+            if not HANDLE_RE.match(handle.strip()):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid Chess.com handle format.",
+                )
+        if req.etags:
+            for archive_url in req.etags:
+                if not validate_safe_chesscom_archive_url(archive_url):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="Invalid archive URL in etags.",
+                    )
 
         all_games: list[SyncedGameRecord] = []
         errors: list[str] = []

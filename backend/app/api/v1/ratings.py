@@ -2,8 +2,11 @@ import re
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+
+from app.api.v1.deps import current_user
+from app.core.security import AuthUser
 
 router = APIRouter(prefix="/ratings", tags=["ratings"])
 
@@ -112,6 +115,7 @@ def _lookup_fide(player_id: str) -> RatingLookupResponse:
 def lookup_otb_rating(
     federation: Literal["CFC", "FIDE"] = Query(...),
     player_id: str = Query(..., min_length=1, max_length=16),
+    _user: AuthUser = Depends(current_user),
 ) -> RatingLookupResponse:
     clean_id = player_id.strip()
     if not NUMERIC_ID_RE.match(clean_id):

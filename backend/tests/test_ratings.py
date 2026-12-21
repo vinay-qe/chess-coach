@@ -1,10 +1,25 @@
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.api.v1.deps import current_user
+from app.core.security import AuthUser
 from app.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _override_auth() -> None:
+    app.dependency_overrides[current_user] = lambda: AuthUser(
+        id=str(uuid4()), email=None, token="synthetic-test-token"
+    )
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(current_user, None)
 
 
 def test_cfc_lookup_success() -> None:

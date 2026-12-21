@@ -1,3 +1,4 @@
+import { DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Key } from "@lichess-org/chessground/types";
 
@@ -78,8 +79,9 @@ export interface ChapterDrillStats {
 
 const STUDIES_STORAGE_KEY = "chess_coach_studies_v1";
 const DRILL_STATS_STORAGE_KEY = "chess_coach_study_drill_v1";
-const STANDARD_START_FEN_PREFIX =
-  "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+const STANDARD_START_FEN_PREFIX = DEFAULT_POSITION.split(" ")
+  .slice(0, 4)
+  .join(" ");
 
 /** Returns true if a study chapter has no moves, no comments, no board shapes, and only the default starting position. */
 export function isBlankStudyChapter(ch: StudyChapterData): boolean {

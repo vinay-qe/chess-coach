@@ -23,6 +23,7 @@ from app.api.v1.sync import (
     VYUHAM_USER_AGENT,
     _get_with_backoff,
 )
+from app.core.sanitization import reject_unsafe_query_input
 from app.core.security import AuthUser
 
 router = APIRouter(prefix="/scout", tags=["scout"])
@@ -861,7 +862,7 @@ async def lookup_opponent_by_name_or_id(
     _user: AuthUser = Depends(current_user),
 ) -> OpponentLookupResponse:
     """Search for an OTB opponent by full name, CFC ID, or FIDE ID, plus verified handle suggestions."""
-    clean = q.strip()
+    clean = reject_unsafe_query_input(q, "q")
     if len(clean) < 2:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -970,7 +971,12 @@ async def scout_opponent_from_pgn(
     _user: AuthUser = Depends(current_user),
 ) -> OpponentScoutResponse:
     """Build a recency-weighted opponent repertoire dossier from uploaded/pasted OTB PGN games."""
-    opp_name = body.opponent_name.strip()
+    opp_name = reject_unsafe_query_input(body.opponent_name, "opponent_name")
+    if body.federation_id and not NUMERIC_ID_RE.match(body.federation_id.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid numeric federation ID.",
+        )
     opp_lower = opp_name.lower()
     opp_tokens = _name_tokens(opp_name)
 
