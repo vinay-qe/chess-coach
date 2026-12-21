@@ -26,6 +26,7 @@ import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   SYNC_EVENT,
+  computeDynamicErrorRate,
   getMistakeQueue,
   loadCachedLichessSync,
   loadOpeningMastery,
@@ -54,7 +55,7 @@ interface OtbLookupResponse {
 }
 
 type DataScope = "all" | "otb" | "online";
-type MobileSubTab = "summary" | "analytics" | "games";
+type MobileSubTab = "focus" | "insights" | "feed";
 
 function formatShortDate(epochMs: number): string {
   if (!epochMs) return "—";
@@ -71,7 +72,7 @@ function formatShortDate(epochMs: number): string {
 export default function DashboardPage() {
   const router = useRouter();
   const [scope, setScope] = useState<DataScope>("all");
-  const [mobileTab, setMobileTab] = useState<MobileSubTab>("summary");
+  const [mobileTab, setMobileTab] = useState<MobileSubTab>("focus");
 
   const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
   const [otb, setOtb] = useState<OtbRatingConfig>({
@@ -135,18 +136,22 @@ export default function DashboardPage() {
     const timer = window.setTimeout(loadAll, 0);
 
     if (typeof navigator === "undefined" || navigator.onLine) {
-      void createClient()
-        .auth.getUser()
-        .then(({ data: { user } }) => {
-          if (!active || !user) return;
-          const md = user.user_metadata ?? {};
-          const name =
-            (typeof md.display_name === "string" && md.display_name.trim()) ||
-            (typeof md.full_name === "string" && md.full_name.trim()) ||
-            (user.email ? user.email.split("@")[0] : "");
-          setProfileDisplayName(name);
-        })
-        .catch(() => {});
+      try {
+        void createClient()
+          .auth.getUser()
+          .then(({ data: { user } }) => {
+            if (!active || !user) return;
+            const md = user.user_metadata ?? {};
+            const name =
+              (typeof md.display_name === "string" && md.display_name.trim()) ||
+              (typeof md.full_name === "string" && md.full_name.trim()) ||
+              (user.email ? user.email.split("@")[0] : "");
+            setProfileDisplayName(name);
+          })
+          .catch(() => {});
+      } catch {
+        // missing Supabase env vars in offline/local preview
+      }
     }
 
     function onSync(e: Event) {
@@ -591,11 +596,57 @@ export default function DashboardPage() {
   }, [syncData, radarData.axes]);
 
   const primaryOpponent = watchlist[0] ?? null;
+  const blunderRateLabel = useMemo(
+    () => computeDynamicErrorRate(syncData, mistakes),
+    [syncData, mistakes],
+  );
+
+  function downloadFile(content: string, filename: string, mime: string) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function handleExportAnalytics() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      ratings: {
+        fide: fideEntry.rating,
+        cfc: cfcEntry.rating,
+        tpr30d: syncData?.internal_tpr ?? null,
+        lichess: lichessPrimary,
+      },
+      phaseMetrics,
+      blunderRateLabel,
+      flaggedMovesCount: unresolvedMistakes.length,
+      openingsCount: openings.length,
+      watchlistCount: watchlist.length,
+    };
+    downloadFile(
+      JSON.stringify(payload, null, 2),
+      "vyuham-analytics-export.json",
+      "application/json",
+    );
+  }
+
+  function handleDownloadPgns() {
+    const pgns: string[] = [];
+    for (const g of otbGames) if (g.pgn?.trim()) pgns.push(g.pgn.trim());
+    for (const g of syncData?.recent_games ?? []) {
+      if (g.pgn?.trim()) pgns.push(g.pgn.trim());
+    }
+    if (pgns.length === 0) return;
+    downloadFile(pgns.join("\n\n"), "vyuham-games.pgn", "application/x-chess-pgn");
+  }
 
   return (
     <AppShell section="dashboard" breadcrumb="Dashboard" surface="dark">
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        {/* (1) Country-Aware Executive KPI Bar (UX Spec §4 / Wireframe 03) */}
+      <main className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6 lg:px-8">
+        {/* (1) Country-Aware Executive KPI Bar (Wireframe v2 / Sprint 1) */}
         <ExecutiveKpiBar
           fideRating={fideEntry.rating}
           domesticFedLabel="CFC"
@@ -604,7 +655,9 @@ export default function DashboardPage() {
           lichessRating={lichessPrimary}
           lichessProg={lichessProg}
           chesscomRating={null}
-          tierLabel="Tournament Ready"
+          blunderRateLabel={blunderRateLabel}
+          flaggedMovesCount={unresolvedMistakes.length}
+          tierLabel="Pro Tier"
           onEditOtb={() => setEditingOtb((v) => !v)}
         />
 
@@ -719,22 +772,22 @@ export default function DashboardPage() {
           </VyuhamCard>
         )}
 
-        {/* Mobile Zero-Endless-Scroll Sub-Tabs (UX Spec §5.1) */}
+        {/* Mobile Bounded Viewport Sub-Tabs (Sprint 1: Focus / Insights / Feed) */}
         <div className="md:hidden">
           <SegmentedControl
             className="grid w-full grid-cols-3"
             options={[
-              { id: "summary", label: "Summary" },
-              { id: "analytics", label: "Analytics" },
-              { id: "games", label: "Watchlist" },
+              { id: "focus", label: "Focus" },
+              { id: "insights", label: "Insights" },
+              { id: "feed", label: "Feed" },
             ]}
             value={mobileTab}
             onChange={setMobileTab}
           />
         </div>
 
-        {/* (2) Hero Module: Player Strengths, Weaknesses & Focus Areas (Wireframe 03) */}
-        <div className={mobileTab === "summary" ? "block" : "hidden md:block"}>
+        {/* (2) Hero Module: Player Strengths, Weaknesses & Focus Areas (Wireframe 03 / Sprint 1) */}
+        <div className={mobileTab === "focus" ? "block" : "hidden md:block"}>
           <VyuhamCard className="p-4 sm:p-6">
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2.5">
@@ -921,12 +974,12 @@ export default function DashboardPage() {
           </VyuhamCard>
         </div>
 
-        {/* (3) Bottom 3-Column Analytical Row (Wireframe 03) */}
+        {/* (3) Bottom 3-Column Analytical Row (Wireframe v2) */}
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {/* Card A: Phase Accuracy & Time Pressure */}
           <VyuhamCard
             className={`p-5 ${
-              mobileTab === "analytics" ? "block" : "hidden md:block"
+              mobileTab === "insights" ? "block" : "hidden md:block"
             }`}
           >
             <div className="mb-4 flex items-center justify-between gap-2">
@@ -1013,7 +1066,7 @@ export default function DashboardPage() {
           {/* Card B: Tactical Blind-Spot Analysis Radar */}
           <VyuhamCard
             className={`p-5 ${
-              mobileTab === "analytics" ? "block" : "hidden md:block"
+              mobileTab === "insights" ? "block" : "hidden md:block"
             }`}
           >
             <div className="mb-2 flex items-center gap-2">
@@ -1032,7 +1085,7 @@ export default function DashboardPage() {
           {/* Card C: Pre-Round Tournament Watchlist (Live IndexedDB Watchlist) */}
           <VyuhamCard
             className={`flex flex-col justify-between p-5 md:col-span-2 xl:col-span-1 ${
-              mobileTab === "games" ? "block" : "hidden md:block"
+              mobileTab === "feed" ? "block" : "hidden md:block"
             }`}
           >
             <div>
@@ -1112,113 +1165,168 @@ export default function DashboardPage() {
           </VyuhamCard>
         </div>
 
-        {/* (4) Compact Recent Games Strip */}
-        <VyuhamCard
-          className={`p-4 sm:p-5 ${
-            mobileTab === "games" ? "block" : "hidden md:block"
+        {/* (4) Recent Games + Executive Actions & Offline Readiness */}
+        <div
+          className={`grid gap-5 xl:grid-cols-3 ${
+            mobileTab === "feed" ? "block" : "hidden md:grid"
           }`}
         >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[#F8FAFC]">
-                Recent Games ({scope === "all" ? "All Sources" : scope === "otb" ? "OTB" : "Online"})
-              </h2>
-              <p className="text-xs text-[#94A3B8]">
-                Click any game to launch Analysis Studio with move-by-move engine evaluation.
-              </p>
+          <VyuhamCard className="p-4 sm:p-5 xl:col-span-2">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Recent Games ({scope === "all" ? "All Sources" : scope === "otb" ? "OTB" : "Online"})
+                </h2>
+                <p className="text-xs text-[#94A3B8]">
+                  Click any game to launch Analysis Studio with move-by-move engine evaluation.
+                </p>
+              </div>
+              <Link
+                href="/games"
+                className="shrink-0 text-xs font-semibold text-[#FBBF24] hover:underline"
+              >
+                Open Full Ledger →
+              </Link>
             </div>
-            <Link
-              href="/games"
-              className="text-xs font-semibold text-[#FBBF24] hover:underline"
-            >
-              Open Full Ledger →
-            </Link>
-          </div>
 
-          {recentRows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/50 py-6 text-center text-xs text-[#94A3B8]">
-              No games in this scope yet. Connect Lichess above or use{" "}
-              <strong className="text-[#F8FAFC]">+ Import / Scan OTB</strong>.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#334155]/80">
-              {recentRows.map((row) =>
-                row.kind === "lichess" ? (
-                  <div
-                    key={row.key}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold ${
-                          row.game.result_for_user === "win"
-                            ? "bg-emerald-500/20 text-emerald-300"
+            {recentRows.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/50 py-6 text-center text-xs text-[#94A3B8]">
+                No games in this scope yet. Connect Lichess above or use{" "}
+                <strong className="text-[#F8FAFC]">+ Import / Scan OTB</strong>.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#334155]/80">
+                {recentRows.map((row) =>
+                  row.kind === "lichess" ? (
+                    <div
+                      key={row.key}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold ${
+                            row.game.result_for_user === "win"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : row.game.result_for_user === "loss"
+                                ? "bg-rose-500/20 text-[#F87171]"
+                                : "bg-[#334155] text-[#94A3B8]"
+                          }`}
+                        >
+                          {row.game.result_for_user === "win"
+                            ? "W"
                             : row.game.result_for_user === "loss"
-                              ? "bg-rose-500/20 text-[#F87171]"
-                              : "bg-[#334155] text-[#94A3B8]"
-                        }`}
+                              ? "L"
+                              : "D"}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#F8FAFC]">
+                            vs. {row.game.opponent_name}
+                            {row.game.opponent_rating ? (
+                              <span className="ml-1 font-mono font-normal text-[#94A3B8]">
+                                ({row.game.opponent_rating})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="truncate text-[11px] text-[#94A3B8]">
+                            {row.game.eco ? `${row.game.eco} · ` : ""}
+                            {row.game.opening_name ?? "Lichess Game"} ·{" "}
+                            {formatShortDate(row.game.created_at)}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openLichessGameInStudio(row.game)}
+                        className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
                       >
-                        {row.game.result_for_user === "win"
-                          ? "W"
-                          : row.game.result_for_user === "loss"
-                            ? "L"
-                            : "D"}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#F8FAFC]">
-                          vs. {row.game.opponent_name}
-                          {row.game.opponent_rating ? (
-                            <span className="ml-1 font-mono font-normal text-[#94A3B8]">
-                              ({row.game.opponent_rating})
-                            </span>
-                          ) : null}
-                        </p>
-                        <p className="truncate text-[11px] text-[#94A3B8]">
-                          {row.game.eco ? `${row.game.eco} · ` : ""}
-                          {row.game.opening_name ?? "Lichess Game"} ·{" "}
-                          {formatShortDate(row.game.created_at)}
-                        </p>
-                      </div>
+                        Analyze →
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openLichessGameInStudio(row.game)}
-                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
+                  ) : (
+                    <div
+                      key={row.key}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                     >
-                      Analyze →
-                    </button>
-                  </div>
-                ) : (
-                  <div
-                    key={row.key}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="inline-flex h-6 shrink-0 items-center justify-center rounded-lg bg-[#F59E0B]/20 px-1.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                        OTB
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#F8FAFC]">
-                          {row.game.white} vs. {row.game.black}
-                        </p>
-                        <p className="truncate text-[11px] text-[#94A3B8]">
-                          {row.game.title} · {row.game.result}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="inline-flex h-6 shrink-0 items-center justify-center rounded-lg bg-[#F59E0B]/20 px-1.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                          OTB
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#F8FAFC]">
+                            {row.game.white} vs. {row.game.black}
+                          </p>
+                          <p className="truncate text-[11px] text-[#94A3B8]">
+                            {row.game.title} · {row.game.result}
+                          </p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => openOtbGameInStudio(row.game)}
+                        className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
+                      >
+                        Analyze →
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openOtbGameInStudio(row.game)}
-                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B] hover:bg-[#334155]"
-                    >
-                      Analyze →
-                    </button>
-                  </div>
-                ),
-              )}
+                  ),
+                )}
+              </div>
+            )}
+          </VyuhamCard>
+
+          <VyuhamCard className="mt-5 flex flex-col justify-between p-4 sm:p-5 xl:mt-0">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  Executive Actions &amp; Offline Readiness
+                </h2>
+                <StatusPill tone="success" className="shrink-0">
+                  Ready
+                </StatusPill>
+              </div>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportAnalytics}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3.5 py-2.5 text-left text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                >
+                  <span>Export Analytics (JSON)</span>
+                  <span aria-hidden="true">↓</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPgns}
+                  disabled={otbGames.length === 0 && (syncData?.recent_games?.length ?? 0) === 0}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3.5 py-2.5 text-left text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span>Download PGNs (.pgn)</span>
+                  <span aria-hidden="true">↓</span>
+                </button>
+              </div>
             </div>
-          )}
-        </VyuhamCard>
+
+            <div className="mt-4 space-y-1.5 border-t border-[#334155] pt-3 text-[11px] text-[#94A3B8]">
+              <div className="flex items-center justify-between">
+                <span>Offline Opening Lines</span>
+                <span className="font-mono font-semibold text-[#E2E8F0]">
+                  {openings.length}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Cached Watchlist Dossiers</span>
+                <span className="font-mono font-semibold text-[#E2E8F0]">
+                  {watchlist.length}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Due Mistake Drills</span>
+                <span className="font-mono font-semibold text-[#FBBF24]">
+                  {unresolvedMistakes.length}
+                </span>
+              </div>
+            </div>
+          </VyuhamCard>
+        </div>
       </main>
     </AppShell>
   );

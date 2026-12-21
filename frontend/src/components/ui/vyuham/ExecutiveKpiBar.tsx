@@ -10,6 +10,8 @@ export interface ExecutiveKpiBarProps {
   lichessRating: number | null;
   lichessProg?: number;
   chesscomRating?: number | null;
+  blunderRateLabel?: string | null;
+  flaggedMovesCount?: number;
   tierLabel?: string;
   onEditOtb?: () => void;
 }
@@ -27,6 +29,8 @@ export function ExecutiveKpiBar({
   lichessRating,
   lichessProg = 0,
   chesscomRating = null,
+  blunderRateLabel = null,
+  flaggedMovesCount,
   tierLabel = "Tournament Ready",
   onEditOtb,
 }: ExecutiveKpiBarProps) {
@@ -68,7 +72,7 @@ export function ExecutiveKpiBar({
           {/* Performance Rating (30d) */}
           <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 border-r border-[#334155] xl:pr-4">
             <span className="text-[#94A3B8]">
-              <span className="2xl:hidden">Perf. Rating:</span>
+              <span className="2xl:hidden">TPR:</span>
               <span className="hidden 2xl:inline">Performance Rating (30d):</span>
             </span>
             <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
@@ -98,7 +102,7 @@ export function ExecutiveKpiBar({
           </div>
 
           {/* Chess.com */}
-          <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap pr-3 border-r border-[#334155] xl:pr-4">
             <span
               className="inline-block h-2 w-2 shrink-0 rounded-full bg-lime-400"
               aria-hidden="true"
@@ -108,6 +112,23 @@ export function ExecutiveKpiBar({
               {chesscomRating ?? "—"}
             </span>
           </div>
+
+          {blunderRateLabel && (
+            <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-0.5 text-[11px]">
+              <span className="font-semibold text-[#FBBF24]">
+                Blunder Rate: {blunderRateLabel}
+              </span>
+            </div>
+          )}
+
+          {typeof flaggedMovesCount === "number" && (
+            <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-[#CBD5E1]">
+              <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
+                {flaggedMovesCount}
+              </span>
+              <span>Flagged</span>
+            </div>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#334155]/70 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">

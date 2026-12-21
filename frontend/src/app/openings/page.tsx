@@ -126,6 +126,8 @@ export default function OpeningTreePage() {
   const [sourceFilter, setSourceFilter] = useState<
     "all" | "study" | "master_mainline" | "warmup"
   >("all");
+  const [colorFilter, setColorFilter] = useState<"all" | "white" | "black">("all");
+  const [treeSearch, setTreeSearch] = useState("");
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpec, setWarmupSpec] = useState<WarmupSpec | null>(null);
@@ -460,9 +462,21 @@ export default function OpeningTreePage() {
   );
 
   const filteredSortedNodes = useMemo(() => {
-    if (sourceFilter === "all") return sortedNodes;
-    return sortedNodes.filter((n) => nodeMatchesSource(n, sourceFilter));
-  }, [nodeMatchesSource, sortedNodes, sourceFilter]);
+    const q = treeSearch.trim().toLowerCase();
+    return sortedNodes.filter((n) => {
+      if (sourceFilter !== "all" && !nodeMatchesSource(n, sourceFilter)) {
+        return false;
+      }
+      if (colorFilter !== "all" && n.color !== colorFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${n.eco} ${n.name} ${n.color} ${n.keyLinePgn}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [colorFilter, nodeMatchesSource, sortedNodes, sourceFilter, treeSearch]);
 
   const activeNode = useMemo(
     () =>
@@ -1430,46 +1444,91 @@ export default function OpeningTreePage() {
               </div>
 
               {nodes.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: "all", label: `All (${nodes.length})` },
-                      { id: "study", label: `Lichess Study (${sourceCounts.study})` },
-                      {
-                        id: "master_mainline",
-                        label: `Master Mainline (${sourceCounts.master_mainline})`,
-                      },
-                      ...(sourceCounts.warmup > 0
-                        ? [
-                            {
-                              id: "warmup" as const,
-                              label: `Warm-Up (${sourceCounts.warmup})`,
-                            },
-                          ]
-                        : []),
-                    ] as const
-                  ).map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => setSourceFilter(chip.id)}
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
-                        sourceFilter === chip.id
-                          ? "bg-[#F59E0B] text-[#0F172A]"
-                          : "bg-[#0F172A] text-[#CBD5E1] hover:bg-[#334155]"
-                      }`}
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={treeSearch}
+                      onChange={(e) => setTreeSearch(e.target.value)}
+                      placeholder="Search openings, ECO codes…"
+                      aria-label="Search openings or ECO codes"
+                      className="min-w-0 flex-1 rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                    />
+                    <div className="inline-flex shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] p-0.5 text-[11px] font-semibold">
+                      {(["all", "white", "black"] as const).map((side) => (
+                        <button
+                          key={side}
+                          type="button"
+                          onClick={() => setColorFilter(side)}
+                          className={`rounded-lg px-2.5 py-1 capitalize transition-colors ${
+                            colorFilter === side
+                              ? "bg-[#F59E0B] text-[#0F172A]"
+                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                          }`}
+                        >
+                          {side === "all" ? "All" : side}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: `All (${nodes.length})` },
+                        { id: "study", label: `Lichess Study (${sourceCounts.study})` },
+                        {
+                          id: "master_mainline",
+                          label: `Master Mainline (${sourceCounts.master_mainline})`,
+                        },
+                        ...(sourceCounts.warmup > 0
+                          ? [
+                              {
+                                id: "warmup" as const,
+                                label: `Warm-Up (${sourceCounts.warmup})`,
+                              },
+                            ]
+                          : []),
+                      ] as const
+                    ).map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setSourceFilter(chip.id)}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                          sourceFilter === chip.id
+                            ? "bg-[#F59E0B] text-[#0F172A]"
+                            : "bg-[#0F172A] text-[#CBD5E1] hover:bg-[#334155]"
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {filteredSortedNodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
-                  {sourceFilter !== "all"
-                    ? `No canonical lines from ${sourceFilter === "study" ? "Lichess Studies" : sourceFilter === "master_mainline" ? "Master Mainlines" : "Saved Warm-Ups"} yet.`
-                    : "Your warm-up line is automatically saved as you practice."}
+                  <p>
+                    {treeSearch.trim() || colorFilter !== "all"
+                      ? "No openings match your current search or color filter."
+                      : sourceFilter !== "all"
+                        ? `No canonical lines from ${sourceFilter === "study" ? "Lichess Studies" : sourceFilter === "master_mainline" ? "Master Mainlines" : "Saved Warm-Ups"} yet.`
+                        : "Your warm-up line is automatically saved as you practice."}
+                  </p>
+                  {(sourceFilter !== "all" || colorFilter !== "all" || treeSearch.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSourceFilter("all");
+                        setColorFilter("all");
+                        setTreeSearch("");
+                      }}
+                      className="mt-2.5 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B]"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredSortedNodes.map((node) => {
@@ -1959,6 +2018,39 @@ export default function OpeningTreePage() {
                         )}
                       </div>
                     </div>
+
+                    {/* Tournament Gold Verification Gate Status */}
+                    {!activeTarget.isWarmupMode && (
+                      <div className="mt-4 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
+                            Tournament Gold Verification Gate
+                          </span>
+                          <span className="rounded bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-bold text-[#E2E8F0]">
+                            Gate {activeTarget.gate ?? 1}
+                            {(activeTarget.gate ?? 1) >= 3 ? "+" : ""}
+                          </span>
+                        </div>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          <div className="rounded-lg border border-[#334155]/80 bg-[#1E293B]/65 px-2.5 py-2">
+                            <p className="text-[10px] font-semibold uppercase text-[#94A3B8]">
+                              Drill Accuracy Target
+                            </p>
+                            <p className="mt-0.5 font-mono text-xs font-bold text-[#F8FAFC]">
+                              {activeTargetSm2Node?.masteryPct ?? 0}% / ≥ {GOLD_MASTERY_THRESHOLD}%
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-[#334155]/80 bg-[#1E293B]/65 px-2.5 py-2">
+                            <p className="text-[10px] font-semibold uppercase text-[#94A3B8]">
+                              Verified Clean Games
+                            </p>
+                            <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
+                              {activeTarget.verifiedCleanGames ?? 0} OTB / Online
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

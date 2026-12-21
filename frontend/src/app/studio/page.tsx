@@ -34,6 +34,10 @@ import {
   isPromotionMove,
   toDests,
 } from "@/lib/chess/workbench";
+import {
+  classifyMoveQuality,
+  parseDirectFenOrPgnInput,
+} from "@/lib/chess/moveClassifier";
 import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
@@ -465,9 +469,24 @@ function parseTextToTimeline(rawText: string): {
 }
 
 type StudioTab = "moves" | "import";
+type MobileInspectorTab = "coach" | "lines" | "opening";
+
+interface ScoresheetBackup {
+  timeline: PlySnapshot[];
+  meta: GameMeta;
+  currentPly: number;
+  sourceKind: StudioSourceKind;
+}
 
 export default function StudioPage() {
   const [tab, setTab] = useState<StudioTab>("moves");
+  const [mobileInspectorTab, setMobileInspectorTab] =
+    useState<MobileInspectorTab>("coach");
+  const [directLoadInput, setDirectLoadInput] = useState("");
+  const [directLoadError, setDirectLoadError] = useState<string | null>(null);
+  const [directLoadDrawerOpen, setDirectLoadDrawerOpen] = useState(false);
+  const [savedScoresheetBackup, setSavedScoresheetBackup] =
+    useState<ScoresheetBackup | null>(null);
   const [timeline, setTimeline] = useState<PlySnapshot[]>([
     { fen: DEFAULT_POSITION },
   ]);
@@ -637,7 +656,7 @@ export default function StudioPage() {
     setSfError(null);
     if (!engineRef.current) {
       engineRef.current = new StockfishWorkerEngine({
-        topLines: 2,
+        topLines: 3,
         onError: (msg) => setSfError(msg),
       });
     }
@@ -672,7 +691,7 @@ export default function StudioPage() {
       if (!active) return;
       if (!engineRef.current) {
         engineRef.current = new StockfishWorkerEngine({
-          topLines: 2,
+          topLines: 3,
           onError: (msg) => {
             if (active) setSfError(msg);
           },
@@ -830,6 +849,62 @@ export default function StudioPage() {
     [applyMove, currentSnap.fen],
   );
 
+  function handleDirectLoad(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setDirectLoadError(null);
+    const parsed = parseDirectFenOrPgnInput(directLoadInput);
+    if (parsed.kind === "error") {
+      setDirectLoadError(parsed.message);
+      return;
+    }
+
+    if (timeline.length > 1) {
+      setSavedScoresheetBackup({
+        timeline,
+        meta,
+        currentPly,
+        sourceKind,
+      });
+    }
+
+    try {
+      const next = parseTextToTimeline(
+        parsed.kind === "fen" ? parsed.initialFen : directLoadInput.trim(),
+      );
+      setTimeline(next.timeline);
+      setMeta(next.meta);
+      setSourceKind("scratchpad");
+      setCurrentPly(0);
+      setPendingPromotion(null);
+      setClearShapesToken((t) => t + 1);
+      setDirectLoadInput("");
+      setDirectLoadDrawerOpen(false);
+      setTab("moves");
+      showToast(
+        parsed.kind === "fen"
+          ? "Loaded FEN position"
+          : `Loaded ${parsed.movesSan.length} moves from PGN`,
+      );
+    } catch (err) {
+      setDirectLoadError(
+        err instanceof Error ? err.message : "Could not load FEN/PGN.",
+      );
+    }
+  }
+
+  function restorePreviousScoresheet() {
+    if (!savedScoresheetBackup) return;
+    setTimeline(savedScoresheetBackup.timeline);
+    setMeta(savedScoresheetBackup.meta);
+    setCurrentPly(savedScoresheetBackup.currentPly);
+    setSourceKind(savedScoresheetBackup.sourceKind);
+    setSavedScoresheetBackup(null);
+    setDirectLoadError(null);
+    setPendingPromotion(null);
+    setTab("moves");
+    showToast("Previous scoresheet restored");
+  }
+
   async function handleImportText(rawText: string) {
     setImportNotice(null);
     let parsed: ReturnType<typeof parseTextToTimeline>;
@@ -841,6 +916,15 @@ export default function StudioPage() {
         text: err instanceof Error ? err.message : "Invalid PGN or FEN.",
       });
       return;
+    }
+
+    if (timeline.length > 1) {
+      setSavedScoresheetBackup({
+        timeline,
+        meta,
+        currentPly,
+        sourceKind,
+      });
     }
 
     setTimeline(parsed.timeline);
@@ -1216,6 +1300,72 @@ export default function StudioPage() {
       ? [currentSnap.from, currentSnap.to]
       : undefined;
 
+  const activeCoachClassification = useMemo(() => {
+    const startTurnIsBlack = (enrichedTimeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    if (currentPly <= 0) {
+      return {
+        badgeLabel: "Start Position",
+        badgeClass: "bg-[#334155]/70 text-[#CBD5E1] ring-1 ring-[#475569]/60",
+        glyph: "•",
+        cpLoss: null as number | null,
+        explanation:
+          "Play a move, load a game from Ledger, or paste a FEN/PGN below to receive engine-backed coaching.",
+      };
+    }
+    const activeSnap = enrichedTimeline[currentPly] ?? currentSnap;
+    const prevSnap = enrichedTimeline[currentPly - 1];
+    const isWhite = startTurnIsBlack ? currentPly % 2 === 0 : currentPly % 2 === 1;
+    const prevSf = prevSnap
+      ? sfEvalMap[prevSnap.fen] ?? stockfishEvalCache.get(prevSnap.fen)
+      : undefined;
+    const afterSf =
+      sfEvalMap[activeSnap.fen] ?? stockfishEvalCache.get(activeSnap.fen);
+    const classified = classifyMoveQuality({
+      san: activeSnap.san ?? "",
+      side: isWhite ? "white" : "black",
+      ply: currentPly,
+      evalBefore: prevSf?.score ?? prevSnap?.evalScore ?? null,
+      evalAfter: afterSf?.score ?? activeSnap.evalScore ?? null,
+      bestSan: prevSf?.lines[0]?.pvSan[0] ?? null,
+      bestLineSan: prevSf?.lines[0]?.pvSan ?? null,
+      nag:
+        activeSnap.quality === "blunder"
+          ? "??"
+          : activeSnap.quality === "mistake"
+            ? "?"
+            : activeSnap.quality === "inaccuracy"
+              ? "?!"
+              : activeSnap.quality === "brilliant"
+                ? "!!"
+                : activeSnap.quality === "great"
+                  ? "!"
+                  : null,
+      comment: activeSnap.comment ?? null,
+    });
+    const richText =
+      activeSnap.comment ||
+      (activeSnap.quality
+        ? describeMoveForCoach({
+            prevFen: prevSnap?.fen,
+            afterFen: activeSnap.fen,
+            playedSan: activeSnap.san,
+            quality: activeSnap.quality,
+            cpLoss: activeSnap.cpLoss,
+            bestMoveSan: prevSf?.lines[0]?.pvSan[0],
+            bestLineSan: prevSf?.lines[0]?.pvSan,
+            refutationLineSan: afterSf?.lines[0]?.pvSan,
+            afterEval: activeSnap.evalScore,
+          })
+        : classified.explanation);
+    return {
+      badgeLabel: `${classified.glyph} ${classified.label}`,
+      badgeClass: classified.badgeClass,
+      glyph: classified.glyph,
+      cpLoss: activeSnap.cpLoss ?? classified.cpLoss,
+      explanation: richText,
+    };
+  }, [currentPly, currentSnap, enrichedTimeline, sfEvalMap]);
+
   return (
     <AppShell
       section="studio"
@@ -1546,13 +1696,56 @@ export default function StudioPage() {
           </div>
         )}
 
-        <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* Interactive Chessground Stage */}
-          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-6 lg:col-span-7">
-            <div className="mx-auto mb-2.5 flex max-w-[596px] items-center justify-between pl-8 sm:mb-3 sm:pl-9">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+        <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
+          {/* Column 1: Interactive Chessground Stage */}
+          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-5 lg:col-span-6 xl:col-span-5">
+            {/* Mobile Compact Engine Header Strip */}
+            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    !engineEnabled
+                      ? "bg-[#475569]"
+                      : sfError
+                        ? "bg-rose-500"
+                        : sfAnalyzing
+                          ? "animate-pulse bg-[#F59E0B]"
+                          : "bg-emerald-500"
+                  }`}
+                />
+                <span className="truncate text-[11px] font-bold text-[#F8FAFC]">
+                  Stockfish 19
+                </span>
+                <span className="rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                  {!engineEnabled
+                    ? "Off"
+                    : activeSfResult
+                      ? `d${activeSfResult.depth}`
+                      : "…"}
+                </span>
+                {engineEnabled && activeSfResult && (
+                  <span className="rounded bg-[#0B0F1A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                    {formatEvalLabel(activeSfResult.score)}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setEngineEnabled((v) => !v)}
+                className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold ${
+                  engineEnabled
+                    ? "bg-[#F59E0B] text-[#0F172A]"
+                    : "bg-[#1E293B] text-[#CBD5E1] ring-1 ring-[#475569]"
+                }`}
+              >
+                {engineEnabled ? "On" : "Off"}
+              </button>
+            </div>
+
+            <div className="mx-auto mb-2 flex max-w-[540px] items-center justify-between pl-7 sm:pl-8">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
                     topColor === "white"
                       ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
                       : "bg-[#0B0F1A] text-white"
@@ -1560,18 +1753,18 @@ export default function StudioPage() {
                 >
                   {topColor === "white" ? "W" : "B"}
                 </span>
-                <span className="truncate text-sm font-semibold text-[#F8FAFC]">
+                <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
                   {topName}
                 </span>
                 {topAdv > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FBBF24]">
+                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
                     +{topAdv}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[596px] sm:gap-2.5">
+            <div className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5">
               <EvalBar
                 score={activeEval}
                 orientation={orientation}
@@ -1626,10 +1819,10 @@ export default function StudioPage() {
               </div>
             </div>
 
-            <div className="mx-auto mt-2.5 flex max-w-[596px] items-center justify-between gap-2 pl-8 sm:mt-3 sm:pl-9">
-              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <div className="mx-auto mt-2 flex max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
                     bottomColor === "white"
                       ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
                       : "bg-[#0B0F1A] text-white"
@@ -1637,18 +1830,18 @@ export default function StudioPage() {
                 >
                   {bottomColor === "white" ? "W" : "B"}
                 </span>
-                <span className="truncate text-sm font-semibold text-[#F8FAFC]">
+                <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
                   {bottomName}
                 </span>
                 {bottomAdv > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FBBF24]">
+                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
                     +{bottomAdv}
                   </span>
                 )}
               </div>
 
               <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                   boardDerived.inCheck
                     ? "bg-rose-500/15 text-[#F87171]"
                     : "bg-[#F59E0B]/12 text-[#FBBF24]"
@@ -1658,7 +1851,43 @@ export default function StudioPage() {
               </span>
             </div>
 
-            <div className="mx-auto max-w-[596px] pl-8 sm:pl-9">
+            {/* Mobile Horizontal Scrollable Move Strip */}
+            {enrichedTimeline.length > 1 && (
+              <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+                {enrichedTimeline.slice(1).map((snap, i) => {
+                  const ply = i + 1;
+                  const moveNum = Math.ceil(ply / 2);
+                  const isWhite = ply % 2 === 1;
+                  const active = currentPly === ply;
+                  return (
+                    <button
+                      key={ply}
+                      type="button"
+                      onClick={() => setCurrentPly(ply)}
+                      className={`shrink-0 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                        active
+                          ? "bg-[#F59E0B] text-[#0F172A]"
+                          : "bg-[#0F172A] text-[#E2E8F0] ring-1 ring-[#334155]"
+                      }`}
+                    >
+                      {isWhite ? `${moveNum}. ` : ""}
+                      {formatFigurineSan(snap.san ?? "")}
+                      {snap.quality === "blunder"
+                        ? " ??"
+                        : snap.quality === "mistake"
+                          ? " ?"
+                          : snap.quality === "inaccuracy"
+                            ? " ?!"
+                            : snap.quality === "brilliant"
+                              ? " !!"
+                              : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mx-auto max-w-[540px] pl-7 sm:pl-8">
               <BoardDock
                 canBack={currentPly > 0}
                 canForward={currentPly < timeline.length - 1}
@@ -1677,131 +1906,60 @@ export default function StudioPage() {
                 onSelectTheme={setBoardTheme}
               />
             </div>
+
+            {/* Mobile Direct Load FEN/PGN Toggle */}
+            <div className="mt-3 border-t border-[#334155] pt-3 lg:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDirectLoadDrawerOpen((v) => !v)}
+                  className="text-xs font-semibold text-[#FBBF24] hover:underline"
+                >
+                  {directLoadDrawerOpen ? "Hide Direct FEN/PGN Load" : "Direct FEN/PGN Load"}
+                </button>
+                {savedScoresheetBackup && (
+                  <button
+                    type="button"
+                    onClick={restorePreviousScoresheet}
+                    className="rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/40"
+                  >
+                    ← Restore Previous Scoresheet
+                  </button>
+                )}
+              </div>
+              {directLoadDrawerOpen && (
+                <form onSubmit={handleDirectLoad} className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    value={directLoadInput}
+                    onChange={(e) => {
+                      setDirectLoadInput(e.target.value);
+                      setDirectLoadError(null);
+                    }}
+                    placeholder="Paste FEN or PGN string…"
+                    className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A]"
+                  >
+                    Load
+                  </button>
+                </form>
+              )}
+              {directLoadError && directLoadDrawerOpen && (
+                <p className="mt-1.5 text-[11px] text-[#F87171]">{directLoadError}</p>
+              )}
+            </div>
           </section>
 
-          {/* Right: Live Stockfish 19 WASM Engine + Figurine Notation & PGN Loader */}
-          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs sm:p-6 lg:col-span-5">
-            {/* Compact Local Stockfish 19 WASM Strip */}
-            <div
-              data-testid="stockfish-engine-panel"
-              className="mb-4 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      !engineEnabled
-                        ? "bg-[#475569]"
-                        : sfError
-                          ? "bg-rose-500"
-                          : sfAnalyzing
-                            ? "animate-pulse bg-[#F59E0B]"
-                            : "bg-emerald-500"
-                    }`}
-                  />
-                  <span className="text-xs font-bold text-[#F8FAFC]">
-                    Stockfish 19
-                  </span>
-                  <span className="rounded-md bg-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1] ring-1 ring-[#334155]">
-                    {!engineEnabled
-                      ? "Paused"
-                      : activeSfResult
-                        ? `d${activeSfResult.depth}`
-                        : "Loading…"}
-                  </span>
-                  {engineEnabled && activeSfResult && (
-                    <span className="rounded-md bg-[#0B0F1A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                      {formatEvalLabel(activeSfResult.score)}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {timeline.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => void runFullGameAnalysis()}
-                      title="Analyze every move in this game with Stockfish 19"
-                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        batchProgress
-                          ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-amber-300"
-                          : "bg-[#F59E0B]/12 text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25"
-                      }`}
-                    >
-                      {batchProgress
-                        ? `Stop (${batchProgress.done}/${batchProgress.total})`
-                        : "Analyze Game"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowBestArrow((v) => !v)}
-                    disabled={!engineEnabled}
-                    title="Toggle best-move arrow on board"
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
-                      showBestArrow && engineEnabled
-                        ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
-                        : "bg-[#1E293B] text-[#94A3B8] ring-1 ring-[#334155] hover:text-[#F8FAFC]"
-                    }`}
-                  >
-                    Arrow
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEngineEnabled((v) => !v)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      engineEnabled
-                        ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
-                        : "bg-[#1E293B] text-[#E2E8F0] ring-1 ring-[#475569] hover:bg-[#334155]"
-                    }`}
-                  >
-                    {engineEnabled ? "On" : "Off"}
-                  </button>
-                </div>
-              </div>
-
-              {sfError ? (
-                <p className="mt-2 text-[11px] text-[#F87171]">{sfError}</p>
-              ) : engineEnabled && activeSfResult && activeSfResult.lines.length > 0 ? (
-                <div className="mt-2.5 space-y-1.5">
-                  {activeSfResult.lines.map((line) => (
-                    <button
-                      key={line.rank}
-                      type="button"
-                      onClick={() => {
-                        const first = line.pvUci[0];
-                        if (!first || first.length < 4) return;
-                        applyMove(
-                          first.slice(0, 2) as Key,
-                          first.slice(2, 4) as Key,
-                          first.length >= 5
-                            ? (first[4] as "q" | "r" | "b" | "n")
-                            : undefined,
-                        );
-                      }}
-                      title="Click to play this engine move"
-                      className="flex w-full items-center gap-2 rounded-lg bg-[#1E293B] px-2.5 py-1.5 text-left text-xs ring-1 ring-[#334155] transition-colors hover:bg-[#F59E0B]/10 hover:ring-[#F59E0B]/50"
-                    >
-                      <span className="w-11 shrink-0 font-mono text-[11px] font-bold text-[#FBBF24]">
-                        {formatEvalLabel(line.score)}
-                      </span>
-                      <span className="min-w-0 truncate font-mono text-[11px] text-[#E2E8F0]">
-                        {line.pvSan.join(" ")}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : engineEnabled ? (
-                <p className="mt-2 text-[11px] text-[#94A3B8]">
-                  Analyzing locally on your device (works offline)…
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
+          {/* Column 2: Scoresheet & Direct Load FEN/PGN Footer */}
+          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:col-span-6 xl:col-span-4">
+            <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
               {(
                 [
-                  { id: "moves", label: "Notation" },
-                  { id: "import", label: "Load PGN / FEN" },
+                  { id: "moves", label: "Scoresheet" },
+                  { id: "import", label: "Load Library / PGN" },
                 ] as const
               ).map((item) => (
                 <button
@@ -1819,14 +1977,27 @@ export default function StudioPage() {
               ))}
             </div>
 
+            {savedScoresheetBackup && (
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
+                <span className="truncate">Viewing custom load</span>
+                <button
+                  type="button"
+                  onClick={restorePreviousScoresheet}
+                  className="shrink-0 font-bold text-emerald-300 hover:underline"
+                >
+                  ← Restore Previous Scoresheet
+                </button>
+              </div>
+            )}
+
             {tab === "moves" && (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-bold text-[#F8FAFC]">
+                    <h2 className="truncate text-sm font-bold text-[#F8FAFC] sm:text-base">
                       {meta.title}
                     </h2>
-                    <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
+                    <p className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
                       {meta.white} vs. {meta.black}
                       {meta.eco ? ` · ${meta.eco}` : ""}
                       {meta.result && meta.result !== "*"
@@ -1842,19 +2013,19 @@ export default function StudioPage() {
                         "PGN",
                       )
                     }
-                    className="shrink-0 rounded-xl bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]"
+                    className="shrink-0 rounded-xl bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
                   >
                     Copy PGN
                   </button>
                 </div>
 
                 {movePairs.length === 0 ? (
-                  <div className="rounded-2xl bg-[#0F172A]/80 px-5 py-10 text-center ring-1 ring-[#334155]">
+                  <div className="rounded-2xl bg-[#0F172A]/80 px-4 py-8 text-center ring-1 ring-[#334155]">
                     <p className="text-sm font-semibold text-[#F8FAFC]">
                       Board ready for analysis
                     </p>
                     <p className="mx-auto mt-1 max-w-xs text-xs text-[#94A3B8]">
-                      Drag pieces to test lines, right-drag to draw arrows, or load a PGN game.
+                      Drag pieces to test lines, right-drag to draw arrows, or paste a FEN/PGN below.
                     </p>
                   </div>
                 ) : (
@@ -1864,7 +2035,7 @@ export default function StudioPage() {
                       <div className="rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3 text-xs">
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <div className="flex items-baseline justify-between">
+                            <div className="flex items-baseline justify-between gap-1">
                               <span className="truncate font-semibold text-[#E2E8F0]">
                                 ♔ {meta.white}
                               </span>
@@ -1878,7 +2049,7 @@ export default function StudioPage() {
                               <span className="text-[#F87171]">
                                 {gameSummary.white.blunders} ??
                               </span>
-                              <span className="text-[#FBBF24]">
+                              <span className="text-orange-300">
                                 {gameSummary.white.mistakes} ?
                               </span>
                               <span className="text-[#FBBF24]">
@@ -1887,7 +2058,7 @@ export default function StudioPage() {
                             </div>
                           </div>
                           <div className="border-l border-[#334155] pl-3">
-                            <div className="flex items-baseline justify-between">
+                            <div className="flex items-baseline justify-between gap-1">
                               <span className="truncate font-semibold text-[#E2E8F0]">
                                 ♚ {meta.black}
                               </span>
@@ -1901,7 +2072,7 @@ export default function StudioPage() {
                               <span className="text-[#F87171]">
                                 {gameSummary.black.blunders} ??
                               </span>
-                              <span className="text-[#FBBF24]">
+                              <span className="text-orange-300">
                                 {gameSummary.black.mistakes} ?
                               </span>
                               <span className="text-[#FBBF24]">
@@ -1939,18 +2110,15 @@ export default function StudioPage() {
                       </div>
                     ) : (
                       <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/55 px-3 py-2 text-[11px] text-[#94A3B8]">
-                        No engine <code className="font-mono">[%eval]</code>{" "}
-                        tags in this PGN yet — request computer analysis on
-                        Lichess or open an annotated study for full accuracy &amp;
-                        blunder breakdown.
+                        Run <strong className="text-[#FBBF24]">Analyze Game</strong> for move-by-move accuracy &amp; quality badges.
                       </p>
                     )}
 
                     <div
                       ref={scoresheetScrollRef}
-                      className="max-h-[420px] overflow-y-auto rounded-xl border border-[#334155] bg-[#1E293B]"
+                      className="max-h-[380px] overflow-y-auto rounded-xl border border-[#334155] bg-[#1E293B]"
                     >
-                      <div className="sticky top-0 z-10 grid grid-cols-[2.75rem_1fr_1fr] border-b border-[#334155] bg-[#0F172A]/80 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                      <div className="sticky top-0 z-10 grid grid-cols-[2.5rem_1fr_1fr] border-b border-[#334155] bg-[#0F172A]/90 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                         <span className="pr-2 text-right">#</span>
                         <span className="px-2">White</span>
                         <span className="px-2">Black</span>
@@ -1959,30 +2127,30 @@ export default function StudioPage() {
                         {movePairs.map((pair) => {
                           const badge = (q?: MoveQuality) =>
                             q === "blunder" ? (
-                              <span className="ml-1 rounded bg-rose-500/20 px-1 text-[10px] font-bold text-[#F87171]">
+                              <span className="ml-1 rounded bg-rose-500/20 px-1 py-0.5 text-[9px] font-bold text-[#F87171] ring-1 ring-rose-500/35">
                                 ??
                               </span>
                             ) : q === "mistake" ? (
-                              <span className="ml-1 rounded bg-[#F59E0B]/20 px-1 text-[10px] font-bold text-[#FBBF24]">
+                              <span className="ml-1 rounded bg-orange-500/20 px-1 py-0.5 text-[9px] font-bold text-orange-300 ring-1 ring-orange-400/35">
                                 ?
                               </span>
                             ) : q === "inaccuracy" ? (
-                              <span className="ml-1 rounded bg-[#F59E0B]/20 px-1 text-[10px] font-bold text-[#FBBF24]">
+                              <span className="ml-1 rounded bg-[#F59E0B]/20 px-1 py-0.5 text-[9px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
                                 ?!
                               </span>
                             ) : q === "brilliant" ? (
-                              <span className="ml-1 rounded bg-cyan-500/20 px-1 text-[10px] font-bold text-cyan-300">
+                              <span className="ml-1 rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-bold text-cyan-300 ring-1 ring-cyan-400/35">
                                 !!
                               </span>
                             ) : q === "great" ? (
-                              <span className="ml-1 rounded bg-emerald-500/20 px-1 text-[10px] font-bold text-emerald-300">
-                                !
+                              <span className="ml-1 rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-bold text-emerald-300 ring-1 ring-emerald-400/35">
+                                ★
                               </span>
                             ) : null;
                           return (
                             <div
                               key={pair.moveNumber}
-                              className="grid grid-cols-[2.75rem_1fr_1fr] items-center px-2 py-0.5 odd:bg-[#1E293B] even:bg-[#0F172A]/60"
+                              className="grid grid-cols-[2.5rem_1fr_1fr] items-center px-2 py-0.5 odd:bg-[#1E293B] even:bg-[#0F172A]/60"
                             >
                               <span className="pr-2 text-right font-mono text-[11px] font-medium text-[#94A3B8]">
                                 {pair.moveNumber}.
@@ -1999,7 +2167,7 @@ export default function StudioPage() {
                                     onClick={() =>
                                       setCurrentPly(pair.white!.ply)
                                     }
-                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[12px] font-semibold transition-colors ${
                                       currentPly === pair.white.ply
                                         ? "bg-[#F59E0B] text-[#0F172A]"
                                         : "text-[#F8FAFC] hover:bg-[#334155] hover:text-[#FBBF24]"
@@ -2028,7 +2196,7 @@ export default function StudioPage() {
                                     onClick={() =>
                                       setCurrentPly(pair.black!.ply)
                                     }
-                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[13px] font-semibold transition-colors ${
+                                    className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left font-mono text-[12px] font-semibold transition-colors ${
                                       currentPly === pair.black.ply
                                         ? "bg-[#F59E0B] text-[#0F172A]"
                                         : "text-[#F8FAFC] hover:bg-[#334155] hover:text-[#FBBF24]"
@@ -2046,63 +2214,42 @@ export default function StudioPage() {
                         })}
                       </div>
                     </div>
-
-                    {(() => {
-                      const activeSnap =
-                        enrichedTimeline[currentPly] ?? currentSnap;
-                      if (!activeSnap.comment && !activeSnap.quality) return null;
-                      const prevSnap =
-                        currentPly > 0 ? enrichedTimeline[currentPly - 1] : undefined;
-                      const prevSf = prevSnap
-                        ? sfEvalMap[prevSnap.fen] ??
-                          stockfishEvalCache.get(prevSnap.fen)
-                        : undefined;
-                      const afterSf =
-                        sfEvalMap[activeSnap.fen] ??
-                        stockfishEvalCache.get(activeSnap.fen);
-                      const coachText =
-                        activeSnap.comment ||
-                        describeMoveForCoach({
-                          prevFen: prevSnap?.fen,
-                          afterFen: activeSnap.fen,
-                          playedSan: activeSnap.san,
-                          quality: activeSnap.quality,
-                          cpLoss: activeSnap.cpLoss,
-                          bestMoveSan: prevSf?.lines[0]?.pvSan[0],
-                          bestLineSan: prevSf?.lines[0]?.pvSan,
-                          refutationLineSan: afterSf?.lines[0]?.pvSan,
-                          afterEval: activeSnap.evalScore,
-                        });
-                      return (
-                        <div
-                          className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                            activeSnap.quality === "blunder"
-                              ? "bg-rose-500/15 text-rose-200 ring-1 ring-rose-500/35"
-                              : activeSnap.quality === "mistake"
-                                ? "bg-[#F59E0B]/12 text-amber-100 ring-1 ring-[#F59E0B]/35"
-                                : activeSnap.quality === "brilliant"
-                                  ? "bg-cyan-500/15 text-cyan-100 ring-1 ring-cyan-400/35"
-                                  : activeSnap.quality === "great"
-                                    ? "bg-emerald-500/15 text-emerald-100 ring-1 ring-emerald-500/35"
-                                    : "bg-[#F59E0B]/10 text-[#F8FAFC] ring-1 ring-[#F59E0B]/35"
-                          }`}
-                        >
-                          {activeSnap.quality && (
-                            <span className="mr-1.5 font-bold uppercase">
-                              {activeSnap.quality}
-                              {activeSnap.cpLoss !== undefined &&
-                              activeSnap.cpLoss >= 50
-                                ? ` (−${(activeSnap.cpLoss / 100).toFixed(1)})`
-                                : ""}
-                              :
-                            </span>
-                          )}
-                          {coachText}
-                        </div>
-                      );
-                    })()}
                   </>
                 )}
+
+                {/* Direct Load: Paste FEN or PGN Footer (Desktop) */}
+                <div className="hidden border-t border-[#334155] pt-3 lg:block">
+                  <form onSubmit={handleDirectLoad} className="space-y-1.5">
+                    <label
+                      htmlFor="studio-direct-load"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]"
+                    >
+                      Direct Load: Paste FEN or PGN String
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="studio-direct-load"
+                        type="text"
+                        value={directLoadInput}
+                        onChange={(e) => {
+                          setDirectLoadInput(e.target.value);
+                          setDirectLoadError(null);
+                        }}
+                        placeholder="Paste FEN or PGN string…"
+                        className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-[11px] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="shrink-0 rounded-xl bg-[#F59E0B] px-3.5 py-2 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                      >
+                        LOAD
+                      </button>
+                    </div>
+                    {directLoadError && (
+                      <p className="text-[11px] text-[#F87171]">{directLoadError}</p>
+                    )}
+                  </form>
+                </div>
               </div>
             )}
 
@@ -2175,6 +2322,245 @@ export default function StudioPage() {
               </div>
             )}
           </section>
+
+          {/* Column 3: AI Coach Explanation + Stockfish 19 Top Lines + Opening */}
+          <aside className="space-y-4 lg:col-span-12 xl:col-span-3">
+            {/* Mobile/Tablet 3-Tab Inspector Switcher */}
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">
+              {(
+                [
+                  { id: "coach", label: "AI Coach" },
+                  { id: "lines", label: "Top Lines" },
+                  { id: "opening", label: "Opening" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMobileInspectorTab(t.id)}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    mobileInspectorTab === t.id
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Card 1: AI Coach Explanation */}
+            <div
+              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+                mobileInspectorTab === "coach" ? "block" : "hidden xl:block"
+              }`}
+            >
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#F8FAFC]">
+                  AI Coach Explanation
+                </h2>
+                <span
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${activeCoachClassification.badgeClass}`}
+                >
+                  {activeCoachClassification.badgeLabel}
+                </span>
+              </div>
+
+              {activeCoachClassification.cpLoss !== null &&
+                activeCoachClassification.cpLoss >= 50 && (
+                  <p className="mb-1.5 font-mono text-[11px] font-semibold text-[#F87171]">
+                    Eval swing: −{(activeCoachClassification.cpLoss / 100).toFixed(1)} pawns
+                  </p>
+                )}
+
+              <p className="text-xs leading-relaxed text-[#E2E8F0]">
+                {activeCoachClassification.explanation}
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={currentPly <= 0}
+                  onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                  className="rounded-xl bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Retry Position
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngineEnabled(true);
+                    setShowBestArrow((v) => !v);
+                  }}
+                  className={`rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                    showBestArrow && engineEnabled
+                      ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                      : "border-[#475569] bg-[#0F172A] text-[#E2E8F0] hover:border-[#F59E0B]"
+                  }`}
+                >
+                  Show Threat Line
+                </button>
+              </div>
+            </div>
+
+            {/* Card 2: Stockfish 19 — Top Lines */}
+            <div
+              data-testid="stockfish-engine-panel"
+              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+                mobileInspectorTab === "lines" ? "block" : "hidden xl:block"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      !engineEnabled
+                        ? "bg-[#475569]"
+                        : sfError
+                          ? "bg-rose-500"
+                          : sfAnalyzing
+                            ? "animate-pulse bg-[#F59E0B]"
+                            : "bg-emerald-500"
+                    }`}
+                  />
+                  <h2 className="truncate text-xs font-bold text-[#F8FAFC]">
+                    Stockfish 19 — Top Lines
+                  </h2>
+                </div>
+                <span className="rounded-md bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1] ring-1 ring-[#334155]">
+                  {!engineEnabled
+                    ? "Paused"
+                    : activeSfResult
+                      ? `d${activeSfResult.depth}`
+                      : "…"}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {timeline.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => void runFullGameAnalysis()}
+                    title="Analyze every move in this game with Stockfish 19"
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      batchProgress
+                        ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-amber-300"
+                        : "bg-[#F59E0B]/12 text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25"
+                    }`}
+                  >
+                    {batchProgress
+                      ? `Stop (${batchProgress.done}/${batchProgress.total})`
+                      : "Analyze Game"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowBestArrow((v) => !v)}
+                  disabled={!engineEnabled}
+                  title="Toggle best-move arrow on board"
+                  className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                    showBestArrow && engineEnabled
+                      ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
+                      : "bg-[#0F172A] text-[#94A3B8] ring-1 ring-[#334155] hover:text-[#F8FAFC]"
+                  }`}
+                >
+                  Arrow
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEngineEnabled((v) => !v)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    engineEnabled
+                      ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                      : "bg-[#0F172A] text-[#E2E8F0] ring-1 ring-[#475569] hover:bg-[#334155]"
+                  }`}
+                >
+                  {engineEnabled ? "On" : "Off"}
+                </button>
+              </div>
+
+              {sfError ? (
+                <p className="mt-2.5 text-[11px] text-[#F87171]">{sfError}</p>
+              ) : engineEnabled && activeSfResult && activeSfResult.lines.length > 0 ? (
+                <div className="mt-3 space-y-1.5">
+                  {activeSfResult.lines.map((line) => (
+                    <button
+                      key={line.rank}
+                      type="button"
+                      onClick={() => {
+                        const first = line.pvUci[0];
+                        if (!first || first.length < 4) return;
+                        applyMove(
+                          first.slice(0, 2) as Key,
+                          first.slice(2, 4) as Key,
+                          first.length >= 5
+                            ? (first[4] as "q" | "r" | "b" | "n")
+                            : undefined,
+                        );
+                      }}
+                      title="Click to play this Top Line move"
+                      className="flex w-full items-center gap-2 rounded-lg bg-[#0F172A] px-2.5 py-2 text-left text-xs ring-1 ring-[#334155] transition-colors hover:bg-[#F59E0B]/10 hover:ring-[#F59E0B]/50"
+                    >
+                      <span className="w-11 shrink-0 font-mono text-[11px] font-bold text-[#FBBF24]">
+                        {formatEvalLabel(line.score)}
+                      </span>
+                      <span className="min-w-0 truncate font-mono text-[11px] text-[#E2E8F0]">
+                        {line.pvSan.join(" ")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : engineEnabled ? (
+                <p className="mt-2.5 text-[11px] text-[#94A3B8]">
+                  Analyzing locally on your device (works offline)…
+                </p>
+              ) : (
+                <p className="mt-2.5 text-[11px] text-[#94A3B8]">
+                  Engine paused. Toggle On to inspect Top Lines.
+                </p>
+              )}
+            </div>
+
+            {/* Card 3: Opening Context */}
+            <div
+              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+                mobileInspectorTab === "opening" ? "block" : "hidden xl:block"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold text-[#F8FAFC]">Opening</h2>
+                {meta.eco ? (
+                  <span className="rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                    {meta.eco}
+                  </span>
+                ) : (
+                  <span className="rounded bg-[#334155] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                    Theory
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 truncate text-xs font-semibold text-[#E2E8F0]">
+                {meta.title}
+              </p>
+              <p className="mt-1 text-[11px] text-[#94A3B8]">
+                Compare this line against your canonical Study and Master Mainline tree.
+              </p>
+              <div className="mt-3 flex flex-col gap-1.5">
+                <Link
+                  href="/openings"
+                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]"
+                >
+                  <span>Explore Opening →</span>
+                </Link>
+                <Link
+                  href="/studies"
+                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]"
+                >
+                  <span>Open Studies &amp; Notebooks →</span>
+                </Link>
+              </div>
+            </div>
+          </aside>
         </div>
 
         {toast && (

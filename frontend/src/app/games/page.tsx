@@ -29,6 +29,8 @@ import {
   type LichessSyncPayload,
   type SyncedLichessGame,
 } from "@/lib/training/hub";
+import { createClient } from "@/lib/supabase/client";
+import { syncUserCloudState } from "@/lib/training/cloudSync";
 
 type FilterKind = "all" | "online" | "study" | "otb";
 
@@ -82,11 +84,32 @@ export default function GamesAndScoresheetsPage() {
   const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
 
   useEffect(() => {
+    let active = true;
     const timer = window.setTimeout(() => {
+      if (!active) return;
       setSyncData(loadCachedLichessSync());
       setStudies(loadStoredStudies());
       setOtbGames(loadSavedWorkbenchGames());
     }, 0);
+
+    async function hydrateCloud() {
+      const online = typeof navigator === "undefined" ? true : navigator.onLine;
+      if (!online) return;
+      try {
+        const {
+          data: { user },
+        } = await createClient().auth.getUser();
+        if (!user || !active) return;
+        await syncUserCloudState(user);
+        if (!active) return;
+        setSyncData(loadCachedLichessSync());
+        setStudies(loadStoredStudies());
+        setOtbGames(loadSavedWorkbenchGames());
+      } catch {
+        // offline or missing auth — keep local cache
+      }
+    }
+    void hydrateCloud();
 
     function onSync(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
@@ -101,6 +124,7 @@ export default function GamesAndScoresheetsPage() {
     window.addEventListener(OPENINGS_EVENT, onGamesUpdated);
     window.addEventListener(MISTAKES_EVENT, onGamesUpdated);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       window.removeEventListener(SYNC_EVENT, onSync);
       window.removeEventListener(OPENINGS_EVENT, onGamesUpdated);
@@ -507,10 +531,21 @@ export default function GamesAndScoresheetsPage() {
                         {formatDate(g.created_at)}
                       </span>
                     </div>
-                    <p className="mt-2 break-words text-xs font-bold text-[#F8FAFC]">
-                      {g.user_color === "white"
-                        ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
-                        : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
+                    <p className="mt-2 flex items-center gap-1.5 break-words text-xs font-bold text-[#F8FAFC]">
+                      <span
+                        title={`Played as ${g.user_color}`}
+                        aria-label={`Played as ${g.user_color}`}
+                        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-xs border ${
+                          g.user_color === "white"
+                            ? "border-[#CBD5E1] bg-[#F8FAFC]"
+                            : "border-[#64748B] bg-[#0F172A]"
+                        }`}
+                      />
+                      <span>
+                        {g.user_color === "white"
+                          ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
+                          : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
+                      </span>
                     </p>
                     <div className="mt-2.5 flex items-center justify-between gap-2">
                       <p className="min-w-0 break-words text-[11px] text-[#94A3B8]">
@@ -667,9 +702,22 @@ export default function GamesAndScoresheetsPage() {
                         </span>
                       </td>
                       <td className="px-3 py-3 font-semibold text-[#F8FAFC]">
-                        {g.user_color === "white"
-                          ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
-                          : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            title={`Played as ${g.user_color}`}
+                            aria-label={`Played as ${g.user_color}`}
+                            className={`inline-block h-2.5 w-2.5 shrink-0 rounded-xs border ${
+                              g.user_color === "white"
+                                ? "border-[#CBD5E1] bg-[#F8FAFC]"
+                                : "border-[#64748B] bg-[#0F172A]"
+                            }`}
+                          />
+                          <span>
+                            {g.user_color === "white"
+                              ? `${syncedHandle || "Player"} vs. ${g.opponent_name}`
+                              : `${g.opponent_name} vs. ${syncedHandle || "Player"}`}
+                          </span>
+                        </span>
                       </td>
                       <td className="px-3 py-3 text-[#E2E8F0]">
                         {g.eco ? `${g.eco} · ` : ""}

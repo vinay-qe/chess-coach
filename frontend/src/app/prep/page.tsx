@@ -708,7 +708,36 @@ export default function OpponentPrepPage() {
           </VyuhamCard>
         )}
 
-        {/* 2-Column Master-Detail Split-Pane (Wireframe 07 / UX Spec §5.2) */}
+        {/* Mobile Horizontal Watchlist Quick Toggle Pills */}
+        {watchlist.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
+            {watchlist.map((entry) => {
+              const active = currentWatchlistId === entry.id;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => {
+                    if (entry.payload) {
+                      setReport(entry.payload as OpponentScoutResponse);
+                    }
+                  }}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                      : "border-[#334155] bg-[#1E293B] text-[#E2E8F0]"
+                  }`}
+                >
+                  {entry.platform === "otb"
+                    ? entry.opponentName
+                    : `@${entry.opponentName}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 2-Column Master-Detail Split-Pane (Wireframe v2) */}
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Left Column: Offline Tournament Watchlist */}
           <div className="lg:col-span-4">
@@ -885,6 +914,47 @@ export default function OpponentPrepPage() {
                         Pin Offline
                       </GoldButton>
                     )}
+                    <SlateButton
+                      onClick={() => {
+                        const lines: string[] = [
+                          `# Pre-Round Dossier: ${report.platform === "otb" ? report.username : `@${report.username}`}`,
+                          "",
+                          `- **Source:** ${report.platform.toUpperCase()}${report.federation ? ` (${report.federation}${report.federation_id ? ` #${report.federation_id}` : ""})` : ""}`,
+                          `- **Primary Rating:** ${primaryRating ?? "Unrated"}`,
+                          `- **Games Sampled:** ${report.total_games_sampled} (${report.recent_30d_games} in last 30 days)`,
+                          `- **Recent Form:** ${report.recent_form.wins}W / ${report.recent_form.draws}D / ${report.recent_form.losses}L (${report.recent_form.win_rate}%)`,
+                        ];
+                        if (report.avg_acpl !== null) lines.push(`- **Avg ACPL:** ${report.avg_acpl}`);
+                        if (report.blunder_rate_per_game !== null) lines.push(`- **Blunder Rate:** ${report.blunder_rate_per_game.toFixed(1)}/game`);
+                        lines.push("", "## As White");
+                        for (const op of report.as_white.slice(0, 6)) {
+                          lines.push(`- **${op.eco} ${op.name}** — ${op.games} games (${op.weighted_share_pct}% share, ${op.win_rate}% score)`);
+                        }
+                        lines.push("", "## As Black");
+                        for (const op of report.as_black.slice(0, 6)) {
+                          lines.push(`- **${op.eco} ${op.name}** — ${op.games} games (${op.weighted_share_pct}% share, ${op.win_rate}% score)`);
+                        }
+                        if (report.style_notes.length > 0) {
+                          lines.push("", "## Style Notes");
+                          for (const n of report.style_notes) lines.push(`- ${n}`);
+                        }
+                        const slug =
+                          report.username
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "-")
+                            .replace(/^-|-$/g, "") || "opponent";
+                        const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `dossier-${slug}.md`;
+                        a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        showToast(`Exported dossier-${slug}.md`);
+                      }}
+                    >
+                      Export Dossier
+                    </SlateButton>
                     {report.platform === "otb" && (
                       <SlateButton
                         onClick={() => {

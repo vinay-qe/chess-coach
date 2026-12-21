@@ -377,11 +377,11 @@ export default function MistakeQueuePage() {
             </div>
           </VyuhamCard>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-12">
-            {/* Left Sticky Board & Coach Diagnostic Column (Wireframe 06 / UX Spec §5.2) */}
-            <div className="space-y-4 lg:sticky lg:top-20 lg:col-span-6">
-              <VyuhamCard className="p-4 sm:p-5">
-                <div className="mx-auto w-full max-w-[540px]">
+          <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
+            {/* Column 1: Board & Action Controls */}
+            <div className="space-y-4 lg:col-span-6 xl:sticky xl:top-20 xl:col-span-5">
+              <VyuhamCard className="p-3.5 sm:p-5">
+                <div className="mx-auto w-full max-w-[500px]">
                   <ChessgroundBoard
                     fen={boardFen}
                     orientation={current.sideToMove}
@@ -395,103 +395,8 @@ export default function MistakeQueuePage() {
                   />
                 </div>
 
-                {/* Played Blunder Strip */}
-                <div className="mx-auto mt-4 flex max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3.5 py-2.5 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold text-[#F8FAFC]">
-                      {formatFigurineSan(current.playedSan)}
-                    </span>
-                    <span className="font-bold capitalize text-[#F87171]">
-                      {current.tacticalMotif === "opening_deviation"
-                        ? "Opening Deviation"
-                        : current.severity}
-                    </span>
-                    {current.cognitiveCause && (
-                      <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                        {current.cognitiveCause}
-                      </span>
-                    )}
-                    {current.evalBeforeAfter && (
-                      <span className="font-mono text-[11px] text-[#94A3B8]">
-                        ({current.evalBeforeAfter})
-                      </span>
-                    )}
-                  </div>
-                  <StatusPill tone={formatSourceBadge(current).tone}>
-                    {formatSourceBadge(current).label}
-                  </StatusPill>
-                </div>
-
-                {/* Coach Diagnostic Summary (Amber Glass Card — Wireframe 06) */}
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={`mx-auto mt-3 max-w-[540px] rounded-2xl border p-4 text-xs leading-relaxed ${
-                    status === "solved"
-                      ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
-                      : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
-                  }`}
-                >
-                  <p className="mb-1 text-xs font-bold text-[#F8FAFC]">
-                    {status === "solved"
-                      ? `✓ Resolved — Best Move: ${formatFigurineSan(current.bestSan)}`
-                      : "Coach Diagnostic Summary"}
-                  </p>
-                  {status === "solved" ? (
-                    <p className="whitespace-pre-line text-[#E2E8F0]">
-                      {current.coachExplanation}
-                    </p>
-                  ) : hintOn ? (
-                    <p>
-                      Follow the blue arrow — play{" "}
-                      <span className="font-mono font-bold text-[#FBBF24]">
-                        {formatFigurineSan(current.bestSan)}
-                      </span>{" "}
-                      instead of {formatFigurineSan(current.playedSan)}.
-                    </p>
-                  ) : status === "miss" ? (
-                    <p>
-                      Not the strongest reply — avoid the red arrow (
-                      {formatFigurineSan(current.playedSan)}) and try again, or
-                      request a hint below.
-                    </p>
-                  ) : (
-                    <p>
-                      <strong className="text-[#F8FAFC]">
-                        {current.sideToMove === "white" ? "White" : "Black"} to
-                        move:
-                      </strong>{" "}
-                      In {current.sourceGame}, playing{" "}
-                      <span className="font-mono font-bold text-[#F87171]">
-                        {formatFigurineSan(current.playedSan)}
-                      </span>{" "}
-                      gave away the advantage. Play the best continuation on the
-                      board.
-                    </p>
-                  )}
-
-                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/25 bg-[#0F172A]/65 px-3 py-1.5 text-[11px] text-[#FBBF24]">
-                    <span className="truncate font-semibold">
-                      {current.eco} · {current.opening}
-                    </span>
-                    <span className="shrink-0 text-[#94A3B8]">
-                      {current.sourceGame}
-                    </span>
-                  </div>
-                  {current.topLinesSan && current.topLinesSan.length > 0 && (
-                    <div className="mt-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-1.5 text-[11px] text-[#CBD5E1]">
-                      <span className="font-semibold text-[#FBBF24]">
-                        Top Lines:{" "}
-                      </span>
-                      <span className="font-mono">
-                        {current.topLinesSan.join(" · ")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
                 {/* Board Action Buttons */}
-                <div className="mx-auto mt-3.5 grid max-w-[540px] grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className="mx-auto mt-3.5 grid max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3">
                   <GoldButton
                     disabled={status === "solved"}
                     onClick={revealSolution}
@@ -519,20 +424,155 @@ export default function MistakeQueuePage() {
               </VyuhamCard>
             </div>
 
-            {/* Right Column: Paginated Mistake Queue (Wireframe 06) */}
-            <VyuhamCard className="space-y-4 p-5 sm:p-6 lg:col-span-6">
+            {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp */}
+            <div className="space-y-4 lg:col-span-6 xl:col-span-4">
+              {/* Active Error Summary Card */}
+              <VyuhamCard className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#F8FAFC]">
+                    Active Error
+                  </h2>
+                  <StatusPill tone={formatSourceBadge(current).tone}>
+                    {formatSourceBadge(current).label}
+                  </StatusPill>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2.5 text-xs">
+                  <span className="font-mono text-sm font-bold text-[#F8FAFC]">
+                    {formatFigurineSan(current.playedSan)}
+                  </span>
+                  <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold capitalize text-[#F87171]">
+                    {current.tacticalMotif === "opening_deviation"
+                      ? "Opening Deviation"
+                      : current.severity}
+                  </span>
+                  {current.cognitiveCause && (
+                    <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
+                      {current.cognitiveCause}
+                    </span>
+                  )}
+                  {current.evalBeforeAfter && (
+                    <span className="font-mono text-[11px] text-[#94A3B8]">
+                      ({current.evalBeforeAfter})
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                  <span className="truncate font-semibold text-[#FBBF24]">
+                    {current.eco} · {current.opening}
+                  </span>
+                  <span className="shrink-0 truncate">{current.sourceGame}</span>
+                </div>
+              </VyuhamCard>
+
+              {/* Socratic Diagnosis ("Why It Failed") */}
+              <div
+                role="status"
+                aria-live="polite"
+                className={`rounded-2xl border p-4 text-xs leading-relaxed sm:p-5 ${
+                  status === "solved"
+                    ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
+                    : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
+                }`}
+              >
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                  {status === "solved"
+                    ? `✓ Resolved — Best Move: ${formatFigurineSan(current.bestSan)}`
+                    : "Socratic Diagnosis · Why It Failed"}
+                </p>
+                {status === "solved" ? (
+                  <p className="whitespace-pre-line text-[#E2E8F0]">
+                    {current.coachExplanation}
+                  </p>
+                ) : hintOn ? (
+                  <p>
+                    Follow the blue arrow — play{" "}
+                    <span className="font-mono font-bold text-[#FBBF24]">
+                      {formatFigurineSan(current.bestSan)}
+                    </span>{" "}
+                    instead of {formatFigurineSan(current.playedSan)}.
+                  </p>
+                ) : status === "miss" ? (
+                  <p>
+                    Not the strongest reply — avoid the red arrow (
+                    {formatFigurineSan(current.playedSan)}) and try again, or
+                    request a hint.
+                  </p>
+                ) : (
+                  <p>
+                    <strong className="text-[#F8FAFC]">
+                      {current.sideToMove === "white" ? "White" : "Black"} to move:
+                    </strong>{" "}
+                    In {current.sourceGame}, playing{" "}
+                    <span className="font-mono font-bold text-[#F87171]">
+                      {formatFigurineSan(current.playedSan)}
+                    </span>{" "}
+                    gave away the advantage. Find the strongest continuation on the board.
+                  </p>
+                )}
+
+                {current.topLinesSan && current.topLinesSan.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]">
+                    <span className="font-semibold text-[#FBBF24]">
+                      Top Lines:{" "}
+                    </span>
+                    <span className="font-mono">
+                      {current.topLinesSan.join(" · ")}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* 1:3 Adaptive Motif Ramp */}
+              <VyuhamCard className="p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                    1:3 Adaptive Motif Progress
+                  </h3>
+                  <span className="font-mono text-[10px] text-[#94A3B8]">
+                    {status === "solved" ? "1 / 4 Complete" : "Step 1 Active"}
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
+                  <div
+                    className={`rounded-lg border px-1.5 py-2 ${
+                      status === "solved"
+                        ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+                        : "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                    }`}
+                  >
+                    1. Exact
+                  </div>
+                  {[2, 3, 4].map((slot) => (
+                    <div
+                      key={slot}
+                      className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-2 text-[#94A3B8]"
+                    >
+                      {slot}. Motif
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-[#94A3B8]">
+                  Solve the exact position first, then reinforce the pattern across upcoming variations in your queue.
+                </p>
+              </VyuhamCard>
+            </div>
+
+            {/* Column 3: Queue Controller & Paginated List */}
+            <VyuhamCard className="space-y-3.5 p-4 sm:p-5 lg:col-span-12 xl:col-span-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h1 className="text-lg font-bold text-[#F8FAFC]">
+                  <h1 className="text-base font-bold text-[#F8FAFC]">
                     My Mistake Queue
                   </h1>
-                  <p className="mt-0.5 text-xs text-[#94A3B8]">
-                    Solve your real game blunders and impact-gated deviations (≥100 cp or tactical refutation).
+                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                    Real blunders &amp; impact-gated deviations (≥100 cp).
                   </p>
                 </div>
                 {allItems.length > 0 && (
                   <SlateButton
-                    className="min-h-[34px] px-2.5 py-1 text-[11px]"
+                    className="min-h-[30px] px-2 py-1 text-[10px]"
                     onClick={() => {
                       resetSolvedMistakes();
                       const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
@@ -544,13 +584,13 @@ export default function MistakeQueuePage() {
                       if (filtered[0]) selectItem(filtered[0]);
                     }}
                   >
-                    Reset Progress
+                    Reset
                   </SlateButton>
                 )}
               </div>
 
               {/* Impact-Gated Deviation Filter & Top Lines Verification Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px]">
+              <div className="space-y-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px]">
                 <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-[#E2E8F0]">
                   <input
                     type="checkbox"
@@ -567,12 +607,12 @@ export default function MistakeQueuePage() {
                   type="button"
                   disabled={verifyingDeviations || unverifiedDeviations.length === 0}
                   onClick={() => void handleVerifyDeviations()}
-                  className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1 font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {verifyingDeviations
                     ? "Verifying…"
                     : unverifiedDeviations.length > 0
-                      ? `Verify Deviations (${unverifiedDeviations.length}) · Top Lines`
+                      ? `Verify (${unverifiedDeviations.length}) · Top Lines`
                       : "All Deviations Verified"}
                 </button>
               </div>
@@ -590,7 +630,7 @@ export default function MistakeQueuePage() {
                   { id: "due", label: "Due Today", count: dueItems.length },
                   {
                     id: "all",
-                    label: "All Mistakes",
+                    label: "All",
                     count: sourceScoped.length,
                   },
                 ]}
@@ -602,12 +642,12 @@ export default function MistakeQueuePage() {
               />
 
               {/* Source & Player Filter Chips */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
                       { id: "all", label: `All (${allItems.length})` },
-                      { id: "study", label: `Studies / OTB (${studyCount})` },
+                      { id: "study", label: `Studies (${studyCount})` },
                       { id: "online", label: `Online (${onlineCount})` },
                     ] as const
                   ).map((f) => (
@@ -618,7 +658,7 @@ export default function MistakeQueuePage() {
                         setSourceFilter(f.id);
                         setPage(1);
                       }}
-                      className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                      className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                         sourceFilter === f.id
                           ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
                           : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -630,6 +670,7 @@ export default function MistakeQueuePage() {
                 </div>
 
                 <SegmentedControl
+                  className="grid w-full grid-cols-2"
                   options={[
                     { id: "mine", label: "Mine" },
                     { id: "both", label: "All Players" },
@@ -644,16 +685,16 @@ export default function MistakeQueuePage() {
 
               {/* Paginated Mistake List */}
               {pagedItems.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-4 py-10 text-center">
-                  <p className="text-sm font-bold text-emerald-300">
+                <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-8 text-center">
+                  <p className="text-xs font-bold text-emerald-300">
                     ✓ All due mistakes cleared!
                   </p>
-                  <p className="mt-1 text-xs text-[#94A3B8]">
-                    Switch to <strong>All Mistakes</strong> to review solved positions or reset progress.
+                  <p className="mt-1 text-[11px] text-[#94A3B8]">
+                    Switch to <strong>All</strong> to review solved positions or reset progress.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="max-h-[360px] space-y-2 overflow-y-auto pr-0.5">
                   {pagedItems.map((m) => {
                     const active = m.id === current.id;
                     const badge = formatSourceBadge(m);
@@ -662,7 +703,7 @@ export default function MistakeQueuePage() {
                         key={m.id}
                         type="button"
                         onClick={() => selectItem(m)}
-                        className={`w-full rounded-2xl border p-3.5 text-left transition-all ${
+                        className={`w-full rounded-xl border p-3 text-left transition-all ${
                           active
                             ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/25"
                             : "border-[#334155] bg-[#0F172A]/70 hover:border-[#475569] hover:bg-[#1E293B]"
@@ -670,34 +711,31 @@ export default function MistakeQueuePage() {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                              {m.sourceGame} · Played{" "}
+                            <p className="truncate text-[11px] font-bold text-[#F8FAFC]">
+                              {m.eco} ·{" "}
                               <span className="font-mono text-[#F87171]">
                                 {formatFigurineSan(m.playedSan)}
                               </span>{" "}
-                              · {m.eco} {m.opening}
+                              · {m.opening}
                             </p>
-                            <p className="mt-1 text-[11px] text-[#94A3B8]">
-                              {badge.label} ·{" "}
-                              {m.solved
-                                ? "Resolved (100%)"
-                                : `Pending · ${m.severity}`}
+                            <p className="mt-0.5 truncate text-[10px] text-[#94A3B8]">
+                              {badge.label} · {m.solved ? "Resolved" : m.severity}
                             </p>
                           </div>
                           <span
-                            className={`shrink-0 font-mono text-[11px] font-bold ${
+                            className={`shrink-0 font-mono text-[10px] font-bold ${
                               m.solved ? "text-emerald-400" : "text-[#FBBF24]"
                             }`}
                           >
-                            {m.solved ? "100%" : m.severity}
+                            {m.solved ? "✓" : "Due"}
                           </span>
                         </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#1E293B]">
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1E293B]">
                           <div
                             className={`h-full rounded-full transition-all ${
                               m.solved ? "bg-[#10B981]" : "bg-[#F59E0B]"
                             }`}
-                            style={{ width: m.solved ? "100%" : "22%" }}
+                            style={{ width: m.solved ? "100%" : "25%" }}
                           />
                         </div>
                       </button>
@@ -712,10 +750,10 @@ export default function MistakeQueuePage() {
                 onPageChange={setPage}
               />
 
-              {/* Persistent Full-Width Gold CTA (Wireframe 06) */}
+              {/* Persistent Full-Width Gold CTA */}
               <GoldButton
                 onClick={jumpToNextUnsolved}
-                className="min-h-[46px] w-full text-sm"
+                className="min-h-[44px] w-full text-xs"
               >
                 Next Unsolved →
               </GoldButton>

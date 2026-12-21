@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { ImportScanModal } from "@/components/modals/ImportScanModal";
+import { CommandSearchModal } from "@/components/shell/CommandSearchModal";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
 import {
@@ -135,10 +136,22 @@ export function AppShell({
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [cmdkOpen, setCmdkOpen] = useState(false);
   const [queueSummary, setQueueSummary] = useState<{
     pendingCount: number;
     state: SyncStateKind;
   }>({ pendingCount: 0, state: "committed" });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdkOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const refreshMistakeBadge = useCallback(() => {
     const unresolved = getMistakeQueue().filter((m) => !m.solved).length;
@@ -511,20 +524,22 @@ export function AppShell({
 
   return (
     <div
-      className={`flex min-h-dvh flex-col lg:flex-row ${
+      className={`flex min-h-dvh flex-col md:flex-row ${
         isDark
           ? "vyuham-canvas text-[#F8FAFC]"
           : "bg-[#F8FAFC] text-[#0F172A]"
       }`}
     >
-      {/* Desktop Left Sidebar — Executive Midnight Slate (#0B1222) with Gold Active Rail */}
+      {/* Tablet (72px Rail) & Desktop (240px Collapsible) Left Sidebar — Executive Midnight Slate (#0B1222) */}
       <aside
-        className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:flex-col lg:justify-between lg:border-r lg:border-[#1E293B] lg:bg-[#0B1222] lg:py-5 lg:text-[#94A3B8] lg:transition-[width] lg:duration-200 ${
-          sidebarCollapsed ? "lg:w-[76px] lg:px-2.5" : "lg:w-60 lg:px-3.5"
+        className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col md:justify-between md:border-r md:border-[#1E293B] md:bg-[#0B1222] md:py-5 md:text-[#94A3B8] md:transition-[width] md:duration-200 ${
+          sidebarCollapsed
+            ? "md:w-[72px] md:px-2 xl:w-[76px] xl:px-2.5"
+            : "md:w-[72px] md:px-2 xl:w-60 xl:px-3.5"
         }`}
       >
         <div className="space-y-6">
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center justify-center gap-2 px-1 xl:justify-between">
             <Link
               href="/dashboard"
               className="flex min-w-0 items-center gap-2.5"
@@ -534,7 +549,7 @@ export function AppShell({
                 <CrownedKingEmblem className="h-5 w-5" />
               </div>
               {!sidebarCollapsed && (
-                <div className="min-w-0">
+                <div className="hidden min-w-0 xl:block">
                   <p className="truncate text-[15px] font-extrabold tracking-wide text-[#F59E0B]">
                     VYUHAM
                   </p>
@@ -551,7 +566,7 @@ export function AppShell({
                 onClick={() => setSidebarCollapsed(true)}
                 title="Collapse sidebar"
                 aria-label="Collapse sidebar"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#1E293B] hover:text-[#F8FAFC] xl:flex"
               >
                 <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -566,7 +581,7 @@ export function AppShell({
               onClick={() => setSidebarCollapsed(false)}
               title="Expand sidebar"
               aria-label="Expand sidebar"
-              className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B]/60 text-[#94A3B8] hover:text-[#F8FAFC]"
+              className="mx-auto hidden h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B]/60 text-[#94A3B8] hover:text-[#F8FAFC] xl:flex"
             >
               <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -582,11 +597,11 @@ export function AppShell({
                   key={item.id}
                   id={`nav-${item.id}`}
                   href={item.href}
-                  title={sidebarCollapsed ? item.label : undefined}
-                  className={`relative flex w-full items-center rounded-xl py-2.5 text-[13px] font-medium transition-all ${
+                  title={item.label}
+                  className={`relative flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-[13px] font-medium transition-all ${
                     sidebarCollapsed
-                      ? "justify-center px-2"
-                      : "justify-between px-3"
+                      ? "xl:justify-center xl:px-2"
+                      : "xl:justify-between xl:px-3"
                   } ${
                     active
                       ? "bg-[#F59E0B]/14 font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/30"
@@ -604,12 +619,12 @@ export function AppShell({
                       {item.icon}
                     </span>
                     {!sidebarCollapsed && (
-                      <span className="truncate">{item.label}</span>
+                      <span className="hidden truncate xl:inline">{item.label}</span>
                     )}
                   </span>
                   {!sidebarCollapsed && item.badge !== undefined && (
                     <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                      className={`hidden rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums xl:inline-flex ${
                         active
                           ? "bg-[#F59E0B] text-[#0F172A]"
                           : "bg-[#F59E0B]/20 text-[#FBBF24]"
@@ -625,10 +640,10 @@ export function AppShell({
         </div>
 
         {/* Account Footer */}
-        <div className="rounded-2xl border border-[#334155]/80 bg-[#1E293B]/65 p-2.5">
+        <div className="rounded-2xl border border-[#334155]/80 bg-[#1E293B]/65 p-2 xl:p-2.5">
           <div
-            className={`flex items-center gap-2 ${
-              sidebarCollapsed ? "flex-col" : "justify-between"
+            className={`flex flex-col items-center gap-2 ${
+              sidebarCollapsed ? "" : "xl:flex-row xl:justify-between"
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
@@ -655,7 +670,7 @@ export function AppShell({
                 />
               </div>
               {!sidebarCollapsed && (
-                <div className="min-w-0">
+                <div className="hidden min-w-0 xl:block">
                   {resolvedUserLabel ? (
                     <p className="truncate text-xs font-semibold text-[#F8FAFC]">
                       {resolvedUserLabel}
@@ -706,8 +721,8 @@ export function AppShell({
 
       {/* Main Column with Sticky Top Bar & Safe-Area Bottom Clearance (TC-UX-03) */}
       <div
-        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 lg:pb-0 ${
-          sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-60"
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] ${
+          sidebarCollapsed ? "xl:pl-[76px]" : "xl:pl-60"
         }`}
       >
         <header
@@ -722,7 +737,7 @@ export function AppShell({
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
                 href="/dashboard"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] lg:hidden"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] md:hidden"
                 aria-label="Vyuham Chess Home"
               >
                 <CrownedKingEmblem className="h-4 w-4" />
@@ -777,8 +792,33 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Sync State Pill + Offline/Lichess Handle + Gold Scan CTA + Mobile Menu */}
-            <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            {/* Right: Cmd+K Search + Tier Badge + Sync State + Handle + Gold Scan CTA + Mobile Menu */}
+            <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <button
+                id="global-cmdk-btn"
+                type="button"
+                onClick={() => setCmdkOpen(true)}
+                aria-label="Search hubs, openings, studies, or games"
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  isDark
+                    ? "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:border-[#F59E0B]/50 hover:text-[#F8FAFC]"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300"
+                }`}
+              >
+                <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path strokeLinecap="round" d="m20 20-3.5-3.5" />
+                </svg>
+                <span className="hidden lg:inline">Search</span>
+                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] lg:inline">
+                  ⌘K
+                </kbd>
+              </button>
+
+              <span className="hidden whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] sm:inline-flex">
+                Pro Tier
+              </span>
+
               {queueSummary.pendingCount > 0 && (
                 <span
                   title="Offline mutations staged locally in IndexedDB and queued for FIFO replay on reconnect."
@@ -841,21 +881,21 @@ export function AppShell({
                       }`}
                     />
                     <span
-                      className={`max-w-[7rem] truncate font-semibold sm:max-w-[9rem] ${
+                      className={`max-w-[5.5rem] truncate font-semibold sm:max-w-[8.5rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >
                       @{syncData?.username ?? lichessHandle}
                     </span>
                     <span
-                      className={`hidden sm:inline ${
+                      className={`hidden xl:inline ${
                         isDark ? "text-[#475569]" : "text-slate-400"
                       }`}
                     >
                       ·
                     </span>
                     <span
-                      className={`hidden text-[11px] sm:inline ${
+                      className={`hidden text-[11px] xl:inline ${
                         isDark ? "text-[#94A3B8]" : "text-slate-500"
                       }`}
                     >
@@ -930,7 +970,7 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileDrawerOpen((v) => !v)}
                 aria-label="More sections"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border lg:hidden ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border md:hidden ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#F8FAFC]"
                     : "border-slate-200 bg-white text-slate-600"
@@ -942,7 +982,7 @@ export function AppShell({
               </button>
 
               {mobileDrawerOpen && (
-                <div className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-[#334155] bg-[#1E293B] p-2 shadow-2xl lg:hidden">
+                <div className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-[#334155] bg-[#1E293B] p-2 shadow-2xl md:hidden">
                   <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
                     More Hubs
                   </p>
@@ -1041,6 +1081,36 @@ export function AppShell({
               )}
             </div>
           </div>
+
+          {/* Mobile Quick Hub Strip — 1-tap access to ALL 7 hubs (including Games Ledger, Prep, Studies) */}
+          <nav
+            aria-label="Mobile hub switcher"
+            className={`no-scrollbar flex items-center gap-1 overflow-x-auto border-t px-3 py-1.5 md:hidden ${
+              isDark
+                ? "border-[#1E293B] bg-[#0B1222]/85"
+                : "border-slate-200 bg-slate-50/90"
+            }`}
+          >
+            {navItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <Link
+                  key={`mstrip-${item.id}`}
+                  href={item.href}
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : isDark
+                        ? "text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+                        : "text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {item.shortLabel}
+                  {item.badge !== undefined ? ` (${item.badge})` : ""}
+                </Link>
+              );
+            })}
+          </nav>
         </header>
 
         <InstallPwaBanner />
@@ -1051,7 +1121,7 @@ export function AppShell({
       {/* Mobile Sticky Bottom Navigation — 5 Hubs with Elevated Gold Scan OTB (UX Spec §5.1) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 items-center border-t border-[#334155] bg-[#0B1222]/96 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 items-center border-t border-[#334155] bg-[#0B1222]/96 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
       >
         {mobileLeftHubs.map((item) => {
           const active = section === item.id;
@@ -1116,6 +1186,7 @@ export function AppShell({
         onClose={() => setImportModalOpen(false)}
         defaultPlayerName={lichessHandle || displayName}
       />
+      <CommandSearchModal open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
     </div>
   );
 }

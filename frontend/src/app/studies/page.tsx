@@ -180,7 +180,12 @@ export default function StudiesPage() {
         }
       }
 
-      const supabase = createClient();
+      let supabase: ReturnType<typeof createClient>;
+      try {
+        supabase = createClient();
+      } catch {
+        return;
+      }
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -1453,6 +1458,38 @@ export default function StudiesPage() {
                   )}
                   <button
                     type="button"
+                    onClick={() => {
+                      const chunks = currentStudy.chapters
+                        .filter((ch) => !isBlankStudyChapter(ch) && ch.pgn?.trim())
+                        .map((ch) => ch.pgn.trim());
+                      const content =
+                        chunks.length > 0
+                          ? chunks.join("\n\n")
+                          : currentStudy.chapters.map((ch) => ch.pgn.trim()).filter(Boolean).join("\n\n");
+                      if (!content) {
+                        showToast("No PGN moves in this study yet");
+                        return;
+                      }
+                      const slug =
+                        currentStudy.name
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-|-$/g, "") || "vyuham-study";
+                      const blob = new Blob([content], { type: "application/x-chess-pgn" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `${slug}.pgn`;
+                      a.click();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      showToast(`Exported ${slug}.pgn`);
+                    }}
+                    className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                  >
+                    Export PGN
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => deleteStudy(currentStudy.local_id)}
                     className="rounded-xl px-2.5 py-1.5 font-medium text-[#94A3B8] hover:bg-rose-500/15 hover:text-[#F87171]"
                   >
@@ -1461,8 +1498,8 @@ export default function StudiesPage() {
                 </div>
               </div>
 
-              {/* Chapters Strip */}
-              <div className="mt-3.5 flex flex-wrap gap-2 border-t border-stone-100 pt-3.5">
+              {/* Chapters Strip (Horizontally scrollable on mobile) */}
+              <div className="mt-3.5 flex max-w-full flex-nowrap gap-2 overflow-x-auto border-t border-[#334155] pb-1 pt-3.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 {currentStudy.chapters.map((ch, idx) => {
                   const active = idx === selectedChapterIdx;
                   const stats =
@@ -1475,10 +1512,10 @@ export default function StudiesPage() {
                       id={`chapter-pill-${idx}`}
                       type="button"
                       onClick={() => selectStudyAndChapter(currentStudy, idx)}
-                      className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
+                      className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
                         active
                           ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
-                          : "bg-[#0F172A]/75 text-[#E2E8F0] ring-1 ring-stone-200/80 hover:bg-[#0F172A]"
+                          : "bg-[#0F172A]/75 text-[#E2E8F0] ring-1 ring-[#334155] hover:bg-[#0F172A]"
                       }`}
                     >
                       <span>
