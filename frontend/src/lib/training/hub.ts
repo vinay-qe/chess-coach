@@ -15,6 +15,13 @@ import {
   normalizeSm2State,
   type Sm2State,
 } from "@/lib/training/sm2";
+import {
+  buildCanonicalRepertoireAndEvaluateGames,
+  isPlayedGameStudyChapter,
+  type CanonicalRepertoireSource,
+  type MasterMainlineCacheEntry,
+  type RawGameForRepertoireCheck,
+} from "@/lib/training/canonicalRepertoire";
 
 export interface PerfStat {
   games: number;
@@ -107,6 +114,10 @@ export interface MistakePuzzleItem {
   coachExplanation: string;
   evalBeforeAfter: string;
   solved: boolean;
+  /** Optional motif tag such as "opening_deviation" */
+  tacticalMotif?: string;
+  /** Optional cognitive failure cause such as "Hope Chess" | "Passive Drift" */
+  cognitiveCause?: string;
 }
 
 export const SMART_MEMORY_REVIEW_TOOLTIP =
@@ -125,15 +136,16 @@ export function getOpeningStageMeta(gate: number): {
   }
   if (gate === 1) {
     return {
-      label: "My Core Lines",
-      tooltip: "Openings you already play in your OTB and online games.",
+      label: "Canonical Repertoire",
+      tooltip:
+        "Verified opening lines from your Lichess Studies and Master Mainlines.",
     };
   }
   if (gate === 2) {
     return {
       label: "Tournament Gold",
       tooltip:
-        "Unlocked after playing this line cleanly with zero early mistakes in real games.",
+        "Unlocked after playing this canonical line cleanly with zero early deviations in real games.",
     };
   }
   return {
@@ -143,7 +155,12 @@ export function getOpeningStageMeta(gate: number): {
   };
 }
 
-export type OpeningSourceKind = "online" | "study" | "otb" | "warmup";
+export type OpeningSourceKind =
+  | "study"
+  | "master_mainline"
+  | "warmup"
+  | "online"
+  | "otb";
 
 export interface OpeningMasteryNode {
   id: string;
@@ -173,6 +190,18 @@ export interface OpeningMasteryNode {
   sourceKind?: OpeningSourceKind;
   sourceKinds?: OpeningSourceKind[];
   onlineSpeeds?: string[];
+  /** Explicit canonical provenance: Lichess Study, Master Mainline, or Saved Warm-Up */
+  canonicalSource?: CanonicalRepertoireSource;
+  /** Number of OTB/Online games where the player executed the full canonical branch cleanly */
+  verifiedCleanGames?: number;
+  verifiedOtbGames?: number;
+  verifiedOnlineGames?: number;
+  /** 1-indexed ply -> Study { ... } annotation on the canonical move */
+  stepComments?: Record<number, string>;
+  /** 1-indexed ply -> NAG glyph (!, !!, !?, etc.) on the canonical move */
+  stepNags?: Record<number, string>;
+  /** 1-indexed ply -> { playedUci: Study warning comment } for anti-pattern deviations */
+  deviationWarnings?: Record<number, Record<string, string>>;
 }
 
 export interface SavedWarmupLine {
@@ -189,11 +218,45 @@ const OTB_KEY = "aichess_otb_rating_v2";
 const SOLVED_MISTAKES_KEY = "aichess_solved_mistakes_v2";
 const OPENING_PROGRESS_KEY = "aichess_opening_progress_v2";
 const SAVED_WARMUP_LINES_KEY = "vyuham_saved_warmups_v1";
+const EXPLORER_MAINLINE_CACHE_KEY = "vyuham_explorer_mainlines_v1";
 const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
 
 export const SYNC_EVENT = "aichess:sync-updated";
 export const MISTAKES_EVENT = "aichess:mistakes-updated";
 export const OPENINGS_EVENT = "aichess:openings-updated";
+
+export function loadExplorerMainlinesCache(): Record<
+  string,
+  MasterMainlineCacheEntry
+> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(EXPLORER_MAINLINE_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, MasterMainlineCacheEntry>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveExplorerMainlineCacheEntry(
+  entry: MasterMainlineCacheEntry,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const map = loadExplorerMainlinesCache();
+    map[`${entry.eco.toUpperCase()}::${entry.color}`] = entry;
+    window.localStorage.setItem(
+      EXPLORER_MAINLINE_CACHE_KEY,
+      JSON.stringify(map),
+    );
+  } catch {
+    // ignore storage quota
+  }
+}
 
 export function loadCachedLichessSync(): LichessSyncPayload | null {
   if (typeof window === "undefined") return null;
@@ -358,7 +421,7 @@ function buildHandleTokens(handle?: string | null): string[] {
   const lower = handle.trim().toLowerCase();
   if (!lower) return [];
   const tokens = new Set<string>([lower]);
-  // Strip common suffixes like "chess" or trailing digits so "NagunVChess" also matches "NagunV" / "Nagun"
+  // Strip common suffixes like "chess" or trailing digits so "PlayerChess" also matches base name
   const withoutChess = lower.replace(/chess$/i, "").replace(/[_\-\d]+$/, "");
   if (withoutChess.length >= 4) tokens.add(withoutChess);
   const coreAlpha = withoutChess.replace(/[a-z]$/, "");
@@ -614,6 +677,48 @@ export function getMistakeQueue(options?: {
     }
   }
 
+  // 3. Route raw online & OTB game opening deviations against canonical repertoire nodes into Mistake Queue
+  const otbGames = loadSavedWorkbenchGames();
+  const rawGamesForEval = collectRawGamesForRepertoireCheck(
+    syncData,
+    otbGames,
+    studies,
+    handleTokens,
+  );
+  const canonicalEval = buildCanonicalRepertoireAndEvaluateGames({
+    studies,
+    rawGames: rawGamesForEval,
+    explorerCache: loadExplorerMainlinesCache(),
+  });
+  const existingPosKeys = new Set(
+    items.map((m) => `${m.fen.split(" ").slice(0, 4).join(" ")}::${m.playedUci}`),
+  );
+  for (const dev of canonicalEval.deviations) {
+    const posKey = `${dev.fen.split(" ").slice(0, 4).join(" ")}::${dev.playedUci}`;
+    if (existingPosKeys.has(posKey)) continue;
+    existingPosKeys.add(posKey);
+    items.push({
+      id: dev.id,
+      sourceGame: dev.sourceGame,
+      sourceType: dev.sourceType === "otb" ? "study" : "online",
+      sourceDetail: dev.sourceDetail ?? (dev.sourceType === "otb" ? "OTB" : "online"),
+      opening: dev.opening,
+      eco: dev.eco,
+      severity: dev.severity,
+      sideToMove: dev.sideToMove,
+      fen: dev.fen,
+      playedSan: dev.playedSan,
+      playedUci: dev.playedUci,
+      bestSan: dev.bestSan,
+      acceptedUci: dev.acceptedUci,
+      coachExplanation: dev.coachExplanation,
+      evalBeforeAfter: "Repertoire deviation",
+      solved: solved.has(dev.id),
+      tacticalMotif: dev.tacticalMotif,
+      cognitiveCause: dev.cognitiveCause,
+    });
+  }
+
   // Sort blunders first, then mistakes, then inaccuracies
   const rank = { blunder: 0, mistake: 1, inaccuracy: 2 };
   items.sort((a, b) => rank[a.severity] - rank[b.severity]);
@@ -719,29 +824,101 @@ export function removeSavedWarmupLineLocal(id: string): SavedWarmupLine[] {
   return next;
 }
 
-function trimPgnToPlies(rawPgn: string, maxPlies: number): string | null {
-  try {
-    const parsed = new Chess();
-    parsed.loadPgn(rawPgn);
-    if (parsed.getHeaders().FEN && parsed.getHeaders().FEN !== DEFAULT_POSITION) {
-      return null;
-    }
-    const moves = parsed.history();
-    if (moves.length < 4) return null;
-    const replay = new Chess();
-    for (const san of moves.slice(0, maxPlies)) {
-      replay.move(san);
-    }
-    return replay.pgn();
-  } catch {
-    return null;
+function collectRawGamesForRepertoireCheck(
+  syncData: LichessSyncPayload | null,
+  otbGames: ReturnType<typeof loadSavedWorkbenchGames>,
+  studies: StoredStudy[],
+  handleTokens: string[],
+): RawGameForRepertoireCheck[] {
+  const out: RawGameForRepertoireCheck[] = [];
+
+  for (const g of syncData?.recent_games ?? []) {
+    if (!g.pgn) continue;
+    out.push({
+      id: g.id,
+      sourceType: "online",
+      sourceLabel: `Lichess ${g.speed} vs ${g.opponent_name}`,
+      sourceDetail: g.speed,
+      playerColor: g.user_color,
+      eco: g.eco,
+      openingName: g.opening_name,
+      pgn: g.pgn,
+    });
   }
+
+  for (const g of otbGames) {
+    if (!g.pgn) continue;
+    const detectedColor =
+      detectUserSideInChapter(g.pgn, g.title, "white", handleTokens) ?? "white";
+    out.push({
+      id: g.id,
+      sourceType: "otb",
+      sourceLabel: `${g.title} (${g.white} vs ${g.black})`,
+      sourceDetail: "OTB",
+      playerColor: detectedColor,
+      pgn: g.pgn,
+    });
+  }
+
+  // Played-game Study chapters (e.g., OTB tournament archives with real player names or finished results)
+  // are evaluated as played OTB games for opening deviations & Explorer seeding, NEVER drilled as theory.
+  for (const st of studies) {
+    for (const ch of st.chapters ?? []) {
+      if (!ch.pgn || !isPlayedGameStudyChapter(st, ch)) continue;
+      const detectedColor =
+        detectUserSideInChapter(ch.pgn, ch.name, ch.orientation, handleTokens) ??
+        ch.orientation;
+      out.push({
+        id: `study-game-${st.local_id}-${ch.index}`,
+        sourceType: "otb",
+        sourceLabel: `${st.name} · ${ch.name}`,
+        sourceDetail: st.name,
+        playerColor: detectedColor,
+        eco: ch.eco,
+        openingName: ch.opening,
+        pgn: ch.pgn,
+      });
+    }
+  }
+
+  return out;
+}
+
+export function getMissingExplorerMainlineEcos(): Array<{
+  eco: string;
+  color: "white" | "black";
+  openingName: string;
+  gameCount: number;
+  seedMovesUci: string[];
+}> {
+  const syncData = loadCachedLichessSync();
+  const studies = loadStoredStudies();
+  const otbGames = loadSavedWorkbenchGames();
+  const handleTokens = buildHandleTokens(syncData?.username);
+  const rawGames = collectRawGamesForRepertoireCheck(
+    syncData,
+    otbGames,
+    studies,
+    handleTokens,
+  );
+  const evaluation = buildCanonicalRepertoireAndEvaluateGames({
+    studies,
+    rawGames,
+    explorerCache: loadExplorerMainlinesCache(),
+  });
+  return evaluation.missingExplorerEcos;
 }
 
 /**
- * Dynamically builds Gated Opening Mastery nodes from the user's own synced Lichess games,
- * imported Lichess studies, saved OTB scoresheets, and saved warm-up branches.
- * Zero hardcoded openings or percentages!
+ * Dynamically builds Canonical Gated Opening Mastery nodes strictly from:
+ *  1) Imported Lichess Studies & Coach-Pinned PGN chapters (preserving `{ ... }` comments & NAGs)
+ *  2) Verified Master Mainlines (explorer.lichess.org/masters) for ECO codes where the player
+ *     has >= 2 games and no imported Study yet
+ *  3) Explicitly saved Pre-Round Warm-Up lines
+ *
+ * Raw synced Lichess, Chess.com, and OTB game moves are NEVER inserted into `opening_nodes`;
+ * instead they are evaluated for opening deviations (routed to Mistake Queue) and clean
+ * execution counts (`verifiedCleanGames`).
  */
 export function loadOpeningMastery(): OpeningMasteryNode[] {
   const syncData = loadCachedLichessSync();
@@ -749,110 +926,27 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
   const otbGames = loadSavedWorkbenchGames();
   const savedWarmups = loadSavedWarmupLines();
   const progressMap = readOpeningProgressMap();
+  const handleTokens = buildHandleTokens(syncData?.username);
   const nowMs = Date.now();
 
-  const candidates = new Map<
-    string,
-    {
-      eco: string;
-      name: string;
-      color: "white" | "black";
-      pgn: string;
-      sourceGames: number;
-      studyId?: string;
-      sources: Set<OpeningSourceKind>;
-      onlineSpeeds: Set<string>;
-    }
-  >();
-
-  // 1. From user's imported studies
-  for (const st of studies) {
-    for (const ch of st.chapters) {
-      if (!ch.opening && !ch.eco) continue;
-      const trimmed = trimPgnToPlies(ch.pgn, 16);
-      if (!trimmed) continue;
-      const eco = ch.eco ?? "REP";
-      const name = ch.opening ?? ch.name;
-      const key = `${eco}::${name}::${ch.orientation}`;
-      const existing = candidates.get(key);
-      if (existing) {
-        existing.sourceGames += 1;
-        existing.sources.add("study");
-        if (!existing.studyId && st.lichess_study_id) {
-          existing.studyId = st.lichess_study_id;
-        }
-      } else {
-        candidates.set(key, {
-          eco,
-          name,
-          color: ch.orientation,
-          pgn: trimmed,
-          sourceGames: 1,
-          studyId: st.lichess_study_id ?? undefined,
-          sources: new Set<OpeningSourceKind>(["study"]),
-          onlineSpeeds: new Set<string>(),
-        });
-      }
-    }
-  }
-
-  // 2. From user's synced Lichess recent games
-  for (const g of syncData?.recent_games ?? []) {
-    if (!g.opening_name || !g.pgn) continue;
-    const trimmed = trimPgnToPlies(g.pgn, 14);
-    if (!trimmed) continue;
-    const eco = g.eco ?? "OPN";
-    const key = `${eco}::${g.opening_name}::${g.user_color}`;
-    const existing = candidates.get(key);
-    if (existing) {
-      existing.sourceGames += 1;
-      existing.sources.add("online");
-      if (g.speed) existing.onlineSpeeds.add(g.speed);
-    } else {
-      candidates.set(key, {
-        eco,
-        name: g.opening_name,
-        color: g.user_color,
-        pgn: trimmed,
-        sourceGames: 1,
-        sources: new Set<OpeningSourceKind>(["online"]),
-        onlineSpeeds: new Set<string>(g.speed ? [g.speed] : []),
-      });
-    }
-  }
-
-  // 3. From user's saved OTB scoresheets
-  for (const g of otbGames) {
-    const trimmed = trimPgnToPlies(g.pgn, 14);
-    if (!trimmed) continue;
-    const key = `OTB::${g.title}::white`;
-    const existing = candidates.get(key);
-    if (existing) {
-      existing.sources.add("otb");
-    } else {
-      candidates.set(key, {
-        eco: "OTB",
-        name: g.title,
-        color: "white",
-        pgn: trimmed,
-        sourceGames: 1,
-        sources: new Set<OpeningSourceKind>(["otb"]),
-        onlineSpeeds: new Set<string>(),
-      });
-    }
-  }
-
-  const sorted = Array.from(candidates.entries()).sort(
-    (a, b) => b[1].sourceGames - a[1].sourceGames,
+  const rawGames = collectRawGamesForRepertoireCheck(
+    syncData,
+    otbGames,
+    studies,
+    handleTokens,
   );
+  const evaluation = buildCanonicalRepertoireAndEvaluateGames({
+    studies,
+    rawGames,
+    explorerCache: loadExplorerMainlinesCache(),
+  });
 
-  // Build progressive stages: first 4 lines are unlocked My Core Lines / Tournament Gold; subsequent Master & Club Extensions unlock once a line reaches >=85% Gold.
   const nodes: OpeningMasteryNode[] = [];
   const seenIds = new Set<string>();
   let goldCount = 0;
 
-  sorted.slice(0, 8).forEach(([key, item], idx) => {
-    const id = `op-${key.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
+  evaluation.candidates.slice(0, 10).forEach((item, idx) => {
+    const id = item.id;
     seenIds.add(id);
     const sm2 = normalizeSm2State(progressMap[id]);
     const masteryPct = sm2.bestPct;
@@ -862,30 +956,12 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
     const requiredGolds = gate === 1 ? 0 : gate === 2 ? 0 : 1;
     const locked = goldCount < requiredGolds;
     const stage = getOpeningStageMeta(gate);
-    const sourceKinds = Array.from(item.sources);
-    const onlineSpeeds = Array.from(item.onlineSpeeds);
-    const primarySource: OpeningSourceKind = item.sources.has("study")
-      ? "study"
-      : item.sources.has("online")
-        ? "online"
-        : "otb";
-
-    const sourceUnit =
-      sourceKinds.length > 1
-        ? item.sourceGames === 1
-          ? "source"
-          : "games & study"
-        : primarySource === "study"
-          ? item.sourceGames === 1
-            ? "study chapter"
-            : "study chapters"
-          : primarySource === "online"
-            ? item.sourceGames === 1
-              ? "online game"
-              : "online games"
-            : item.sourceGames === 1
-              ? "OTB game"
-              : "OTB games";
+    const verifiedText =
+      item.verifiedCleanGames > 0
+        ? `Verified in ${item.verifiedCleanGames} OTB/Online ${item.verifiedCleanGames === 1 ? "game" : "games"}`
+        : item.playedGamesInEco > 0
+          ? `0 clean executions (${item.playedGamesInEco} ${item.playedGamesInEco === 1 ? "game" : "games"} played)`
+          : "Verified in 0 OTB/Online games";
 
     nodes.push({
       id,
@@ -893,9 +969,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       name: item.name,
       color: item.color,
       gate,
-      gateTitle: locked
-        ? `${stage.label} · Locked`
-        : `${stage.label} · ${item.sourceGames} ${sourceUnit}`,
+      gateTitle: locked ? `${stage.label} · Locked` : verifiedText,
       masteryPct,
       drilledCount: sm2.drilledCount,
       correctCount: sm2.correctCount,
@@ -908,20 +982,26 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       lastResponseMs: sm2.lastResponseMs,
       updatedAt: sm2.updatedAt,
       isDue: !locked && isNodeDue(sm2, nowMs),
-      sourceGames: item.sourceGames,
+      sourceGames: item.playedGamesInEco || 1,
       locked,
       unlockRequirement: locked
-        ? "Reach ≥85% Tournament Gold on a Core Line to unlock Master & Club Extensions."
+        ? "Reach ≥85% Tournament Gold on a Canonical Repertoire line to unlock Master & Club Extensions."
         : undefined,
-      keyLinePgn: item.pgn,
+      keyLinePgn: item.pgnLine,
       studyId: item.studyId,
-      sourceKind: primarySource,
-      sourceKinds,
-      onlineSpeeds,
+      sourceKind: item.canonicalSource,
+      sourceKinds: [item.canonicalSource],
+      canonicalSource: item.canonicalSource,
+      verifiedCleanGames: item.verifiedCleanGames,
+      verifiedOtbGames: item.verifiedOtbGames,
+      verifiedOnlineGames: item.verifiedOnlineGames,
+      stepComments: item.stepComments,
+      stepNags: item.stepNags,
+      deviationWarnings: item.deviationWarnings,
     });
   });
 
-  // 4. Append user-saved Warm-Up branches (always unlocked Gate 1 for tournament readiness)
+  // Append user-saved Warm-Up branches (always unlocked Gate 1 for tournament readiness)
   for (const w of savedWarmups) {
     if (seenIds.has(w.id)) continue;
     seenIds.add(w.id);
@@ -932,7 +1012,7 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       name: w.name,
       color: w.color,
       gate: 1,
-      gateTitle: "Saved Warm-Up · Tournament Prep",
+      gateTitle: "Verified in 0 OTB/Online games · Pre-Round Warm-Up",
       masteryPct: sm2.bestPct,
       drilledCount: sm2.drilledCount,
       correctCount: sm2.correctCount,
@@ -951,6 +1031,8 @@ export function loadOpeningMastery(): OpeningMasteryNode[] {
       isWarmupSaved: true,
       sourceKind: "warmup",
       sourceKinds: ["warmup"],
+      canonicalSource: "warmup",
+      verifiedCleanGames: 0,
     });
   }
 

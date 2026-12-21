@@ -320,7 +320,7 @@ export function ImportScanModal({
                     type="text"
                     value={eventTitle}
                     onChange={(e) => setEventTitle(e.target.value)}
-                    placeholder="e.g. Hart House Open · R1"
+                    placeholder="Tournament name & round"
                     className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
                 </div>
@@ -395,7 +395,7 @@ export function ImportScanModal({
                   rows={4}
                   value={movesText}
                   onChange={(e) => setMovesText(e.target.value)}
-                  placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6..."
+                  placeholder="Enter SAN moves from scoresheet…"
                   className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                 />
               </div>

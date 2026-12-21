@@ -342,13 +342,20 @@ export default function MistakeQueuePage() {
 
                 {/* Played Blunder Strip */}
                 <div className="mx-auto mt-4 flex max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3.5 py-2.5 text-xs">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-bold text-[#F8FAFC]">
                       {formatFigurineSan(current.playedSan)}
                     </span>
                     <span className="font-bold capitalize text-[#F87171]">
-                      {current.severity}
+                      {current.tacticalMotif === "opening_deviation"
+                        ? "Opening Deviation"
+                        : current.severity}
                     </span>
+                    {current.cognitiveCause && (
+                      <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
+                        {current.cognitiveCause}
+                      </span>
+                    )}
                     {current.evalBeforeAfter && (
                       <span className="font-mono text-[11px] text-[#94A3B8]">
                         ({current.evalBeforeAfter})

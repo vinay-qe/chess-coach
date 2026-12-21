@@ -56,44 +56,12 @@ interface ActiveDrillTarget {
   isWarmupSaved?: boolean;
   opponent?: string;
   matchedNodeId?: string;
+  canonicalSource?: "study" | "master_mainline" | "warmup";
+  verifiedCleanGames?: number;
+  stepComments?: Record<number, string>;
+  stepNags?: Record<number, string>;
+  deviationWarnings?: Record<number, Record<string, string>>;
 }
-
-const WARMUP_PRESETS: Array<{
-  label: string;
-  eco: string;
-  name: string;
-  color: "white" | "black";
-  moves: string;
-}> = [
-  {
-    label: "Italian (C50)",
-    eco: "C50",
-    name: "Italian Game: Giuoco Piano",
-    color: "white",
-    moves: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+",
-  },
-  {
-    label: "Sicilian Najdorf (B90)",
-    eco: "B90",
-    name: "Sicilian Defense: Najdorf",
-    color: "black",
-    moves: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3",
-  },
-  {
-    label: "QGD Orthodox (D37)",
-    eco: "D37",
-    name: "Queen's Gambit Declined",
-    color: "white",
-    moves: "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7 Bf4 O-O e3",
-  },
-  {
-    label: "Caro-Kann Classical (B18)",
-    eco: "B18",
-    name: "Caro-Kann Defense: Classical",
-    color: "black",
-    moves: "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6",
-  },
-];
 
 function parseOpeningSteps(pgn: string): DrillStep[] {
   const parsed = new Chess();
@@ -135,14 +103,14 @@ export default function OpeningTreePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"due" | "gate">("due");
   const [sourceFilter, setSourceFilter] = useState<
-    "all" | "online" | "study" | "otb"
+    "all" | "study" | "master_mainline" | "warmup"
   >("all");
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpec, setWarmupSpec] = useState<WarmupSpec | null>(null);
   const [warmupError, setWarmupError] = useState<string | null>(null);
   const [quickWarmupOpen, setQuickWarmupOpen] = useState(false);
-  const [draftEco, setDraftEco] = useState("C50");
+  const [draftEco, setDraftEco] = useState("");
   const [draftName, setDraftName] = useState("");
   const [draftMoves, setDraftMoves] = useState("");
   const [draftColor, setDraftColor] = useState<"white" | "black">("white");
@@ -166,8 +134,13 @@ export default function OpeningTreePage() {
     san: string;
   } | null>(null);
   const [feedback, setFeedback] = useState<string>(
-    "Play your repertoire moves on the board — the opponent replies automatically.",
+    "Play your canonical repertoire moves on the board — the opponent replies automatically.",
   );
+  const [studyWarning, setStudyWarning] = useState<{
+    kind: "warning" | "note";
+    title: string;
+    body: string;
+  } | null>(null);
   const [lastOutcome, setLastOutcome] = useState<{
     outcome: Sm2ReviewOutcome;
     avgResponseMs: number | null;
@@ -210,6 +183,7 @@ export default function OpeningTreePage() {
       setStepMissed(false);
       setHintMove(null);
       setLastOutcome(null);
+      setStudyWarning(null);
       setFeedback(
         color === "white"
           ? `Drilling ${label} as White — play move 1.`
@@ -393,23 +367,29 @@ export default function OpeningTreePage() {
   }, [nodes, sortMode]);
 
   const nodeMatchesSource = useCallback(
-    (node: OpeningMasteryNode, kind: "online" | "study" | "otb"): boolean => {
-      if (node.sourceKinds && node.sourceKinds.length > 0) {
-        return node.sourceKinds.includes(kind);
-      }
-      if (node.sourceKind) return node.sourceKind === kind;
-      if (kind === "study") return Boolean(node.studyId);
-      if (kind === "otb") return node.eco === "OTB";
-      return !node.isWarmupSaved && !node.studyId && node.eco !== "OTB";
+    (
+      node: OpeningMasteryNode,
+      kind: "study" | "master_mainline" | "warmup",
+    ): boolean => {
+      const resolved =
+        node.canonicalSource ??
+        (node.isWarmupSaved
+          ? "warmup"
+          : node.studyId || node.sourceKind === "study"
+            ? "study"
+            : "master_mainline");
+      return resolved === kind;
     },
     [],
   );
 
   const sourceCounts = useMemo(
     () => ({
-      online: nodes.filter((n) => nodeMatchesSource(n, "online")).length,
       study: nodes.filter((n) => nodeMatchesSource(n, "study")).length,
-      otb: nodes.filter((n) => nodeMatchesSource(n, "otb")).length,
+      master_mainline: nodes.filter((n) =>
+        nodeMatchesSource(n, "master_mainline"),
+      ).length,
+      warmup: nodes.filter((n) => nodeMatchesSource(n, "warmup")).length,
     }),
     [nodeMatchesSource, nodes],
   );
@@ -447,6 +427,11 @@ export default function OpeningTreePage() {
         isWarmupSaved: Boolean(matched),
         opponent: warmupSpec.opponent,
         matchedNodeId: matched?.id,
+        canonicalSource: matched?.canonicalSource ?? "warmup",
+        verifiedCleanGames: matched?.verifiedCleanGames ?? 0,
+        stepComments: matched?.stepComments,
+        stepNags: matched?.stepNags,
+        deviationWarnings: matched?.deviationWarnings,
       };
     }
     if (!activeNode) return null;
@@ -461,6 +446,11 @@ export default function OpeningTreePage() {
       studyId: activeNode.studyId,
       isWarmupMode: false,
       isWarmupSaved: activeNode.isWarmupSaved,
+      canonicalSource: activeNode.canonicalSource,
+      verifiedCleanGames: activeNode.verifiedCleanGames ?? 0,
+      stepComments: activeNode.stepComments,
+      stepNags: activeNode.stepNags,
+      deviationWarnings: activeNode.deviationWarnings,
     };
   }, [activeNode, nodes, warmupSpec]);
 
@@ -553,6 +543,11 @@ export default function OpeningTreePage() {
           keyLinePgn: target.keyLinePgn,
           studyId: target.studyId,
           isWarmupSaved: target.isWarmupMode ? true : target.isWarmupSaved,
+          canonicalSource: target.canonicalSource,
+          verifiedCleanGames: target.verifiedCleanGames,
+          stepComments: target.stepComments,
+          stepNags: target.stepNags,
+          deviationWarnings: target.deviationWarnings,
         },
         accuracyPct: pct,
         avgResponseMs,
@@ -646,6 +641,18 @@ export default function OpeningTreePage() {
         setHintMove(null);
         setStepIdx(nextStep);
 
+        const moveComment = activeTarget.stepComments?.[expected.ply];
+        const moveNag = activeTarget.stepNags?.[expected.ply] ?? "";
+        if (moveComment) {
+          setStudyWarning({
+            kind: "note",
+            title: `Study Note · ${formatMoveNumberPrefix(expected.ply)}${formatFigurineSan(expected.san)}${moveNag}`,
+            body: moveComment,
+          });
+        } else {
+          setStudyWarning(null);
+        }
+
         // Silently ensure ad-hoc warm-up lines are persisted in background on move 1.
         if (activeTarget.isWarmupMode && !activeTarget.isWarmupSaved && nextHits === 1) {
           saveWarmupLineLocal({
@@ -661,7 +668,7 @@ export default function OpeningTreePage() {
           finalizeDrill(nextHits, activeTarget);
         } else {
           setFeedback(
-            `✓ ${formatFigurineSan(expected.san)} — opponent replying…`,
+            `✓ ${formatFigurineSan(expected.san)}${moveNag} — opponent replying…`,
           );
         }
         return;
@@ -670,7 +677,49 @@ export default function OpeningTreePage() {
       setStepMissed(true);
       setSessionStreak(0);
       setSyncToken((t) => t + 1);
-      setFeedback("Off-repertoire move — try again or click Hint.");
+
+      // Check for Study { ... } anti-pattern warning for this specific deviation or canonical move note
+      let playedSanLabel = `${orig}→${dest}`;
+      try {
+        const probe = new Chess(expected.fenBefore);
+        const attempted = probe.move({ from: orig, to: dest, promotion: "q" });
+        if (attempted?.san) playedSanLabel = formatFigurineSan(attempted.san);
+      } catch {
+        // fallback to coordinate pair
+      }
+
+      const plyWarnings = activeTarget.deviationWarnings?.[expected.ply];
+      const specificWarning =
+        plyWarnings?.[uci] ??
+        (plyWarnings
+          ? Object.entries(plyWarnings).find(([k]) => k.startsWith(uci))?.[1]
+          : undefined);
+      const canonicalComment = activeTarget.stepComments?.[expected.ply];
+
+      if (specificWarning) {
+        setStudyWarning({
+          kind: "warning",
+          title: `Study Anti-Pattern Warning · Avoid ${playedSanLabel}`,
+          body: specificWarning,
+        });
+        setFeedback(
+          `Off-repertoire move (${playedSanLabel}) — review the Study warning below or click Hint.`,
+        );
+      } else if (canonicalComment) {
+        setStudyWarning({
+          kind: "warning",
+          title: `Study Guidance · Stay on your ${activeTarget.eco} line`,
+          body: canonicalComment,
+        });
+        setFeedback(
+          `Off-repertoire move (${playedSanLabel}) — check the Study note below or click Hint.`,
+        );
+      } else {
+        setStudyWarning(null);
+        setFeedback(
+          `Off-repertoire move (${playedSanLabel}) — play your canonical ${activeTarget.eco} move or click Hint.`,
+        );
+      }
     },
     [
       activeTarget,
@@ -684,20 +733,6 @@ export default function OpeningTreePage() {
     ],
   );
 
-  const launchPresetWarmup = (preset: (typeof WARMUP_PRESETS)[number]) => {
-    const qs = new URLSearchParams();
-    qs.set("eco", preset.eco);
-    qs.set("moves", preset.moves);
-    qs.set("color", preset.color);
-    qs.set("name", preset.name);
-    if (draftOpponent.trim()) qs.set("opponent", draftOpponent.trim());
-    const parsed = parseWarmupQuery(qs, nodes);
-    if (parsed.kind === "ok") {
-      setQuickWarmupOpen(false);
-      activateWarmupSpec(parsed.spec, { syncUrl: true });
-    }
-  };
-
   const handleLaunchQuickWarmup = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftMoves.trim()) {
@@ -709,7 +744,9 @@ export default function OpeningTreePage() {
         selectOpeningNode(dueNode, { clearWarmupUrl: true });
         return;
       }
-      launchPresetWarmup(WARMUP_PRESETS[0]);
+      setWarmupError(
+        "Enter SAN or UCI moves (or import a Lichess Repertoire Study first).",
+      );
       return;
     }
 
@@ -938,16 +975,22 @@ export default function OpeningTreePage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {WARMUP_PRESETS.map((preset) => (
-                  <button
-                    key={preset.eco}
-                    type="button"
-                    onClick={() => launchPresetWarmup(preset)}
-                    className="rounded-lg border border-[#F59E0B]/35 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B] hover:bg-[#334155] hover:text-[#FBBF24]"
-                  >
-                    ⚡ {preset.label}
-                  </button>
-                ))}
+                {nodes
+                  .filter((n) => !n.locked)
+                  .slice(0, 4)
+                  .map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        setQuickWarmupOpen(false);
+                        selectOpeningNode(n, { clearWarmupUrl: true });
+                      }}
+                      className="rounded-lg border border-[#F59E0B]/35 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B] hover:bg-[#334155] hover:text-[#FBBF24]"
+                    >
+                      ⚡ {n.eco} · {n.name}
+                    </button>
+                  ))}
               </div>
             </div>
 
@@ -967,7 +1010,7 @@ export default function OpeningTreePage() {
                   type="text"
                   value={draftEco}
                   onChange={(e) => setDraftEco(e.target.value)}
-                  placeholder="C50"
+                  placeholder="ECO code"
                   maxLength={6}
                   className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs uppercase text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
@@ -984,7 +1027,7 @@ export default function OpeningTreePage() {
                   type="text"
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
-                  placeholder="Italian Game: Giuoco Piano"
+                  placeholder="Opening or variation name"
                   className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
@@ -1036,7 +1079,7 @@ export default function OpeningTreePage() {
                   type="text"
                   value={draftMoves}
                   onChange={(e) => setDraftMoves(e.target.value)}
-                  placeholder="e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6"
+                  placeholder="Paste SAN or UCI moves…"
                   className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 />
               </div>
@@ -1136,16 +1179,17 @@ export default function OpeningTreePage() {
         {!activeTarget ? (
           <section className="rounded-2xl border border-[#334155] bg-[#1E293B] px-6 py-14 text-center shadow-2xs">
             <h2 className="text-lg font-bold text-[#F8FAFC]">
-              No opening repertoire gates built yet
+              No canonical opening repertoire lines yet
             </h2>
             <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-[#94A3B8]">
-              Your gated opening tree is generated dynamically from your synced
-              Lichess games, imported Lichess studies, recorded OTB scoresheets,
-              or any targeted{" "}
+              Opening drills are seeded strictly from your imported{" "}
+              <strong className="text-[#E2E8F0]">Lichess Studies</strong>, verified{" "}
+              <strong className="text-[#E2E8F0]">Master Mainlines</strong> (for ECOs
+              with 2+ games), or targeted{" "}
               <code className="rounded bg-[#0F172A] px-1 py-0.5 text-xs">
                 ?eco=&amp;moves=
               </code>{" "}
-              warm-up line.
+              warm-ups — so raw game blunders never pollute your drills.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -1162,10 +1206,10 @@ export default function OpeningTreePage() {
                 Import Lichess Study →
               </Link>
               <Link
-                href="/games"
+                href="/mistakes"
                 className="rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
               >
-                View Games
+                Review Mistake Queue
               </Link>
             </div>
           </section>
@@ -1210,10 +1254,18 @@ export default function OpeningTreePage() {
                   {(
                     [
                       { id: "all", label: `All (${nodes.length})` },
-                      { id: "online", label: `Online (${sourceCounts.online})` },
-                      { id: "study", label: `Studies (${sourceCounts.study})` },
-                      ...(sourceCounts.otb > 0
-                        ? [{ id: "otb" as const, label: `OTB (${sourceCounts.otb})` }]
+                      { id: "study", label: `Lichess Study (${sourceCounts.study})` },
+                      {
+                        id: "master_mainline",
+                        label: `Master Mainline (${sourceCounts.master_mainline})`,
+                      },
+                      ...(sourceCounts.warmup > 0
+                        ? [
+                            {
+                              id: "warmup" as const,
+                              label: `Warm-Up (${sourceCounts.warmup})`,
+                            },
+                          ]
                         : []),
                     ] as const
                   ).map((chip) => (
@@ -1236,7 +1288,7 @@ export default function OpeningTreePage() {
               {filteredSortedNodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
                   {sourceFilter !== "all"
-                    ? `No opening lines from ${sourceFilter === "online" ? "online games" : sourceFilter === "study" ? "studies" : "OTB scoresheets"} yet.`
+                    ? `No canonical lines from ${sourceFilter === "study" ? "Lichess Studies" : sourceFilter === "master_mainline" ? "Master Mainlines" : "Saved Warm-Ups"} yet.`
                     : "Your warm-up line is automatically saved as you practice."}
                 </div>
               ) : (
@@ -1248,13 +1300,14 @@ export default function OpeningTreePage() {
                         warmupSpec.id === node.id;
                   const isGold = !node.locked && node.masteryPct >= 85;
                   const dueMeta = formatDueLabel(node);
-                  const hasStudy = nodeMatchesSource(node, "study");
-                  const hasOnline = nodeMatchesSource(node, "online");
-                  const hasOtb = nodeMatchesSource(node, "otb");
-                  const onlineSpeedLabel =
-                    node.onlineSpeeds && node.onlineSpeeds.length === 1
-                      ? `Online · ${node.onlineSpeeds[0].charAt(0).toUpperCase() + node.onlineSpeeds[0].slice(1)}`
-                      : "Online";
+                  const isStudySource = nodeMatchesSource(node, "study");
+                  const isMasterSource = nodeMatchesSource(node, "master_mainline");
+                  const isWarmupSource =
+                    nodeMatchesSource(node, "warmup") || Boolean(node.isWarmupSaved);
+                  const verifiedCount = node.verifiedCleanGames ?? 0;
+                  const verifiedSublabel = node.unlockRequirement
+                    ? node.unlockRequirement
+                    : `Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`;
                   return (
                     <div
                       key={node.id}
@@ -1284,23 +1337,18 @@ export default function OpeningTreePage() {
                             <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#CBD5E1]">
                               {node.eco} · {node.color}
                             </span>
-                            {hasOnline && (
-                              <span className="rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
-                                {onlineSpeedLabel}
+                            {isStudySource && (
+                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/40">
+                                Lichess Study
                               </span>
                             )}
-                            {hasStudy && (
-                              <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-300 ring-1 ring-violet-400/35">
-                                Study
+                            {isMasterSource && (
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 ring-1 ring-sky-400/40">
+                                Master Mainline
                               </span>
                             )}
-                            {hasOtb && (
-                              <span className="rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                                OTB
-                              </span>
-                            )}
-                            {node.isWarmupSaved && (
-                              <span className="rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                            {isWarmupSource && (
+                              <span className="rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
                                 Warm-Up
                               </span>
                             )}
@@ -1346,7 +1394,7 @@ export default function OpeningTreePage() {
                           {node.name}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
-                          {node.unlockRequirement ?? node.gateTitle}
+                          {verifiedSublabel}
                         </p>
 
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
@@ -1536,6 +1584,25 @@ export default function OpeningTreePage() {
                     <div className="rounded-xl bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs font-medium text-[#F8FAFC] ring-1 ring-[#F59E0B]/35">
                       <p>{feedback}</p>
                     </div>
+
+                    {studyWarning && (
+                      <div
+                        role="alert"
+                        className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                          studyWarning.kind === "warning"
+                            ? "border-rose-500/45 bg-rose-950/35 text-rose-100"
+                            : "border-emerald-500/40 bg-emerald-950/30 text-emerald-100"
+                        }`}
+                      >
+                        <p className="font-bold text-[#F8FAFC]">
+                          {studyWarning.kind === "warning" ? "⚠ " : "💡 "}
+                          {studyWarning.title}
+                        </p>
+                        <p className="mt-0.5 text-[#E2E8F0]">
+                          {studyWarning.body}
+                        </p>
+                      </div>
+                    )}
 
                     {/* Compact review schedule line when drilling an existing node */}
                     {activeTargetSm2Node && (

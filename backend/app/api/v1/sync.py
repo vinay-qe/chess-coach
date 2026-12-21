@@ -17,6 +17,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import current_user
+from app.api.v1.repertoire import (
+    EvaluateGameItem,
+    OpeningDeviationRecord,
+    evaluate_games_against_canonical_repertoire,
+    fetch_user_canonical_nodes_supabase,
+    persist_deviations_and_clean_counts_supabase,
+)
 from app.core.config import get_settings
 from app.core.security import AuthUser
 
@@ -68,6 +75,8 @@ class SyncGamesResponse(BaseModel):
     etags: dict[str, str]
     games: list[SyncedGameRecord]
     errors: list[str]
+    opening_deviations: list[OpeningDeviationRecord] = Field(default_factory=list)
+    verified_clean_counts: dict[str, int] = Field(default_factory=dict)
 
 
 def compute_canonical_hash(
@@ -458,12 +467,16 @@ async def _upsert_games_supabase(
     client: httpx.AsyncClient,
     user: AuthUser,
     games: list[SyncedGameRecord],
-) -> int:
-    """Upsert games with ON CONFLICT (user_id, canonical_hash) DO NOTHING via PostgREST."""
+) -> tuple[int, dict[str, str]]:
+    """Upsert games with ON CONFLICT (user_id, canonical_hash) DO NOTHING via PostgREST.
+
+    Returns (inserted_count, canonical_hash_to_game_id). Raw synced games are NEVER inserted
+    into `opening_nodes`.
+    """
     settings = get_settings()
     api_key = settings.supabase_service_role_key or settings.supabase_anon_key
     if not settings.supabase_url or not api_key or not games:
-        return 0
+        return 0, {}
 
     rows = [
         {
@@ -496,8 +509,15 @@ async def _upsert_games_supabase(
     )
     if resp.is_success:
         data = resp.json()
-        return len(data) if isinstance(data, list) else len(rows)
-    return 0
+        if isinstance(data, list):
+            id_map = {
+                str(r["canonical_hash"]): str(r["id"])
+                for r in data
+                if isinstance(r, dict) and r.get("canonical_hash") and r.get("id")
+            }
+            return len(data), id_map
+        return len(rows), {}
+    return 0, {}
 
 
 @router.post("/games", response_model=SyncGamesResponse)
@@ -558,8 +578,43 @@ async def sync_games(
         _CHESSCOM_ETAG_CACHE.update(etags)
 
         unique_games, batch_dupes = deduplicate_games(all_games)
-        inserted = await _upsert_games_supabase(client, user, unique_games)
+        inserted, hash_to_game_id = await _upsert_games_supabase(client, user, unique_games)
         db_dupes = max(0, len(unique_games) - inserted) if inserted > 0 else 0
+
+        # Canonical Repertoire Separation: evaluate synced games against active canonical
+        # opening_nodes (Study / Master Mainline) ONLY — route deviations to public.mistakes
+        # and increment verified_clean_games on cleanly executed branches.
+        opening_deviations: list[OpeningDeviationRecord] = []
+        verified_clean_counts: dict[str, int] = {}
+        try:
+            canonical_nodes = await fetch_user_canonical_nodes_supabase(client, user)
+            if canonical_nodes:
+                eval_items = [
+                    EvaluateGameItem(
+                        game_id=hash_to_game_id.get(g.canonical_hash),
+                        external_id=g.external_id,
+                        canonical_hash=g.canonical_hash,
+                        pgn_text=g.pgn_text,
+                        player_color=g.player_color,
+                        eco_code=g.eco_code,
+                        opening_name=g.opening_name,
+                    )
+                    for g in unique_games
+                    if g.player_color in ("white", "black")
+                ]
+                opening_deviations, verified_clean_counts = evaluate_games_against_canonical_repertoire(
+                    games=eval_items,
+                    canonical_nodes=canonical_nodes,
+                )
+                if opening_deviations or verified_clean_counts:
+                    await persist_deviations_and_clean_counts_supabase(
+                        client,
+                        user,
+                        deviations=opening_deviations,
+                        clean_counts=verified_clean_counts,
+                    )
+        except httpx.HTTPError:
+            pass
 
     return SyncGamesResponse(
         fetched=len(all_games),
@@ -571,4 +626,6 @@ async def sync_games(
         etags=etags,
         games=unique_games,
         errors=errors,
+        opening_deviations=opening_deviations,
+        verified_clean_counts=verified_clean_counts,
     )

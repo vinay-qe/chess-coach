@@ -64,6 +64,8 @@ export interface ImportedStudyData {
 export interface StoredStudy extends ImportedStudyData {
   local_id: string;
   imported_at: string;
+  /** Optional explicit override: true = pin as canonical Opening Repertoire, false = game-review archive only. */
+  is_repertoire?: boolean;
 }
 
 export interface ChapterDrillStats {

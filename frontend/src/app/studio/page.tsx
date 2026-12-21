@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -27,7 +28,6 @@ import {
   type StoredStudy,
 } from "@/lib/chess/studies";
 import {
-  SAMPLE_GAMES,
   formatFigurineSan,
   getMaterialDiff,
   isPromotionMove,
@@ -2137,31 +2137,40 @@ export default function StudioPage() {
 
                 <div className="space-y-2 pt-2">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                    Model Games
+                    Open From Your Library
                   </p>
-                  {SAMPLE_GAMES.map((sample) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      onClick={() => {
-                        setImportInput(sample.pgn);
-                        void handleImportText(sample.pgn);
-                      }}
-                      className="flex w-full items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2.5 text-left hover:border-[#F59E0B]"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                          {sample.title}
-                        </p>
-                        <p className="truncate text-[11px] text-[#94A3B8]">
-                          {sample.subtitle}
-                        </p>
-                      </div>
-                      <span className="ml-2 shrink-0 text-xs font-semibold text-[#FBBF24]">
-                        Open →
-                      </span>
-                    </button>
-                  ))}
+                  <Link
+                    href="/games"
+                    className="flex w-full items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2.5 text-left hover:border-[#F59E0B]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                        Games Ledger
+                      </p>
+                      <p className="truncate text-[11px] text-[#94A3B8]">
+                        Load any synced online or OTB game
+                      </p>
+                    </div>
+                    <span className="ml-2 shrink-0 text-xs font-semibold text-[#FBBF24]">
+                      Open →
+                    </span>
+                  </Link>
+                  <Link
+                    href="/studies"
+                    className="flex w-full items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2.5 text-left hover:border-[#F59E0B]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                        Studies &amp; Notebooks
+                      </p>
+                      <p className="truncate text-[11px] text-[#94A3B8]">
+                        Open any imported study chapter
+                      </p>
+                    </div>
+                    <span className="ml-2 shrink-0 text-xs font-semibold text-[#FBBF24]">
+                      Open →
+                    </span>
+                  </Link>
                 </div>
               </div>
             )}

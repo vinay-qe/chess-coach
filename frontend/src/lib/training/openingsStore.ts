@@ -1,9 +1,11 @@
 "use client";
 
 import { Chess, DEFAULT_POSITION } from "chess.js";
+import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import {
   appendDrillEvent,
+  deleteOpeningRecords,
   getAllOpeningRecords,
   getOfflineCacheSummary,
   getPendingDrillEvents,
@@ -13,8 +15,14 @@ import {
   type OfflineDrillEvent,
 } from "@/lib/storage/offlineDb";
 import {
+  isLegacyUnverifiedOpeningRecord,
+  type CanonicalRepertoireSource,
+} from "@/lib/training/canonicalRepertoire";
+import {
+  getMissingExplorerMainlineEcos,
   loadOpeningMastery,
   readOpeningProgressMap,
+  saveExplorerMainlineCacheEntry,
   saveWarmupLineLocal,
   writeOpeningProgressMap,
   type OpeningMasteryNode,
@@ -85,6 +93,9 @@ function nodeToCachedRecord(
   node: OpeningMasteryNode,
   nowIso: string,
 ): CachedOpeningRecord {
+  const canonicalSource: CanonicalRepertoireSource =
+    node.canonicalSource ??
+    (node.isWarmupSaved ? "warmup" : node.studyId ? "study" : "master_mainline");
   return {
     id: node.id,
     eco: node.eco,
@@ -95,6 +106,13 @@ function nodeToCachedRecord(
     keyLinePgn: node.keyLinePgn,
     studyId: node.studyId,
     isWarmupSaved: node.isWarmupSaved,
+    canonicalSource,
+    verifiedCleanGames: node.verifiedCleanGames ?? 0,
+    verifiedOtbGames: node.verifiedOtbGames ?? 0,
+    verifiedOnlineGames: node.verifiedOnlineGames ?? 0,
+    stepComments: node.stepComments,
+    stepNags: node.stepNags,
+    deviationWarnings: node.deviationWarnings,
     sm2: nodeToSm2State(node),
     cachedAt: nowIso,
   };
@@ -302,21 +320,73 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
   const progressMap = readOpeningProgressMap();
   let progressChanged = false;
 
-  // Step 1: Read IndexedDB offline cache and merge SM-2 state via LWW
-  const cachedRecords = await getAllOpeningRecords();
-  for (const rec of cachedRecords) {
+  // Step 1: Read IndexedDB offline cache, purge legacy raw-game-only records, and merge SM-2 state
+  const rawCachedRecords = await getAllOpeningRecords();
+  const legacyIds: string[] = [];
+  const cachedRecords: CachedOpeningRecord[] = [];
+  for (const rec of rawCachedRecords) {
+    if (isLegacyUnverifiedOpeningRecord(rec)) {
+      legacyIds.push(rec.id);
+      continue;
+    }
+    cachedRecords.push(rec);
     const merged = mergeSm2StateLww(progressMap[rec.id], rec.sm2);
     if (merged) {
       progressMap[rec.id] = merged;
       progressChanged = true;
     }
   }
+  if (legacyIds.length > 0) {
+    await deleteOpeningRecords(legacyIds);
+  }
 
-  // Step 2: Best-effort Supabase cloud pull + pending offline flush
+  // Step 2: Best-effort Supabase cloud pull, Explorer Masters mainline seeding & pending offline flush
   let cloudSynced = false;
   const userId = await getAuthenticatedUserId();
   if (userId) {
     await flushPendingOpeningSync();
+
+    // Enrich missing >=2-game ECOs (without a Study) via explorer.lichess.org/masters
+    const missingEcos = getMissingExplorerMainlineEcos().slice(0, 4);
+    for (const reqEco of missingEcos) {
+      try {
+        const res = await apiFetch<{
+          node: {
+            eco: string;
+            name: string;
+            color: "white" | "black";
+            pgn_line: string;
+            moves_san: string[];
+            moves_uci: string[];
+          };
+          explorer_source: "masters" | "lichess_filtered";
+        }>("/repertoire/mainline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eco: reqEco.eco,
+            color: reqEco.color,
+            opening_name: reqEco.openingName,
+            seed_moves_uci: reqEco.seedMovesUci,
+            max_plies: 10,
+          }),
+        });
+        if (res.node?.moves_san?.length >= 4) {
+          saveExplorerMainlineCacheEntry({
+            eco: res.node.eco,
+            color: res.node.color,
+            name: res.node.name,
+            pgnLine: res.node.pgn_line,
+            movesSan: res.node.moves_san,
+            movesUci: res.node.moves_uci,
+            explorerSource: res.explorer_source,
+            fetchedAt: nowIso,
+          });
+        }
+      } catch {
+        // Offline or Explorer unavailable — never fall back to hardcoded or raw game moves
+      }
+    }
 
     try {
       const supabase = createClient();
@@ -360,15 +430,19 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
     writeOpeningProgressMap(progressMap, { silent: true });
   }
 
-  // Step 3: Build active repertoire nodes from local sources
+  // Step 3: Build active canonical repertoire nodes from Studies + verified Master Mainlines
   const activeNodes = loadOpeningMastery();
   const activeById = new Map(activeNodes.map((n) => [n.id, n]));
 
-  // Restore any IndexedDB-cached lines missing from localStorage (e.g., offline fallback)
+  // Restore any verified canonical IndexedDB-cached lines missing from localStorage (offline fallback)
   const nowMs = Date.now();
   for (const rec of cachedRecords) {
     if (activeById.has(rec.id) || !rec.keyLinePgn) continue;
     const sm2 = normalizeSm2State(progressMap[rec.id] ?? rec.sm2);
+    const verifiedCount = rec.verifiedCleanGames ?? 0;
+    const canonicalSource: CanonicalRepertoireSource =
+      rec.canonicalSource ??
+      (rec.isWarmupSaved ? "warmup" : rec.studyId ? "study" : "master_mainline");
     const restored: OpeningMasteryNode = {
       id: rec.id,
       eco: rec.eco,
@@ -377,7 +451,7 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       gate: rec.gate,
       gateTitle: rec.isWarmupSaved
         ? "Saved Warm-Up · Cached Offline"
-        : `Gate ${rec.gate} · Cached Offline`,
+        : `Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`,
       masteryPct: sm2.bestPct,
       drilledCount: sm2.drilledCount,
       correctCount: sm2.correctCount,
@@ -395,12 +469,21 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       keyLinePgn: rec.keyLinePgn,
       studyId: rec.studyId,
       isWarmupSaved: rec.isWarmupSaved,
+      sourceKind: canonicalSource,
+      sourceKinds: [canonicalSource],
+      canonicalSource,
+      verifiedCleanGames: verifiedCount,
+      verifiedOtbGames: rec.verifiedOtbGames ?? 0,
+      verifiedOnlineGames: rec.verifiedOnlineGames ?? 0,
+      stepComments: rec.stepComments,
+      stepNags: rec.stepNags,
+      deviationWarnings: rec.deviationWarnings,
     };
     activeNodes.push(restored);
     activeById.set(restored.id, restored);
   }
 
-  // Step 4: Persist full repertoire snapshot into IndexedDB for offline hall use
+  // Step 4: Persist full canonical repertoire snapshot into IndexedDB for offline hall use
   await putOpeningRecords(
     activeNodes.map((n) => nodeToCachedRecord(n, nowIso)),
   );
@@ -431,6 +514,11 @@ export async function recordOpeningDrillReview(params: {
     keyLinePgn: string;
     studyId?: string;
     isWarmupSaved?: boolean;
+    canonicalSource?: CanonicalRepertoireSource;
+    verifiedCleanGames?: number;
+    stepComments?: Record<number, string>;
+    stepNags?: Record<number, string>;
+    deviationWarnings?: Record<number, Record<string, string>>;
     locked?: boolean;
   };
   accuracyPct: number;
@@ -447,6 +535,9 @@ export async function recordOpeningDrillReview(params: {
 
   const nowIso = outcome.next.updatedAt;
   const meta = extractLineMetadata(node.keyLinePgn);
+  const canonicalSource: CanonicalRepertoireSource =
+    node.canonicalSource ??
+    (node.isWarmupSaved ? "warmup" : node.studyId ? "study" : "master_mainline");
 
   // Cache updated node in IndexedDB
   await putOpeningRecords([
@@ -460,6 +551,11 @@ export async function recordOpeningDrillReview(params: {
       keyLinePgn: node.keyLinePgn,
       studyId: node.studyId,
       isWarmupSaved: node.isWarmupSaved,
+      canonicalSource,
+      verifiedCleanGames: node.verifiedCleanGames ?? 0,
+      stepComments: node.stepComments,
+      stepNags: node.stepNags,
+      deviationWarnings: node.deviationWarnings,
       sm2: outcome.next,
       cachedAt: nowIso,
     },

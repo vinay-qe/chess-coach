@@ -78,3 +78,31 @@ test("TC-UX-04: Games Ledger renders stacked cards on mobile and table on deskto
     await expect(desktopTable.first()).toBeVisible();
   }
 });
+
+test("TC-REP-01: /openings and /mistakes render in dark theme with zero console errors", async ({
+  page,
+}) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => {
+    consoleErrors.push(err.message);
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const route of ["/openings", "/mistakes"]) {
+    await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(750);
+    const bodyBg = await page.evaluate(() => {
+      const el = document.querySelector(".vyuham-canvas") ?? document.body;
+      return window.getComputedStyle(el).backgroundColor;
+    });
+    expect(bodyBg).not.toBe("rgb(255, 255, 255)");
+    const pageText = await page.locator("body").innerText();
+    expect(pageText).not.toContain("games & study");
+  }
+
+  expect(consoleErrors, `Console errors detected: ${consoleErrors.join(" | ")}`).toEqual([]);
+});
+

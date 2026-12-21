@@ -51,10 +51,17 @@ import {
   persistStudyToCloud,
   syncUserCloudState,
 } from "@/lib/training/cloudSync";
+import { isPlayedGameStudyChapter } from "@/lib/training/canonicalRepertoire";
 
 type ImportTab = "user" | "url" | "pgn";
 type TrainerMode = "learn" | "drill";
 type DrillSides = "both" | "white" | "black";
+
+function isStudyActiveRepertoire(study: StoredStudy): boolean {
+  if (study.is_repertoire === true) return true;
+  if (study.is_repertoire === false) return false;
+  return study.chapters.some((ch) => !isPlayedGameStudyChapter(study, ch));
+}
 
 const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: string }[] = [
   { piece: "q", label: "Queen", glyph: "♕" },
@@ -644,6 +651,26 @@ export default function StudiesPage() {
       }
     }
     showToast("Study removed");
+  }
+
+  function toggleStudyRepertoirePin(localId: string) {
+    const target = studies.find((s) => s.local_id === localId);
+    if (!target) return;
+    const nextPinned = !isStudyActiveRepertoire(target);
+    const updatedStudy: StoredStudy = { ...target, is_repertoire: nextPinned };
+    const next = studies.map((s) => (s.local_id === localId ? updatedStudy : s));
+    setStudies(next);
+    persistStoredStudies(next);
+    if (userId) {
+      void persistStudyToCloud(updatedStudy);
+    }
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    showToast(
+      nextPinned
+        ? "Pinned to Opening Repertoire (/openings)"
+        : "Set as Game Log only (checked for deviations in /mistakes)",
+    );
   }
 
   const recordDrillCompletion = useCallback(
@@ -1344,6 +1371,7 @@ export default function StudiesPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {studies.map((st) => {
                     const active = st.local_id === currentStudy.local_id;
+                    const isRep = isStudyActiveRepertoire(st);
                     return (
                       <button
                         key={st.local_id}
@@ -1358,8 +1386,17 @@ export default function StudiesPage() {
                         <span>{st.name}</span>
                         <span
                           className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            isRep
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-slate-600/40 text-slate-300"
+                          }`}
+                        >
+                          {isRep ? "Repertoire" : "Game Log"}
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                             active
-                              ? "bg-white/15 text-emerald-300"
+                              ? "bg-white/15 text-[#FBBF24]"
                               : st.relation === "coach"
                                 ? "bg-[#F59E0B]/20 text-[#FBBF24]"
                                 : "bg-[#1E293B] text-[#94A3B8]"
@@ -1375,6 +1412,21 @@ export default function StudiesPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    id="toggle-repertoire-pin-btn"
+                    type="button"
+                    onClick={() => toggleStudyRepertoirePin(currentStudy.local_id)}
+                    title="Pinned studies feed canonical lines into /openings; unpinned game-log studies are checked for opening deviations in /mistakes."
+                    className={`rounded-xl px-3 py-1.5 font-semibold transition-colors ${
+                      isStudyActiveRepertoire(currentStudy)
+                        ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                    }`}
+                  >
+                    {isStudyActiveRepertoire(currentStudy)
+                      ? "📌 Pinned to Repertoire"
+                      : "Pin to Repertoire"}
+                  </button>
                   <button
                     type="button"
                     onClick={openChapterInStudio}

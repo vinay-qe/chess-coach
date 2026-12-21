@@ -46,6 +46,13 @@ export interface CachedOpeningRecord {
   keyLinePgn: string;
   studyId?: string;
   isWarmupSaved?: boolean;
+  canonicalSource?: "study" | "master_mainline" | "warmup";
+  verifiedCleanGames?: number;
+  verifiedOtbGames?: number;
+  verifiedOnlineGames?: number;
+  stepComments?: Record<number, string>;
+  stepNags?: Record<number, string>;
+  deviationWarnings?: Record<number, Record<string, string>>;
   sm2: Sm2State;
   cachedAt: string;
 }
@@ -179,6 +186,22 @@ export async function putOpeningRecords(
     await txDone(tx);
   } catch {
     // Graceful no-op on quota or private mode errors
+  }
+}
+
+export async function deleteOpeningRecords(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await openOfflineDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(OPENING_NODES_STORE, "readwrite");
+    const store = tx.objectStore(OPENING_NODES_STORE);
+    for (const id of ids) {
+      store.delete(id);
+    }
+    await txDone(tx);
+  } catch {
+    // Graceful no-op
   }
 }
 
