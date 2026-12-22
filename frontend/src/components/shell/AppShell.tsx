@@ -751,7 +751,7 @@ export function AppShell({
                 </span>
                 <span className="leading-tight">
                   <span className="block text-sm font-extrabold tracking-wide text-[#F8FAFC]">VYUHAM</span>
-                  <span className="block text-[10px] text-[#94A3B8]">Structured Chess Mastery</span>
+                  <span className="hidden text-[10px] text-[#94A3B8] 2xl:block">Structured Chess Mastery</span>
                 </span>
               </Link>
 
@@ -772,7 +772,8 @@ export function AppShell({
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
-                      {item.label}
+                      <span className="2xl:hidden">{item.shortLabel === "Home" ? "Dashboard" : item.shortLabel}</span>
+                      <span className="hidden 2xl:inline">{item.label}</span>
                       {item.badge !== undefined ? ` (${item.badge})` : ""}
                     </Link>
                   );
@@ -921,7 +922,7 @@ export function AppShell({
                         isDark ? "text-[#94A3B8]" : "text-slate-500"
                       }`}
                     >
-                      Synced:
+                      Lichess
                     </span>
                     <span
                       className={`max-w-[5.5rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[8.5rem] ${
@@ -946,7 +947,7 @@ export function AppShell({
                         ? "Syncing…"
                         : syncError
                           ? "Sync error"
-                          : formatSyncAge(syncData?.synced_at)}
+                          : formatSyncAge(syncData?.synced_at).replace(/^Synced /, "")}
                     </span>
                   </button>
                   <span
@@ -1170,15 +1171,21 @@ export function AppShell({
                 <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
               </>
             )}
-            <span className="ml-auto flex items-center gap-3 text-xs text-[#94A3B8]">
-              <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] 2xl:hidden">Pro Tier</span>
-              <span>{resolvedUserLabel ?? "Player"}</span>
+            <span className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#334155] bg-[#1E293B] py-1 pl-1 pr-1.5 text-xs text-[#E2E8F0]">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F59E0B]/20 text-[11px] font-bold text-[#FBBF24]">
+                {initial}
+              </span>
+              <span className="font-semibold text-[#F8FAFC]">{resolvedUserLabel ?? "Player"}</span>
+              <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                Pro Tier
+              </span>
+              <span className="h-4 w-px bg-[#334155]" aria-hidden="true" />
               <button
                 type="button"
                 onClick={handleSignOut}
                 title="Sign out"
                 aria-label="Sign out"
-                className="rounded-lg px-2 py-1 font-medium hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+                className="rounded-full px-2 py-0.5 font-medium text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
               >
                 Sign out
               </button>
