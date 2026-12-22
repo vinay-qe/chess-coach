@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
@@ -95,17 +95,23 @@ function clearCachedShellProfile(): void {
   }
 }
 
-function formatSyncAge(iso?: string): string {
-  if (!iso) return "Not synced yet";
+function formatShortSyncAge(iso?: string): string {
+  if (!iso) return "not synced";
   const diffSec = Math.max(
     0,
     Math.floor((Date.now() - new Date(iso).getTime()) / 1000),
   );
-  if (diffSec < 60) return "Synced just now";
+  if (diffSec < 60) return "just now";
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `Synced ${mins}m ago`;
+  if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  return `Synced ${hrs}h ago`;
+  return `${hrs}h ago`;
+}
+
+function formatSyncTooltip(iso?: string, handle?: string): string {
+  const acct = handle ? `Lichess (@${handle})` : "Lichess";
+  if (!iso) return `${acct} · Not synced yet — Click to manage linked accounts`;
+  return `${acct} · Last synced ${formatShortSyncAge(iso)} — Click to manage linked accounts`;
 }
 
 export function AppShell({
@@ -118,6 +124,8 @@ export function AppShell({
   const router = useRouter();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState<string | null>(null);
@@ -152,6 +160,26 @@ export function AppShell({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (!profileMenuRef.current?.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen]);
 
   const refreshMistakeBadge = useCallback(() => {
     const unresolved = getMistakeQueue().filter((m) => !m.solved).length;
@@ -206,94 +234,98 @@ export function AppShell({
           }
         });
 
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!active) return;
-      if (!user) {
-        setProfileLoaded(true);
-        return;
-      }
-
-      setUserId(user.id);
-      setEmail(user.email ?? null);
-      const md = user.user_metadata ?? {};
-      let resolvedName =
-        (typeof md.display_name === "string" && md.display_name.trim()) ||
-        (user.email ? user.email.split("@")[0] : "");
-      let resolvedHandle =
-        typeof md.lichess_username === "string"
-          ? md.lichess_username.trim()
-          : "";
-      let resolvedChesscom =
-        typeof md.chesscom_username === "string"
-          ? md.chesscom_username.trim()
-          : "";
-
-      // Also check public.profiles if the table exists
-      const { data: profileRow } = await supabase
-        .from("profiles")
-        .select("display_name, lichess_handles, chesscom_handles")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (!active) return;
-
-      if (profileRow?.display_name) resolvedName = profileRow.display_name;
-      if (Array.isArray(profileRow?.lichess_handles) && profileRow.lichess_handles[0]) {
-        resolvedHandle = profileRow.lichess_handles[0];
-      }
-      if (Array.isArray(profileRow?.chesscom_handles) && profileRow.chesscom_handles[0]) {
-        resolvedChesscom = profileRow.chesscom_handles[0];
-      }
-
-      setDisplayName(resolvedName);
-      setLichessHandle(resolvedHandle);
-      setHandleDraft(resolvedHandle);
-      setChesscomDraft(resolvedChesscom);
-      setProfileLoaded(true);
-      saveCachedShellProfile({
-        displayName: resolvedName,
-        email: user.email ?? null,
-        lichessHandle: resolvedHandle,
-      });
-
-      // Hydrate OTB (CFC/FIDE) ratings & Studies from Supabase on new devices
-      void syncUserCloudState(user).then((res) => {
-        if (active && (res.otbHydrated || res.studiesHydrated)) {
-          refreshMistakeBadge();
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!active) return;
+        if (!user) {
+          setProfileLoaded(true);
+          return;
         }
-      });
 
-      if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
-        setSyncData(cached);
-      } else if (cached && !resolvedHandle) {
-        clearCachedLichessSync();
-      }
+        setUserId(user.id);
+        setEmail(user.email ?? null);
+        const md = user.user_metadata ?? {};
+        let resolvedName =
+          (typeof md.display_name === "string" && md.display_name.trim()) ||
+          (user.email ? user.email.split("@")[0] : "");
+        let resolvedHandle =
+          typeof md.lichess_username === "string"
+            ? md.lichess_username.trim()
+            : "";
+        let resolvedChesscom =
+          typeof md.chesscom_username === "string"
+            ? md.chesscom_username.trim()
+            : "";
 
-      if (resolvedHandle) {
-        const stale =
-          !cached ||
-          cached.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
-          Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
-        if (stale) {
-          setSyncing(true);
-          try {
-            const fresh = await runLiveLichessSync(resolvedHandle);
-            if (active) {
-              setSyncData(fresh);
-              setSyncError(null);
-              refreshMistakeBadge();
+        // Also check public.profiles if the table exists
+        const { data: profileRow } = await supabase
+          .from("profiles")
+          .select("display_name, lichess_handles, chesscom_handles")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (!active) return;
+
+        if (profileRow?.display_name) resolvedName = profileRow.display_name;
+        if (Array.isArray(profileRow?.lichess_handles) && profileRow.lichess_handles[0]) {
+          resolvedHandle = profileRow.lichess_handles[0];
+        }
+        if (Array.isArray(profileRow?.chesscom_handles) && profileRow.chesscom_handles[0]) {
+          resolvedChesscom = profileRow.chesscom_handles[0];
+        }
+
+        setDisplayName(resolvedName);
+        setLichessHandle(resolvedHandle);
+        setHandleDraft(resolvedHandle);
+        setChesscomDraft(resolvedChesscom);
+        setProfileLoaded(true);
+        saveCachedShellProfile({
+          displayName: resolvedName,
+          email: user.email ?? null,
+          lichessHandle: resolvedHandle,
+        });
+
+        // Hydrate OTB (CFC/FIDE) ratings & Studies from Supabase on new devices
+        void syncUserCloudState(user).then((res) => {
+          if (active && (res.otbHydrated || res.studiesHydrated)) {
+            refreshMistakeBadge();
+          }
+        });
+
+        if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
+          setSyncData(cached);
+        } else if (cached && !resolvedHandle) {
+          clearCachedLichessSync();
+        }
+
+        if (resolvedHandle) {
+          const stale =
+            !cached ||
+            cached.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
+            Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
+          if (stale) {
+            setSyncing(true);
+            try {
+              const fresh = await runLiveLichessSync(resolvedHandle);
+              if (active) {
+                setSyncData(fresh);
+                setSyncError(null);
+                refreshMistakeBadge();
+              }
+            } catch (err) {
+              if (active) {
+                setSyncError(err instanceof Error ? err.message : "Sync failed");
+              }
+            } finally {
+              if (active) setSyncing(false);
             }
-          } catch (err) {
-            if (active) {
-              setSyncError(err instanceof Error ? err.message : "Sync failed");
-            }
-          } finally {
-            if (active) setSyncing(false);
           }
         }
+      } catch {
+        if (active) setProfileLoaded(true);
       }
     }
 
@@ -766,7 +798,7 @@ export function AppShell({
                       key={`topnav-${item.id}`}
                       id={`topnav-${item.id}`}
                       href={item.href}
-                      className={`relative whitespace-nowrap px-2.5 py-5 text-[13px] font-medium transition-colors 2xl:px-3.5 ${
+                      className={`relative whitespace-nowrap px-2.5 py-5 text-[13px] font-medium transition-colors ${
                         active
                           ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -829,13 +861,14 @@ export function AppShell({
               </nav>
             </div>
 
-            {/* Right: Cmd+K Search + Tier Badge + Sync State + Handle + Gold Scan CTA + Mobile Menu */}
+            {/* Right: Cmd+K Search + Sync State + Linked Handle + Gold Scan CTA + Profile Menu + Mobile Menu */}
             <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 id="global-cmdk-btn"
                 type="button"
                 onClick={() => setCmdkOpen(true)}
-                aria-label="Search hubs, openings, studies, or games"
+                title="Quick Search & Jump (⌘K) — hubs, openings, studies, games"
+                aria-label="Quick search hubs, openings, studies, or games"
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:border-[#F59E0B]/50 hover:text-[#F8FAFC]"
@@ -846,15 +879,11 @@ export function AppShell({
                   <circle cx="11" cy="11" r="7" />
                   <path strokeLinecap="round" d="m20 20-3.5-3.5" />
                 </svg>
-                <span className="hidden lg:inline xl:hidden 2xl:inline">Search</span>
-                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] lg:inline xl:hidden 2xl:inline">
+                <span className="hidden lg:inline xl:hidden">Search</span>
+                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] sm:inline">
                   ⌘K
                 </kbd>
               </button>
-
-              <span className="hidden whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] sm:inline-flex xl:hidden 2xl:inline-flex">
-                Pro Tier
-              </span>
 
               {queueSummary.pendingCount > 0 && (
                 <span
@@ -898,13 +927,25 @@ export function AppShell({
                   }`}
                 >
                   <button
+                    id="lichess-sync-pill-btn"
                     type="button"
                     onClick={() => {
                       setHandleDraft(lichessHandle);
+                      setProfileMenuOpen(false);
+                      setMobileDrawerOpen(false);
                       setHandleEditorOpen((v) => !v);
                     }}
-                    title="Change connected chess accounts"
-                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2"
+                    title={
+                      syncing
+                        ? "Syncing Lichess games…"
+                        : syncError
+                          ? `Sync error: ${syncError}`
+                          : formatSyncTooltip(
+                              syncData?.synced_at,
+                              syncData?.username ?? lichessHandle,
+                            )
+                    }
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:pl-3 sm:pr-2"
                   >
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -917,15 +958,19 @@ export function AppShell({
                               : "bg-slate-400"
                       }`}
                     />
-                    <span
-                      className={`shrink-0 text-[10px] font-medium ${
-                        isDark ? "text-[#94A3B8]" : "text-slate-500"
+                    <svg
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isDark ? "text-[#CBD5E1]" : "text-slate-600"
                       }`}
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
                     >
-                      Lichess
-                    </span>
+                      <path d="M19 22H5v-2h14v2ZM17.16 8.26A6.5 6.5 0 0 0 12 3.5V2h-1.8l-.6 1.5C7.1 4.2 5.5 6.2 5.5 8.8c0 1.4.4 2.5 1.1 3.3L5 14l2.2 1.6c.4-.4.9-.8 1.5-1.1l1.1 2.5H8v2h10v-2h-1.3c-.4-2.1-.6-4.2-.2-6.1.3-1 .8-1.9.66-2.64Z" />
+                    </svg>
+                    <span className="sr-only">Lichess account</span>
                     <span
-                      className={`max-w-[5.5rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[8.5rem] ${
+                      className={`max-w-[6.5rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[8rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >
@@ -935,6 +980,7 @@ export function AppShell({
                       className={`hidden xl:inline ${
                         isDark ? "text-[#475569]" : "text-slate-400"
                       }`}
+                      aria-hidden="true"
                     >
                       ·
                     </span>
@@ -946,8 +992,8 @@ export function AppShell({
                       {syncing
                         ? "Syncing…"
                         : syncError
-                          ? "Sync error"
-                          : formatSyncAge(syncData?.synced_at).replace(/^Synced /, "")}
+                          ? "Error"
+                          : formatShortSyncAge(syncData?.synced_at)}
                     </span>
                   </button>
                   <span
@@ -986,7 +1032,11 @@ export function AppShell({
               ) : (
                 <button
                   type="button"
-                  onClick={() => setHandleEditorOpen((v) => !v)}
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setMobileDrawerOpen(false);
+                    setHandleEditorOpen((v) => !v);
+                  }}
                   className={`whitespace-nowrap rounded-xl border border-dashed px-2.5 py-1.5 text-xs font-semibold sm:px-3 ${
                     isDark
                       ? "border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
@@ -1009,10 +1059,120 @@ export function AppShell({
                 <span className="hidden sm:inline">+ Import / Scan OTB</span>
               </button>
 
+              {/* Compact User Avatar / Profile Dropdown Menu (Desktop & Tablet) */}
+              <div ref={profileMenuRef} className="relative hidden md:inline-flex">
+                <button
+                  id="profile-menu-btn"
+                  type="button"
+                  onClick={() => {
+                    setHandleEditorOpen(false);
+                    setMobileDrawerOpen(false);
+                    setProfileMenuOpen((v) => !v);
+                  }}
+                  aria-label="Account menu"
+                  aria-haspopup="menu"
+                  aria-expanded={profileMenuOpen}
+                  title={
+                    resolvedUserLabel
+                      ? `${resolvedUserLabel} · Pro Tier`
+                      : "Account menu"
+                  }
+                  className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                    isDark
+                      ? "border-[#334155] bg-[#1E293B] text-[#FBBF24] hover:border-[#F59E0B]/60"
+                      : "border-slate-200 bg-slate-100 text-slate-800 hover:border-indigo-300"
+                  }`}
+                >
+                  <span>{initial}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ${
+                      isDark ? "ring-[#0F172A]" : "ring-white"
+                    } ${
+                      backendState.kind === "ok"
+                        ? "bg-[#10B981]"
+                        : backendState.kind === "loading" ||
+                            backendState.kind === "offline"
+                          ? "bg-[#F59E0B]"
+                          : "bg-[#EF4444]"
+                    }`}
+                  />
+                </button>
+
+                {profileMenuOpen && (
+                  <div
+                    id="profile-menu-dropdown"
+                    role="menu"
+                    className="absolute right-0 top-12 z-40 w-64 rounded-2xl border border-[#334155] bg-[#1E293B] p-2 text-left text-[#F8FAFC] shadow-2xl"
+                  >
+                    <div className="px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs font-bold text-[#F8FAFC]">
+                          {resolvedUserLabel || "Player"}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                          Pro Tier
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-[11px] text-[#94A3B8]">
+                        {email && email !== resolvedUserLabel ? `${email} · ` : ""}
+                        {isOnline ? "Online · Offline Ready" : "Offline Ready"}
+                      </p>
+                    </div>
+                    <div className="my-1 border-t border-[#334155]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setHandleDraft(lichessHandle);
+                        setHandleEditorOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155]"
+                    >
+                      <span className="truncate">Linked Chess Accounts</span>
+                      {lichessHandle && (
+                        <span className="shrink-0 truncate font-mono text-[10px] text-[#94A3B8]">
+                          @{syncData?.username ?? lichessHandle}
+                        </span>
+                      )}
+                    </button>
+                    <div className="my-1 border-t border-[#334155]" />
+                    <button
+                      id="desktop-sign-out-btn"
+                      type="button"
+                      role="menuitem"
+                      onClick={handleSignOut}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#F87171] transition-colors hover:bg-[#334155]"
+                    >
+                      <svg
+                        className="h-4 w-4 shrink-0"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+                        />
+                      </svg>
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Mobile Secondary Menu (Prep, Studies, Games, Sign Out) */}
               <button
                 type="button"
-                onClick={() => setMobileDrawerOpen((v) => !v)}
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setHandleEditorOpen(false);
+                  setMobileDrawerOpen((v) => !v);
+                }}
                 aria-label="More sections"
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border md:hidden ${
                   isDark
@@ -1156,9 +1316,9 @@ export function AppShell({
             })}
           </nav>
 
-          {/* Desktop breadcrumb row (>=1280px) — page title strip per wireframes */}
+          {/* Desktop breadcrumb row (>=1280px) — navigation context only */}
           <div
-            className={`hidden items-center gap-2 border-t px-8 py-3 text-sm xl:flex ${
+            className={`hidden items-center gap-2 border-t px-8 py-2.5 text-sm xl:flex ${
               isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
             }`}
           >
@@ -1171,25 +1331,6 @@ export function AppShell({
                 <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
               </>
             )}
-            <span className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#334155] bg-[#1E293B] py-1 pl-1 pr-1.5 text-xs text-[#E2E8F0]">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F59E0B]/20 text-[11px] font-bold text-[#FBBF24]">
-                {initial}
-              </span>
-              <span className="font-semibold text-[#F8FAFC]">{resolvedUserLabel ?? "Player"}</span>
-              <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                Pro Tier
-              </span>
-              <span className="h-4 w-px bg-[#334155]" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title="Sign out"
-                aria-label="Sign out"
-                className="rounded-full px-2 py-0.5 font-medium text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
-              >
-                Sign out
-              </button>
-            </span>
           </div>
         </header>
 
