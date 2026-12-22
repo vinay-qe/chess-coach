@@ -147,6 +147,18 @@ export default function OpeningTreePage() {
   const [cloudSynced, setCloudSynced] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
 
+  useEffect(() => {
+    if (!focusDrawerOpen && !quickWarmupOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFocusDrawerOpen(false);
+        setQuickWarmupOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [focusDrawerOpen, quickWarmupOpen]);
+
   // Interactive Drill Board state
   const [stepIdx, setStepIdx] = useState(0);
   const [firstTryHits, setFirstTryHits] = useState(0);
@@ -980,10 +992,10 @@ export default function OpeningTreePage() {
           : undefined
       }
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        {/* Header & Primary Controls */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="xl:hidden">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-3 xl:py-3">
+        {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
+          <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Opening Tree &amp; Warm-Up
             </h1>
@@ -1009,8 +1021,8 @@ export default function OpeningTreePage() {
           </div>
         </div>
 
-        {/* Spaced-Repetition & Offline Tournament Readiness Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs">
+        {/* Spaced-Repetition & Offline Tournament Readiness Strip (mobile/tablet only — desktop mirrors in right rail) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs xl:hidden">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
@@ -1066,8 +1078,8 @@ export default function OpeningTreePage() {
           </div>
         </div>
 
-        {/* Active Repertoire Focus (2–4 Configured Openings) */}
-        <div className="rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs">
+        {/* Active Repertoire Focus (2–4 Configured Openings) — mobile/tablet bar; desktop uses Focus pill modal */}
+        <div className="rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs xl:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
@@ -1104,191 +1116,7 @@ export default function OpeningTreePage() {
               </button>
             </div>
           </div>
-
-          {focusDrawerOpen && (
-            <div className="mt-3 grid gap-2 border-t border-[#334155] pt-3 sm:grid-cols-2 lg:grid-cols-4">
-              {allCanonicalOptions.length === 0 ? (
-                <p className="col-span-full text-[#94A3B8]">
-                  Import a Repertoire Study or sync 2+ games in an ECO to configure your 2–4 focus openings.
-                </p>
-              ) : (
-                allCanonicalOptions.map((opt) => {
-                  const fk = opt.familyKey ?? getOpeningFamilyKey(opt.eco, opt.color);
-                  const activeKeys =
-                    configuredKeys.length > 0
-                      ? configuredKeys
-                      : nodes
-                          .filter((n) => n.canonicalSource !== "warmup")
-                          .map((n) => n.familyKey ?? getOpeningFamilyKey(n.eco, n.color));
-                  const checked = activeKeys.includes(fk);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => toggleFocusOpening(fk)}
-                      className={`flex items-start gap-2 rounded-xl border p-2.5 text-left transition-colors ${
-                        checked
-                          ? "border-[#F59E0B] bg-[#F59E0B]/10 text-[#F8FAFC]"
-                          : "border-[#334155] bg-[#0F172A]/75 text-[#CBD5E1] hover:border-[#475569]"
-                      }`}
-                    >
-                      <span
-                        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
-                          checked
-                            ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
-                            : "border-[#475569]"
-                        }`}
-                      >
-                        {checked ? "✓" : ""}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-[11px] font-bold">
-                          {opt.eco} · {opt.name}
-                        </span>
-                        <span className="block text-[10px] capitalize text-[#94A3B8]">
-                          {opt.color} · {opt.totalPlies ?? 0} plies
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
         </div>
-
-        {/* Collapsible Quick Warm-Up Builder */}
-        {quickWarmupOpen && (
-          <section className="rounded-2xl border border-indigo-200/90 bg-[#F59E0B]/10 p-4 shadow-2xs sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-[#F8FAFC]">
-                  Quick Pre-Round Warm-Up
-                </h2>
-                <p className="text-xs text-[#CBD5E1]">
-                  Tap any opening below to start drilling immediately (works offline), or leave moves blank to drill your next due line.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {nodes
-                  .filter((n) => !n.locked)
-                  .slice(0, 4)
-                  .map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => {
-                        setQuickWarmupOpen(false);
-                        selectOpeningNode(n, { clearWarmupUrl: true });
-                      }}
-                      className="rounded-lg border border-[#F59E0B]/35 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B] hover:bg-[#334155] hover:text-[#FBBF24]"
-                    >
-                      ⚡ {n.eco} · {n.name}
-                    </button>
-                  ))}
-              </div>
-            </div>
-
-            <form
-              onSubmit={handleLaunchQuickWarmup}
-              className="mt-3 grid gap-3 sm:grid-cols-12"
-            >
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="warmup-eco"
-                  className="block text-[11px] font-semibold text-[#CBD5E1]"
-                >
-                  Opening Code
-                </label>
-                <input
-                  id="warmup-eco"
-                  type="text"
-                  value={draftEco}
-                  onChange={(e) => setDraftEco(e.target.value)}
-                  placeholder="ECO code"
-                  maxLength={6}
-                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs uppercase text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <label
-                  htmlFor="warmup-name"
-                  className="block text-[11px] font-semibold text-[#CBD5E1]"
-                >
-                  Line Name (optional)
-                </label>
-                <input
-                  id="warmup-name"
-                  type="text"
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  placeholder="Opening or variation name"
-                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="warmup-opponent"
-                  className="block text-[11px] font-semibold text-[#CBD5E1]"
-                >
-                  Opponent (optional)
-                </label>
-                <input
-                  id="warmup-opponent"
-                  type="text"
-                  value={draftOpponent}
-                  onChange={(e) => setDraftOpponent(e.target.value)}
-                  placeholder="Round 3 opponent"
-                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label
-                  htmlFor="warmup-color"
-                  className="block text-[11px] font-semibold text-[#CBD5E1]"
-                >
-                  Drill As
-                </label>
-                <select
-                  id="warmup-color"
-                  value={draftColor}
-                  onChange={(e) =>
-                    setDraftColor(e.target.value as "white" | "black")
-                  }
-                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                >
-                  <option value="white">White</option>
-                  <option value="black">Black</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-9">
-                <label
-                  htmlFor="warmup-moves"
-                  className="block text-[11px] font-semibold text-[#CBD5E1]"
-                >
-                  Custom Moves (optional — leave blank to drill your next due line)
-                </label>
-                <input
-                  id="warmup-moves"
-                  type="text"
-                  value={draftMoves}
-                  onChange={(e) => setDraftMoves(e.target.value)}
-                  placeholder="Paste SAN or UCI moves…"
-                  className="mt-1 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                />
-              </div>
-              <div className="flex items-end sm:col-span-3">
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
-                >
-                  Start Warm-Up Drill →
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
 
         {/* Warm-Up Parse Error Banner */}
         {warmupError && (
@@ -1409,324 +1237,345 @@ export default function OpeningTreePage() {
             </div>
           </section>
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[360px_minmax(0,1fr)_360px]">
+          <div
+            className={`grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+              warmupSpec || warmupError
+                ? "xl:h-[calc(100dvh-212px)]"
+                : "xl:h-[calc(100dvh-124px)]"
+            }`}
+          >
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
-            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5 xl:col-span-1">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
-                  Repertoire Gates ({filteredSortedNodes.length})
-                </h2>
-                {nodes.length > 1 && (
-                  <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[11px] font-semibold">
+            <section className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden">
+              <div className="shrink-0 space-y-2 pb-2.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                    Repertoire Gates ({filteredSortedNodes.length})
+                  </h2>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
+                      id="open-focus-modal-btn"
                       type="button"
-                      onClick={() => setSortMode("due")}
-                      className={`rounded-md px-2 py-0.5 transition-colors ${
-                        sortMode === "due"
-                          ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
-                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                      }`}
+                      onClick={() => setFocusDrawerOpen(true)}
+                      title="Configure your 2–4 Active Focus openings"
+                      className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                     >
-                      Due First
+                      Focus ({nodes.filter((n) => n.canonicalSource !== "warmup").length})
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setSortMode("gate")}
-                      className={`rounded-md px-2 py-0.5 transition-colors ${
-                        sortMode === "gate"
-                          ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
-                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                      }`}
-                    >
-                      Stage Order
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {nodes.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={treeSearch}
-                      onChange={(e) => setTreeSearch(e.target.value)}
-                      placeholder="Search openings, ECO codes…"
-                      aria-label="Search openings or ECO codes"
-                      className="min-w-0 flex-1 rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
-                    />
-                    <div className="inline-flex shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] p-0.5 text-[11px] font-semibold">
-                      {(["all", "white", "black"] as const).map((side) => (
+                    {nodes.length > 1 && (
+                      <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[10px] font-semibold">
                         <button
-                          key={side}
                           type="button"
-                          onClick={() => setColorFilter(side)}
-                          className={`rounded-lg px-2.5 py-1 capitalize transition-colors ${
-                            colorFilter === side
-                              ? "bg-[#F59E0B] text-[#0F172A]"
+                          onClick={() => setSortMode("due")}
+                          className={`rounded-md px-1.5 py-0.5 transition-colors ${
+                            sortMode === "due"
+                              ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
                               : "text-[#94A3B8] hover:text-[#F8FAFC]"
                           }`}
                         >
-                          {side === "all" ? "All" : side}
+                          Due
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSortMode("gate")}
+                          className={`rounded-md px-1.5 py-0.5 transition-colors ${
+                            sortMode === "gate"
+                              ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                          }`}
+                        >
+                          Stage
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {nodes.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={treeSearch}
+                        onChange={(e) => setTreeSearch(e.target.value)}
+                        placeholder="Search openings, ECO codes…"
+                        aria-label="Search openings or ECO codes"
+                        className="min-w-0 flex-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                      />
+                      <div className="inline-flex shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] p-0.5 text-[10px] font-semibold">
+                        {(["all", "white", "black"] as const).map((side) => (
+                          <button
+                            key={side}
+                            type="button"
+                            onClick={() => setColorFilter(side)}
+                            className={`rounded-lg px-2 py-1 capitalize transition-colors ${
+                              colorFilter === side
+                                ? "bg-[#F59E0B] text-[#0F172A]"
+                                : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                            }`}
+                          >
+                            {side === "all" ? "All" : side}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(
+                        [
+                          { id: "all", label: `All (${nodes.length})` },
+                          { id: "study", label: `Lichess Study (${sourceCounts.study})` },
+                          {
+                            id: "master_mainline",
+                            label: `Master Mainline (${sourceCounts.master_mainline})`,
+                          },
+                          ...(sourceCounts.warmup > 0
+                            ? [
+                                {
+                                  id: "warmup" as const,
+                                  label: `Warm-Up (${sourceCounts.warmup})`,
+                                },
+                              ]
+                            : []),
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => setSourceFilter(chip.id)}
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            sourceFilter === chip.id
+                              ? "bg-[#F59E0B] text-[#0F172A]"
+                              : "bg-[#0F172A] text-[#CBD5E1] hover:bg-[#334155]"
+                          }`}
+                        >
+                          {chip.label}
                         </button>
                       ))}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        { id: "all", label: `All (${nodes.length})` },
-                        { id: "study", label: `Lichess Study (${sourceCounts.study})` },
-                        {
-                          id: "master_mainline",
-                          label: `Master Mainline (${sourceCounts.master_mainline})`,
-                        },
-                        ...(sourceCounts.warmup > 0
-                          ? [
-                              {
-                                id: "warmup" as const,
-                                label: `Warm-Up (${sourceCounts.warmup})`,
-                              },
-                            ]
-                          : []),
-                      ] as const
-                    ).map((chip) => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        onClick={() => setSourceFilter(chip.id)}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
-                          sourceFilter === chip.id
-                            ? "bg-[#F59E0B] text-[#0F172A]"
-                            : "bg-[#0F172A] text-[#CBD5E1] hover:bg-[#334155]"
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              {filteredSortedNodes.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
-                  <p>
-                    {treeSearch.trim() || colorFilter !== "all"
-                      ? "No openings match your current search or color filter."
-                      : sourceFilter !== "all"
-                        ? `No canonical lines from ${sourceFilter === "study" ? "Lichess Studies" : sourceFilter === "master_mainline" ? "Master Mainlines" : "Saved Warm-Ups"} yet.`
-                        : "Your warm-up line is automatically saved as you practice."}
-                  </p>
-                  {(sourceFilter !== "all" || colorFilter !== "all" || treeSearch.trim()) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSourceFilter("all");
-                        setColorFilter("all");
-                        setTreeSearch("");
-                      }}
-                      className="mt-2.5 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B]"
-                    >
-                      Clear filters
-                    </button>
-                  )}
-                </div>
-              ) : (
-                filteredSortedNodes.map((node) => {
-                  const active =
-                    !warmupSpec
-                      ? activeTarget.id === node.id
-                      : warmupSpec.matchedNodeId === node.id ||
-                        warmupSpec.id === node.id;
-                  const isGold = !node.locked && node.masteryPct >= 85;
-                  const dueMeta = formatDueLabel(node);
-                  const isStudySource = nodeMatchesSource(node, "study");
-                  const isMasterSource = nodeMatchesSource(node, "master_mainline");
-                  const isWarmupSource =
-                    nodeMatchesSource(node, "warmup") || Boolean(node.isWarmupSaved);
-                  const verifiedCount = node.verifiedCleanGames ?? 0;
-                  const verifiedSublabel = node.unlockRequirement
-                    ? node.unlockRequirement
-                    : `Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`;
-                  return (
-                    <div
-                      key={node.id}
-                      className={`rounded-xl border p-3 transition-all sm:p-3.5 ${
-                        node.locked
-                          ? "border-[#334155] bg-[#0F172A]/80 opacity-65"
-                          : active
-                            ? "border-[#F59E0B] bg-[#F59E0B]/10 shadow-2xs"
-                            : "border-[#334155] hover:border-[#F59E0B]/50"
-                      }`}
-                    >
+              <div
+                data-testid="repertoire-gates-scroll"
+                className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1.5"
+              >
+                {filteredSortedNodes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
+                    <p>
+                      {treeSearch.trim() || colorFilter !== "all"
+                        ? "No openings match your current search or color filter."
+                        : sourceFilter !== "all"
+                          ? `No canonical lines from ${sourceFilter === "study" ? "Lichess Studies" : sourceFilter === "master_mainline" ? "Master Mainlines" : "Saved Warm-Ups"} yet.`
+                          : "Your warm-up line is automatically saved as you practice."}
+                    </p>
+                    {(sourceFilter !== "all" || colorFilter !== "all" || treeSearch.trim()) && (
                       <button
                         type="button"
-                        disabled={node.locked}
                         onClick={() => {
-                          selectOpeningNode(node, { clearWarmupUrl: true });
-                          if (window.innerWidth < 1024) {
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }
+                          setSourceFilter("all");
+                          setColorFilter("all");
+                          setTreeSearch("");
                         }}
-                        className={`w-full text-left ${
-                          node.locked ? "cursor-not-allowed" : "cursor-pointer"
+                        className="mt-2.5 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-[11px] font-semibold text-[#FBBF24] hover:border-[#F59E0B]"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  filteredSortedNodes.map((node) => {
+                    const active =
+                      !warmupSpec
+                        ? activeTarget.id === node.id
+                        : warmupSpec.matchedNodeId === node.id ||
+                          warmupSpec.id === node.id;
+                    const isGold = !node.locked && node.masteryPct >= 85;
+                    const dueMeta = formatDueLabel(node);
+                    const isStudySource = nodeMatchesSource(node, "study");
+                    const isMasterSource = nodeMatchesSource(node, "master_mainline");
+                    const isWarmupSource =
+                      nodeMatchesSource(node, "warmup") || Boolean(node.isWarmupSaved);
+                    const verifiedCount = node.verifiedCleanGames ?? 0;
+                    const ds = deriveGateState(node);
+                    return (
+                      <div
+                        key={node.id}
+                        className={`rounded-xl border px-2.5 py-2 transition-all ${
+                          node.locked
+                            ? "border-[#334155] bg-[#0F172A]/80 opacity-65"
+                            : active
+                              ? "border-[#F59E0B] bg-[#F59E0B]/10 shadow-2xs"
+                              : "border-[#334155] hover:border-[#F59E0B]/50"
                         }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#CBD5E1]">
-                              {node.eco} · {node.color}
-                            </span>
-                            {isStudySource && (
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/40">
-                                Lichess Study
+                        <button
+                          type="button"
+                          disabled={node.locked}
+                          onClick={() => {
+                            selectOpeningNode(node, { clearWarmupUrl: true });
+                            if (window.innerWidth < 1024) {
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }
+                          }}
+                          className={`w-full text-left ${
+                            node.locked ? "cursor-not-allowed" : "cursor-pointer"
+                          }`}
+                        >
+                          {/* Line 1: Slim meta row */}
+                          <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                            <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+                              <span className="shrink-0 rounded bg-[#0F172A] px-1.5 py-px font-mono font-bold text-[#CBD5E1]">
+                                {node.eco} · {node.color}
                               </span>
-                            )}
-                            {isMasterSource && (
-                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 ring-1 ring-sky-400/40">
-                                Master Mainline
-                              </span>
-                            )}
-                            {isWarmupSource && (
-                              <span className="rounded bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                                Warm-Up
-                              </span>
-                            )}
-                            {!node.locked && (
+                              {isStudySource && (
+                                <span className="truncate rounded bg-emerald-500/15 px-1.5 py-px font-bold text-emerald-300 ring-1 ring-emerald-400/35">
+                                  Lichess Study
+                                </span>
+                              )}
+                              {isMasterSource && (
+                                <span className="truncate rounded bg-sky-500/15 px-1.5 py-px font-bold text-sky-300 ring-1 ring-sky-400/35">
+                                  Master Mainline
+                                </span>
+                              )}
+                              {isWarmupSource && (
+                                <span className="truncate rounded bg-[#F59E0B]/20 px-1.5 py-px font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
+                                  Warm-Up
+                                </span>
+                              )}
+                              {!node.locked && (
+                                <span
+                                  title={SMART_MEMORY_REVIEW_TOOLTIP}
+                                  className={`shrink-0 rounded-full px-1.5 py-px font-semibold ${
+                                    dueMeta.isDue
+                                      ? "bg-[#F59E0B]/20 text-[#FBBF24]"
+                                      : "bg-[#0F172A] text-[#94A3B8]"
+                                  }`}
+                                >
+                                  {dueMeta.label}
+                                </span>
+                              )}
+                            </div>
+
+                            {node.locked ? (
                               <span
-                                title={SMART_MEMORY_REVIEW_TOOLTIP}
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                  dueMeta.isDue
-                                    ? "bg-[#F59E0B]/20 text-[#FBBF24]"
-                                    : "bg-[#0F172A] text-[#94A3B8]"
-                                }`}
+                                title={getOpeningStageMeta(node.gate).tooltip}
+                                className="shrink-0 rounded-full bg-[#334155] px-1.5 py-px font-bold text-[#CBD5E1]"
                               >
-                                {dueMeta.label}
+                                🔒
+                              </span>
+                            ) : isGold ? (
+                              <span
+                                title={`${node.masteryPct}% Tournament Gold`}
+                                className="shrink-0 font-mono font-bold text-[#FBBF24]"
+                              >
+                                ★ {node.masteryPct}%
+                              </span>
+                            ) : (
+                              <span
+                                title={getOpeningStageMeta(node.gate).tooltip}
+                                className="shrink-0 font-mono font-bold text-[#FBBF24]"
+                              >
+                                {node.masteryPct}%
                               </span>
                             )}
                           </div>
 
-                          {node.locked ? (
-                            <span
-                              title={getOpeningStageMeta(node.gate).tooltip}
-                              className="rounded-full bg-[#334155] px-2 py-0.5 text-[10px] font-bold text-[#CBD5E1]"
-                            >
-                              🔒 {getOpeningStageMeta(node.gate).label}
-                            </span>
-                          ) : isGold ? (
-                            <span
-                              title={getOpeningStageMeta(2).tooltip}
-                              className="rounded-full bg-[#F59E0B]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/50"
-                            >
-                              ★ {node.masteryPct}% Tournament Gold
-                            </span>
-                          ) : (
-                            <span
-                              title={getOpeningStageMeta(node.gate).tooltip}
-                              className="font-mono text-xs font-bold text-[#FBBF24]"
-                            >
-                              {node.masteryPct}%
-                            </span>
-                          )}
-                        </div>
-
-                        <p className="mt-1 truncate text-sm font-bold text-[#F8FAFC]">
-                          {node.name}
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-[#94A3B8]">
-                          {verifiedSublabel}
-                        </p>
-
-                        {node.gateProgress && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1">
-                            {deriveGateState(node).tabs.map((tab) => (
-                              <span
-                                key={tab.gate}
-                                title={
-                                  tab.status === "locked"
-                                    ? tab.lockReason
-                                    : `${tab.longLabel} — best ${tab.pct}%`
-                                }
-                                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                                  tab.status !== "locked"
-                                    ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/45"
-                                    : "bg-[#0F172A] text-[#64748B] ring-1 ring-[#334155]"
-                                }`}
-                              >
-                                {tab.status === "locked" ? "🔒 " : tab.status === "mastered" ? "★ " : ""}
-                                {tab.label}
-                              </span>
-                            ))}
-                            {deriveGateState(node).isGold && (
-                              <span className="rounded-full bg-[#F59E0B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0F172A]">
-                                Tournament Gold
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {deriveGateState(node).nextLockReason && !node.locked && (
-                          <p className="mt-1 text-[10px] leading-snug text-[#94A3B8]">
-                            {deriveGateState(node).nextLockReason}
+                          {/* Line 2: Title */}
+                          <p className="mt-0.5 truncate text-xs font-bold text-[#F8FAFC]">
+                            {node.name}
                           </p>
-                        )}
 
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
-                          <div
-                            className={`h-full rounded-full ${
-                              node.locked
-                                ? "bg-[#475569]"
-                                : isGold
-                                  ? "bg-[#F59E0B]"
-                                  : "bg-[#F59E0B]"
-                            }`}
-                            style={{ width: `${node.masteryPct}%` }}
-                          />
-                        </div>
-
-                        {!node.locked && (
-                          <div className="mt-2 flex items-center justify-between text-[11px] text-[#94A3B8]">
-                            <span className="font-mono">
-                              EF {node.easeFactor.toFixed(2)} ·{" "}
-                              {node.intervalDays > 0
-                                ? `Int ${node.intervalDays}d`
-                                : "New"}
-                            </span>
-                            <span>
-                              {node.drilledCount}{" "}
-                              {node.drilledCount === 1 ? "drill" : "drills"}
-                              {node.drilledCount > 0
-                                ? ` · ${node.correctCount} passed`
-                                : ""}
+                          {/* Line 3: Gate pills + compact clean count */}
+                          <div className="mt-1 flex items-center justify-between gap-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">
+                              {node.gateProgress &&
+                                ds.tabs.map((tab) => (
+                                  <span
+                                    key={tab.gate}
+                                    title={
+                                      tab.status === "locked"
+                                        ? tab.lockReason
+                                        : `${tab.longLabel} — best ${tab.pct}%`
+                                    }
+                                    className={`rounded-full px-1.5 py-px font-mono text-[9px] font-bold ${
+                                      tab.status !== "locked"
+                                        ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/45"
+                                        : "bg-[#0F172A] text-[#64748B] ring-1 ring-[#334155]"
+                                    }`}
+                                  >
+                                    {tab.status === "locked" ? "🔒 " : tab.status === "mastered" ? "★ " : ""}
+                                    {tab.label}
+                                  </span>
+                                ))}
+                              {node.gateProgress && ds.isGold && (
+                                <span className="rounded-full bg-[#F59E0B] px-1.5 py-px font-mono text-[9px] font-bold text-[#0F172A]">
+                                  Tournament Gold
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              title={`Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`}
+                              className="shrink-0 text-[10px] text-[#94A3B8]"
+                            >
+                              {verifiedCount} clean
                             </span>
                           </div>
-                        )}
-                      </button>
 
-                      {node.isWarmupSaved && (
-                        <div className="mt-2 flex justify-end border-t border-[#334155]/60 pt-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              removeSavedWarmupLineLocal(node.id);
-                              setNodes(loadOpeningMastery());
-                            }}
-                            className="text-[11px] font-medium text-[#94A3B8] hover:text-[#F87171]"
-                          >
-                            Remove saved warm-up
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
+                          {/* Line 4: Slim progress bar + SM-2 footer */}
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                            <div
+                              className={`h-full rounded-full ${
+                                node.locked ? "bg-[#475569]" : "bg-[#F59E0B]"
+                              }`}
+                              style={{ width: `${node.masteryPct}%` }}
+                            />
+                          </div>
+
+                          {!node.locked && (
+                            <div className="mt-1 flex items-center justify-between text-[10px] text-[#94A3B8]">
+                              <span className="font-mono">
+                                EF {node.easeFactor.toFixed(2)} ·{" "}
+                                {node.intervalDays > 0
+                                  ? `Int ${node.intervalDays}d`
+                                  : "New"}
+                              </span>
+                              <span>
+                                {node.drilledCount}{" "}
+                                {node.drilledCount === 1 ? "drill" : "drills"}
+                                {node.drilledCount > 0
+                                  ? ` · ${node.correctCount} passed`
+                                  : ""}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+
+                        {node.isWarmupSaved && (
+                          <div className="mt-1.5 flex justify-end border-t border-[#334155]/60 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeSavedWarmupLineLocal(node.id);
+                                setNodes(loadOpeningMastery());
+                              }}
+                              className="text-[10px] font-medium text-[#94A3B8] hover:text-[#F87171]"
+                            >
+                              Remove saved warm-up
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 min-w-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7 xl:col-span-1">
+            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-3.5">
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
-                <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
+                <div className="mx-auto mb-3 w-full max-w-[540px] lg:hidden">
                   <label htmlFor="mobile-opening-select" className="sr-only">
                     Select opening line
                   </label>
@@ -1749,7 +1598,7 @@ export default function OpeningTreePage() {
                 </div>
               )}
 
-              <div className="mx-auto mb-3 max-w-[540px]">
+              <div className="mx-auto mb-2 w-full max-w-[540px] xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                   <span className="min-w-0 truncate text-[#E2E8F0]">
                     {activeTarget.eco} · {activeTarget.name}
@@ -1762,7 +1611,7 @@ export default function OpeningTreePage() {
                   const ds = deriveGateState(activeTarget);
                   return (
                     <>
-                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                         {ds.tabs.map((tab) => {
                           const unlocked = tab.status !== "locked";
                           const isCurrent = (activeTarget.gate ?? 1) === tab.gate;
@@ -1800,14 +1649,14 @@ export default function OpeningTreePage() {
                         )}
                       </div>
                       {ds.nextLockReason && (
-                        <p className="mb-2 text-[11px] text-[#94A3B8]" data-testid="gate-lock-reason">
+                        <p className="mb-1.5 truncate text-[11px] text-[#94A3B8]" title={ds.nextLockReason} data-testid="gate-lock-reason">
                           🔒 {ds.nextLockReason}
                         </p>
                       )}
                     </>
                   );
                 })()}
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[#0F172A]">
                   <div
                     className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
                     style={{ width: `${progressPct}%` }}
@@ -1815,7 +1664,10 @@ export default function OpeningTreePage() {
                 </div>
               </div>
 
-              <div className="mx-auto w-full max-w-[540px]">
+              <div
+                data-testid="openings-board-wrap"
+                className="mx-auto w-full max-w-[540px] xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
+              >
                 <ChessgroundBoard
                   fen={currentFen}
                   orientation={activeTarget.color}
@@ -1830,7 +1682,7 @@ export default function OpeningTreePage() {
                 />
               </div>
 
-              <div className="mx-auto mt-4 max-w-[540px] space-y-3">
+              <div className="mx-auto mt-2.5 w-full max-w-[540px] space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]">
                 {isCompleted ? (
                   <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/15 p-4 shadow-2xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1903,14 +1755,14 @@ export default function OpeningTreePage() {
                   </div>
                 ) : (
                   <>
-                    <div className="rounded-xl bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs font-medium text-[#F8FAFC] ring-1 ring-[#F59E0B]/35">
+                    <div className="rounded-xl bg-[#F59E0B]/10 px-3 py-2 text-xs font-medium text-[#F8FAFC] ring-1 ring-[#F59E0B]/35">
                       <p>{feedback}</p>
                     </div>
 
                     {studyWarning && (
                       <div
                         role="alert"
-                        className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                        className={`rounded-xl border px-3 py-2 text-xs leading-relaxed ${
                           studyWarning.kind === "warning"
                             ? "border-rose-500/45 bg-rose-950/35 text-rose-100"
                             : "border-emerald-500/40 bg-emerald-950/30 text-emerald-100"
@@ -1926,11 +1778,11 @@ export default function OpeningTreePage() {
                       </div>
                     )}
 
-                    {/* Compact review schedule line when drilling an existing node */}
+                    {/* Compact review schedule line when drilling an existing node (mobile/tablet only — desktop shows in right rail) */}
                     {activeTargetSm2Node && (
                       <div
                         title={SMART_MEMORY_REVIEW_TOOLTIP}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155]/60 bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155]/60 bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1] xl:hidden"
                       >
                         <span>
                           Next Review:{" "}
@@ -2049,13 +1901,51 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
-            <aside className="order-3 hidden min-w-0 space-y-4 xl:block">
-              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Memory Review &amp; Drill Status</h2>
-                <ul className="mt-3 space-y-1.5 border-t border-[#334155] pt-3 text-sm text-[#E2E8F0]">
-                  <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#F59E0B]" />Spaced Repetition Review (SM-2)</li>
+            <aside className="order-3 hidden min-h-0 min-w-0 flex-col gap-3 xl:flex xl:h-full xl:overflow-y-auto">
+              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                    Memory Review &amp; Drill Status
+                  </h2>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {pendingSyncCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={!isOnline || syncingNow}
+                        onClick={handleManualSync}
+                        className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25 disabled:opacity-50"
+                      >
+                        {syncingNow ? "Sync…" : `Sync ${pendingSyncCount}`}
+                      </button>
+                    )}
+                    <span
+                      title={
+                        isOnline
+                          ? cloudSynced
+                            ? `Online · Cloud & Offline Ready · ${cachedCount} lines cached`
+                            : `Online · Offline Ready · ${cachedCount} lines cached`
+                          : `Offline Hall Mode · ${cachedCount} lines ready`
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        isOnline
+                          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
+                          : "bg-[#F59E0B]/15 text-[#FBBF24] ring-1 ring-[#F59E0B]/35"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isOnline ? "bg-emerald-400" : "bg-[#F59E0B]"
+                        }`}
+                      />
+                      {isOnline ? "Ready" : "Offline"}
+                    </span>
+                  </div>
+                </div>
+                <ul className="mt-2.5 space-y-1 border-t border-[#334155] pt-2.5 text-xs text-[#E2E8F0]">
+                  <li className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />Spaced Repetition Review (SM-2)</li>
                   <li className="text-[#CBD5E1]">{dueCount} {dueCount === 1 ? "line" : "lines"} due for review today</li>
                   <li className="text-[#CBD5E1]">{goldCount} / {nodes.length} Tournament Gold lines verified</li>
+                  <li className="text-[#94A3B8]">{cachedCount} lines ready offline</li>
                   {activeTargetSm2Node && (
                     <li className="text-[#CBD5E1]">Next review: {formatDueLabel(activeTargetSm2Node).label}</li>
                   )}
@@ -2063,23 +1953,38 @@ export default function OpeningTreePage() {
                 <button
                   type="button"
                   onClick={handleNextDueLine}
-                  className="mt-4 w-full rounded-xl bg-[#F59E0B] px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                  className="mt-3 w-full rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
                 >
                   Start Memory Drill ({dueCount} due)
                 </button>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuickWarmupOpen(true)}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                  >
+                    ⚡ Quick Warm-Up
+                  </button>
+                  <Link
+                    href="/studies"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                  >
+                    Lichess Studies →
+                  </Link>
+                </div>
               </section>
 
               {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Spar Your Opening</h2>
-                  <p className="mt-1 text-xs text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
-                  <p className="mt-3 border-t border-[#334155] pt-3 text-sm text-[#CBD5E1]">
+                  <p className="mt-1 text-[11px] text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
+                  <p className="mt-2 border-t border-[#334155] pt-2 text-xs text-[#CBD5E1]">
                     Goal: test repertoire memory across {steps.length} plies against common deviations.
                   </p>
                   <button
                     type="button"
                     onClick={handleAnalyzeInStudio}
-                    className="mt-4 w-full rounded-xl bg-[#F59E0B] px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                    className="mt-2.5 w-full rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
                   >
                     Spar This Variation
                   </button>
@@ -2087,9 +1992,9 @@ export default function OpeningTreePage() {
               )}
 
               {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
-                  <ul className="mt-3 space-y-2 border-t border-[#334155] pt-3 text-sm text-[#E2E8F0]">
+                  <ul className="mt-2 space-y-1.5 border-t border-[#334155] pt-2 text-xs text-[#E2E8F0]">
                     <li>Lock Level: Gate {activeTarget.gate ?? 1}{(activeTarget.gate ?? 1) >= 3 ? "+" : ""}</li>
                     <li className={(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "text-emerald-300" : "text-[#FBBF24]"}>
                       {(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "✓" : "○"} Drill accuracy ≥ {GOLD_MASTERY_THRESHOLD}% (Current: {activeTargetSm2Node?.masteryPct ?? 0}%)
@@ -2098,12 +2003,279 @@ export default function OpeningTreePage() {
                       {(activeTarget.verifiedCleanGames ?? 0) >= 1 ? "✓" : "○"} Verified clean game ≥ 1 ({activeTarget.verifiedCleanGames ?? 0} played clean)
                     </li>
                   </ul>
-                  <p className="mt-3 text-xs text-[#94A3B8]">
+                  <p className="mt-2 text-[11px] text-[#94A3B8]">
                     Play a game in this line without opening blunders to unlock the next gate.
                   </p>
                 </section>
               )}
             </aside>
+          </div>
+        )}
+
+        {/* Active Focus Configuration Modal */}
+        {focusDrawerOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/75 p-4 backdrop-blur-xs"
+            onClick={() => setFocusDrawerOpen(false)}
+          >
+            <div
+              id="focus-config-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Configure Active Focus Openings"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[85dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xl"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#334155] pb-3">
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-[#FBBF24]">
+                    Active Focus (2–4 Openings)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#94A3B8]">
+                    {nodes.filter((n) => n.canonicalSource !== "warmup").length} of{" "}
+                    {Math.max(
+                      allCanonicalOptions.length,
+                      nodes.filter((n) => n.canonicalSource !== "warmup").length,
+                    )}{" "}
+                    canonical lines active · Gate 1 Mainline → Gate 2 Variations → Gate 3+ Deep
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {configuredKeys.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveConfiguredOpeningKeys([]);
+                        setConfiguredKeys([]);
+                      }}
+                      className="rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                    >
+                      Reset to Top 4
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFocusDrawerOpen(false)}
+                    className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {allCanonicalOptions.length === 0 ? (
+                  <p className="col-span-full text-xs text-[#94A3B8]">
+                    Import a Repertoire Study or sync 2+ games in an ECO to configure your 2–4 focus openings.
+                  </p>
+                ) : (
+                  allCanonicalOptions.map((opt) => {
+                    const fk = opt.familyKey ?? getOpeningFamilyKey(opt.eco, opt.color);
+                    const activeKeys =
+                      configuredKeys.length > 0
+                        ? configuredKeys
+                        : nodes
+                            .filter((n) => n.canonicalSource !== "warmup")
+                            .map((n) => n.familyKey ?? getOpeningFamilyKey(n.eco, n.color));
+                    const checked = activeKeys.includes(fk);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleFocusOpening(fk)}
+                        className={`flex items-start gap-2 rounded-xl border p-2.5 text-left transition-colors ${
+                          checked
+                            ? "border-[#F59E0B] bg-[#F59E0B]/10 text-[#F8FAFC]"
+                            : "border-[#334155] bg-[#0F172A]/75 text-[#CBD5E1] hover:border-[#475569]"
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                            checked
+                              ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                              : "border-[#475569]"
+                          }`}
+                        >
+                          {checked ? "✓" : ""}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[11px] font-bold">
+                            {opt.eco} · {opt.name}
+                          </span>
+                          <span className="block text-[10px] capitalize text-[#94A3B8]">
+                            {opt.color} · {opt.totalPlies ?? 0} plies
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Pre-Round Warm-Up Modal */}
+        {quickWarmupOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/75 p-4 backdrop-blur-xs"
+            onClick={() => setQuickWarmupOpen(false)}
+          >
+            <section
+              id="quick-warmup-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick Pre-Round Warm-Up"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#F59E0B]/40 bg-[#1E293B] p-5 shadow-2xl"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#334155] pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#F8FAFC]">
+                    ⚡ Quick Pre-Round Warm-Up
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                    Tap any opening below to start drilling immediately (works offline), or leave moves blank to drill your next due line.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickWarmupOpen(false)}
+                  aria-label="Close Quick Warm-Up"
+                  className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-xs font-semibold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                >
+                  Close
+                </button>
+              </div>
+
+              {nodes.some((n) => !n.locked) && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {nodes
+                    .filter((n) => !n.locked)
+                    .slice(0, 4)
+                    .map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickWarmupOpen(false);
+                          selectOpeningNode(n, { clearWarmupUrl: true });
+                        }}
+                        className="rounded-lg border border-[#F59E0B]/35 bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B] hover:bg-[#334155] hover:text-[#FBBF24]"
+                      >
+                        ⚡ {n.eco} · {n.name}
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleLaunchQuickWarmup}
+                className="mt-3 grid gap-3 sm:grid-cols-12"
+              >
+                <div className="sm:col-span-3">
+                  <label
+                    htmlFor="warmup-eco"
+                    className="block text-[11px] font-semibold text-[#CBD5E1]"
+                  >
+                    Opening Code
+                  </label>
+                  <input
+                    id="warmup-eco"
+                    type="text"
+                    value={draftEco}
+                    onChange={(e) => setDraftEco(e.target.value)}
+                    placeholder="ECO code"
+                    maxLength={6}
+                    className="mt-1 w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 font-mono text-xs uppercase text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="warmup-name"
+                    className="block text-[11px] font-semibold text-[#CBD5E1]"
+                  >
+                    Line Name (optional)
+                  </label>
+                  <input
+                    id="warmup-name"
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="Opening or variation name"
+                    className="mt-1 w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="warmup-color"
+                    className="block text-[11px] font-semibold text-[#CBD5E1]"
+                  >
+                    Drill As
+                  </label>
+                  <select
+                    id="warmup-color"
+                    value={draftColor}
+                    onChange={(e) =>
+                      setDraftColor(e.target.value as "white" | "black")
+                    }
+                    className="mt-1 w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  >
+                    <option value="white">White</option>
+                    <option value="black">Black</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="warmup-opponent"
+                    className="block text-[11px] font-semibold text-[#CBD5E1]"
+                  >
+                    Opponent (optional)
+                  </label>
+                  <input
+                    id="warmup-opponent"
+                    type="text"
+                    value={draftOpponent}
+                    onChange={(e) => setDraftOpponent(e.target.value)}
+                    placeholder="Round 3 opponent"
+                    className="mt-1 w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-7">
+                  <label
+                    htmlFor="warmup-moves"
+                    className="block text-[11px] font-semibold text-[#CBD5E1]"
+                  >
+                    Custom Moves (optional)
+                  </label>
+                  <input
+                    id="warmup-moves"
+                    type="text"
+                    value={draftMoves}
+                    onChange={(e) => setDraftMoves(e.target.value)}
+                    placeholder="Paste SAN or UCI moves…"
+                    className="mt-1 w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 font-mono text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 sm:col-span-12">
+                  <button
+                    type="button"
+                    onClick={() => setQuickWarmupOpen(false)}
+                    className="rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706]"
+                  >
+                    Start Warm-Up Drill →
+                  </button>
+                </div>
+              </form>
+            </section>
           </div>
         )}
 

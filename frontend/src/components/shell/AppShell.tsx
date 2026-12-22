@@ -110,8 +110,8 @@ function formatShortSyncAge(iso?: string): string {
 
 function formatSyncTooltip(iso?: string, handle?: string): string {
   const acct = handle ? `Lichess (@${handle})` : "Lichess";
-  if (!iso) return `${acct} · Not synced yet — Click to manage linked accounts`;
-  return `${acct} · Last synced ${formatShortSyncAge(iso)} — Click to manage linked accounts`;
+  if (!iso) return `${acct} · Not synced yet · Offline Ready — Click to manage linked accounts`;
+  return `${acct} · Last synced ${formatShortSyncAge(iso)} · Offline Ready — Click to manage linked accounts`;
 }
 
 export function AppShell({
