@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
@@ -20,6 +20,10 @@ import {
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
 import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
+import {
+  isAcceptedMistakeMove,
+  resolveBestMove,
+} from "@/lib/chess/mistakeMove";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import { createClient } from "@/lib/supabase/client";
 import { syncUserCloudState } from "@/lib/training/cloudSync";
@@ -74,17 +78,36 @@ export default function MistakeQueuePage() {
 
   const [allItems, setAllItems] = useState<MistakePuzzleItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const activeIdRef = useRef<string | null>(null);
   const [boardFen, setBoardFen] = useState<string>(DEFAULT_POSITION);
   const [status, setStatus] = useState<"prompt" | "miss" | "solved">("prompt");
-  const [hintOn, setHintOn] = useState(false);
+  const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
+  const [solutionLastMove, setSolutionLastMove] = useState<
+    [Key, Key] | undefined
+  >(undefined);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [deficitOpen, setDeficitOpen] = useState(false);
   const [syncToken, setSyncToken] = useState(0);
   const [theme] = useState<BoardTheme>("brown");
 
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
   const selectItem = useCallback((item: MistakePuzzleItem) => {
+    activeIdRef.current = item.id;
     setActiveId(item.id);
-    setBoardFen(item.fen);
-    setStatus(item.solved ? "solved" : "prompt");
-    setHintOn(false);
+    setHintStep(0);
+    if (item.solved) {
+      const best = resolveBestMove(item);
+      setBoardFen(best ? best.afterFen : item.fen);
+      setSolutionLastMove(best ? [best.from, best.to] : undefined);
+      setStatus("solved");
+    } else {
+      setBoardFen(item.fen);
+      setSolutionLastMove(undefined);
+      setStatus("prompt");
+    }
     setSyncToken((t) => t + 1);
   }, []);
 
@@ -226,6 +249,12 @@ export default function MistakeQueuePage() {
         sourceFilter === "all"
           ? list
           : list.filter((m) => m.sourceType === sourceFilter);
+      if (
+        activeIdRef.current &&
+        filtered.some((m) => m.id === activeIdRef.current)
+      ) {
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
       const requestedId = params.get("id");
       const target =
@@ -235,6 +264,7 @@ export default function MistakeQueuePage() {
       if (target) {
         selectItem(target);
       } else {
+        activeIdRef.current = null;
         setActiveId(null);
       }
     }
@@ -291,6 +321,11 @@ export default function MistakeQueuePage() {
     [activeId, items, sourceScoped],
   );
 
+  const resolvedBest = useMemo(
+    () => (current ? resolveBestMove(current) : null),
+    [current],
+  );
+
   const derived = useMemo(() => {
     const chess = new Chess(boardFen);
     const turnColor: Color = chess.turn() === "w" ? "white" : "black";
@@ -304,43 +339,51 @@ export default function MistakeQueuePage() {
   const autoShapes: DrawShape[] = useMemo(() => {
     if (!current) return [];
     const shapes: DrawShape[] = [];
-    if (current.playedUci.length >= 4 && status !== "solved") {
+    if (status === "solved") {
+      if (resolvedBest) {
+        shapes.push({
+          orig: resolvedBest.from,
+          dest: resolvedBest.to,
+          brush: "green",
+        });
+      }
+      return shapes;
+    }
+    if (hintStep === 1 && resolvedBest) {
+      shapes.push({
+        orig: resolvedBest.from,
+        brush: "yellow",
+      });
+      return shapes;
+    }
+    if (hintStep === 2 && resolvedBest) {
+      shapes.push({
+        orig: resolvedBest.from,
+        dest: resolvedBest.to,
+        brush: "blue",
+      });
+      return shapes;
+    }
+    if (current.playedUci.length >= 4) {
       shapes.push({
         orig: current.playedUci.slice(0, 2) as Key,
         dest: current.playedUci.slice(2, 4) as Key,
         brush: "red",
       });
     }
-    if (hintOn && status !== "solved" && current.acceptedUci[0]?.length >= 4) {
-      shapes.push({
-        orig: current.acceptedUci[0].slice(0, 2) as Key,
-        dest: current.acceptedUci[0].slice(2, 4) as Key,
-        brush: "blue",
-      });
-    }
-    if (status === "solved" && current.acceptedUci[0]?.length >= 4) {
-      shapes.push({
-        orig: current.acceptedUci[0].slice(0, 2) as Key,
-        dest: current.acceptedUci[0].slice(2, 4) as Key,
-        brush: "green",
-      });
-    }
     return shapes;
-  }, [current, hintOn, status]);
+  }, [current, hintStep, resolvedBest, status]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
       if (!current) return;
-      const uci = `${orig}${dest}`;
-      if (current.acceptedUci.some((a) => a.startsWith(uci))) {
-        const chess = new Chess(current.fen);
-        const promo = current.acceptedUci
-          .find((a) => a.startsWith(uci))
-          ?.slice(4, 5) as "q" | "r" | "b" | "n" | undefined;
-        chess.move({ from: orig, to: dest, promotion: promo || "q" });
-        setBoardFen(chess.fen());
+      const accepted = isAcceptedMistakeMove(current, orig, dest);
+      if (accepted) {
+        setBoardFen(accepted.afterFen);
+        setSolutionLastMove([accepted.from, accepted.to]);
         setStatus("solved");
-        setHintOn(false);
+        setHintStep(0);
+        setSyncToken((t) => t + 1);
         markMistakeSolved(current.id);
         setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
         return;
@@ -353,26 +396,21 @@ export default function MistakeQueuePage() {
 
   const revealSolution = useCallback(() => {
     if (!current) return;
-    const bestUci = current.acceptedUci[0];
-    if (bestUci && bestUci.length >= 4) {
-      try {
-        const chess = new Chess(current.fen);
-        const promo = bestUci.slice(4, 5) as "q" | "r" | "b" | "n" | undefined;
-        chess.move({
-          from: bestUci.slice(0, 2),
-          to: bestUci.slice(2, 4),
-          promotion: promo || "q",
-        });
-        setBoardFen(chess.fen());
-      } catch {
-        // keep current fen if move parse fails
-      }
+    if (resolvedBest) {
+      setBoardFen(resolvedBest.afterFen);
+      setSolutionLastMove([resolvedBest.from, resolvedBest.to]);
     }
     setStatus("solved");
-    setHintOn(false);
+    setHintStep(0);
+    setSyncToken((t) => t + 1);
     markMistakeSolved(current.id);
     setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
-  }, [current, impactGatedOnly, onlyMine]);
+  }, [current, impactGatedOnly, onlyMine, resolvedBest]);
+
+  const handleRequestHint = useCallback(() => {
+    setHintStep((prev) => (prev === 0 ? 1 : 2));
+    setSyncToken((t) => t + 1);
+  }, []);
 
   function jumpToNextUnsolved() {
     if (!current || taggedItems.length === 0) return;
@@ -395,7 +433,7 @@ export default function MistakeQueuePage() {
       subBreadcrumb={current?.opening}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2.5">
         {!isOnline && (
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>
@@ -458,16 +496,26 @@ export default function MistakeQueuePage() {
             </div>
           </VyuhamCard>
         ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
+          <div
+            className={`grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+              !isOnline
+                ? "xl:h-[calc(100dvh-184px)]"
+                : "xl:h-[calc(100dvh-120px)]"
+            }`}
+          >
             {/* Column 1: Board & Action Controls */}
-            <div className="min-w-0 space-y-4 lg:col-span-4">
-              <VyuhamCard className="p-3.5 sm:p-5">
-                <div className="mx-auto w-full max-w-[500px]">
+            <div className="min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto">
+              <VyuhamCard className="p-3.5 sm:p-4">
+                <div
+                  data-testid="mistakes-board-wrap"
+                  className="mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]"
+                >
                   <ChessgroundBoard
                     fen={boardFen}
                     orientation={current.sideToMove}
                     turnColor={derived.turnColor}
                     dests={derived.dests}
+                    lastMove={solutionLastMove}
                     inCheck={derived.inCheck}
                     theme={theme}
                     autoShapes={autoShapes}
@@ -477,38 +525,58 @@ export default function MistakeQueuePage() {
                 </div>
 
                 {/* Board Action Buttons */}
-                <div className="mx-auto mt-3.5 grid max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3">
-                  <GoldButton
-                    disabled={status === "solved"}
-                    onClick={revealSolution}
-                  >
-                    Show Solution
-                  </GoldButton>
-                  <SlateButton
-                    disabled={status === "solved"}
-                    onClick={() => setHintOn(true)}
-                  >
-                    Request Hint
-                  </SlateButton>
-                  <SlateButton
-                    className="col-span-2 sm:col-span-1"
-                    onClick={() => {
-                      setBoardFen(current.fen);
-                      setStatus("prompt");
-                      setHintOn(false);
-                      setSyncToken((t) => t + 1);
-                    }}
-                  >
-                    Retry Position
-                  </SlateButton>
-                </div>
+                {status === "solved" ? (
+                  <div className="mx-auto mt-3 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]">
+                    <GoldButton
+                      data-testid="board-next-unsolved-btn"
+                      onClick={jumpToNextUnsolved}
+                    >
+                      Next Unsolved →
+                    </GoldButton>
+                    <SlateButton
+                      onClick={() => {
+                        setBoardFen(current.fen);
+                        setSolutionLastMove(undefined);
+                        setStatus("prompt");
+                        setHintStep(0);
+                        setSyncToken((t) => t + 1);
+                      }}
+                    >
+                      Retry Position
+                    </SlateButton>
+                  </div>
+                ) : (
+                  <div className="mx-auto mt-3 grid w-full max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3 xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]">
+                    <GoldButton onClick={revealSolution}>
+                      Show Solution
+                    </GoldButton>
+                    <SlateButton
+                      disabled={hintStep >= 2}
+                      onClick={handleRequestHint}
+                    >
+                      {hintStep === 1 ? "Hint (2/2)" : "Request Hint"}
+                    </SlateButton>
+                    <SlateButton
+                      className="col-span-2 sm:col-span-1"
+                      onClick={() => {
+                        setBoardFen(current.fen);
+                        setSolutionLastMove(undefined);
+                        setStatus("prompt");
+                        setHintStep(0);
+                        setSyncToken((t) => t + 1);
+                      }}
+                    >
+                      Retry Position
+                    </SlateButton>
+                  </div>
+                )}
               </VyuhamCard>
             </div>
 
-            {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp */}
-            <div className="min-w-0 space-y-4 lg:col-span-4">
+            {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp + Collapsible Deficit Profile */}
+            <div className="min-w-0 space-y-3 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5">
               {/* Active Error Summary Card */}
-              <VyuhamCard className="p-4 sm:p-5">
+              <VyuhamCard className="p-3.5 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#F8FAFC]">
                     Active Error
@@ -518,7 +586,7 @@ export default function MistakeQueuePage() {
                   </StatusPill>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2.5 text-xs">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 text-xs">
                   <span className="font-mono text-sm font-bold text-[#F8FAFC]">
                     {formatFigurineSan(current.playedSan)}
                   </span>
@@ -539,7 +607,7 @@ export default function MistakeQueuePage() {
                   )}
                 </div>
 
-                <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
                   <span className="truncate font-semibold text-[#FBBF24]">
                     {current.eco} · {current.opening}
                   </span>
@@ -547,11 +615,12 @@ export default function MistakeQueuePage() {
                 </div>
               </VyuhamCard>
 
-              {/* Socratic Diagnosis ("Why It Failed") */}
+              {/* Socratic Diagnosis ("Why It Failed") — zero spoilers before solved/Hint 2 */}
               <div
                 role="status"
                 aria-live="polite"
-                className={`rounded-2xl border p-4 text-xs leading-relaxed sm:p-5 ${
+                data-testid="socratic-diagnosis-card"
+                className={`rounded-2xl border p-3.5 text-xs leading-relaxed sm:p-4 ${
                   status === "solved"
                     ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
                     : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
@@ -559,20 +628,40 @@ export default function MistakeQueuePage() {
               >
                 <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                   {status === "solved"
-                    ? `✓ Resolved — Best Move: ${formatFigurineSan(current.bestSan)}`
+                    ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : current.bestSan)}`
                     : "Socratic Diagnosis · Why It Failed"}
                 </p>
                 {status === "solved" ? (
                   <p className="whitespace-pre-line text-[#E2E8F0]">
                     {current.coachExplanation}
                   </p>
-                ) : hintOn ? (
+                ) : hintStep === 1 ? (
                   <p>
-                    Follow the blue arrow — play{" "}
-                    <span className="font-mono font-bold text-[#FBBF24]">
-                      {formatFigurineSan(current.bestSan)}
-                    </span>{" "}
-                    instead of {formatFigurineSan(current.playedSan)}.
+                    {resolvedBest
+                      ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()} — find its strongest move instead of ${formatFigurineSan(current.playedSan)}. Click Hint again to reveal the target square.`
+                      : `Hint 1/2: Look for a stronger tactical resource than ${formatFigurineSan(current.playedSan)}.`}
+                  </p>
+                ) : hintStep === 2 ? (
+                  <p>
+                    {resolvedBest ? (
+                      <>
+                        Hint 2/2: Follow the blue arrow from{" "}
+                        <span className="font-mono font-bold text-[#FBBF24]">
+                          {resolvedBest.from}
+                        </span>{" "}
+                        to{" "}
+                        <span className="font-mono font-bold text-[#FBBF24]">
+                          {resolvedBest.to}
+                        </span>{" "}
+                        (
+                        <span className="font-mono font-bold text-[#FBBF24]">
+                          {formatFigurineSan(resolvedBest.san)}
+                        </span>
+                        ) instead of {formatFigurineSan(current.playedSan)}.
+                      </>
+                    ) : (
+                      `Hint 2/2: Avoid ${formatFigurineSan(current.playedSan)} and click Show Solution to inspect the answer.`
+                    )}
                   </p>
                 ) : status === "miss" ? (
                   <p>
@@ -587,9 +676,6 @@ export default function MistakeQueuePage() {
                       playedMove: formatFigurineSan(current.playedSan),
                       sourceGame: current.sourceGame,
                       evalTransition: current.evalBeforeAfter,
-                      topContinuation:
-                        current.topLinesSan?.[0] ??
-                        current.bestSan.replace(/^\d+\.\.\.\s*|^\d+\.\s*/, ""),
                       motif: current.tacticalMotif
                         ? current.tacticalMotif.replaceAll("_", " ")
                         : current.cognitiveCause,
@@ -597,20 +683,25 @@ export default function MistakeQueuePage() {
                   </p>
                 )}
 
-                {current.topLinesSan && current.topLinesSan.length > 0 && (
-                  <div className="mt-3 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]">
-                    <span className="font-semibold text-[#FBBF24]">
-                      Top Lines:{" "}
-                    </span>
-                    <span className="font-mono">
-                      {current.topLinesSan.join(" · ")}
-                    </span>
-                  </div>
-                )}
+                {status === "solved" &&
+                  current.topLinesSan &&
+                  current.topLinesSan.length > 0 && (
+                    <div
+                      data-testid="mistake-top-lines"
+                      className="mt-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]"
+                    >
+                      <span className="font-semibold text-[#FBBF24]">
+                        Top Lines:{" "}
+                      </span>
+                      <span className="font-mono">
+                        {current.topLinesSan.join(" · ")}
+                      </span>
+                    </div>
+                  )}
               </div>
 
               {/* 1:3 Adaptive Motif Ramp */}
-              <VyuhamCard className="p-4">
+              <VyuhamCard className="p-3.5 sm:p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
                     1:3 Adaptive Motif Progress
@@ -619,9 +710,9 @@ export default function MistakeQueuePage() {
                     {status === "solved" ? "1 / 4 Complete" : "Step 1 Active"}
                   </span>
                 </div>
-                <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
+                <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
                   <div
-                    className={`rounded-lg border px-1.5 py-2 ${
+                    className={`rounded-lg border px-1.5 py-1.5 ${
                       status === "solved"
                         ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
                         : "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
@@ -632,268 +723,387 @@ export default function MistakeQueuePage() {
                   {[2, 3, 4].map((slot) => (
                     <div
                       key={slot}
-                      className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-2 text-[#94A3B8]"
+                      className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-1.5 text-[#94A3B8]"
                     >
                       {slot}. Motif
                     </div>
                   ))}
                 </div>
-                <p className="mt-2 text-[11px] text-[#94A3B8]">
+                <p className="mt-1.5 text-[11px] text-[#94A3B8]">
                   Solve the exact position first, then reinforce the pattern across upcoming variations in your queue.
                 </p>
               </VyuhamCard>
+
+              {/* Collapsible Tactical Deficit Profile (computed across ALL items) */}
+              <VyuhamCard className="p-3.5 sm:p-4">
+                <button
+                  id="tactical-deficit-toggle"
+                  type="button"
+                  aria-expanded={deficitOpen}
+                  onClick={() => setDeficitOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                    Tactical Deficit Profile
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-[10px] text-[#94A3B8]">
+                    <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono">
+                      {allItems.length} queued · {tacticalProfile.blunders} blunders
+                    </span>
+                    <span aria-hidden="true">{deficitOpen ? "▲" : "▼"}</span>
+                  </span>
+                </button>
+                {deficitOpen && (
+                  <div
+                    data-testid="tactical-deficit-body"
+                    className="mt-3 space-y-2.5 border-t border-[#334155] pt-2.5 text-[11px]"
+                  >
+                    <div>
+                      <p className="mb-1 font-semibold text-[#CBD5E1]">
+                        Most common tactical motif
+                      </p>
+                      {tacticalProfile.motifs.length > 0 ? (
+                        tacticalProfile.motifs.map(([motif, count]) => (
+                          <div
+                            key={motif}
+                            className="mb-1 flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate capitalize text-[#94A3B8]">
+                              {formatMistakeTag(motif)}
+                            </span>
+                            <span className="shrink-0 font-mono text-[#FBBF24]">
+                              {count}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-[#64748B]">
+                          No motif data available yet.
+                        </p>
+                      )}
+                    </div>
+                    <div className="border-t border-[#334155] pt-2">
+                      <p className="mb-1 font-semibold text-[#CBD5E1]">
+                        Most common cognitive trigger
+                      </p>
+                      {tacticalProfile.cognitiveCauses.length > 0 ? (
+                        tacticalProfile.cognitiveCauses.map(([cause, count]) => (
+                          <div
+                            key={cause}
+                            className="mb-1 flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate capitalize text-[#94A3B8]">
+                              {formatMistakeTag(cause)}
+                            </span>
+                            <span className="shrink-0 font-mono text-[#FBBF24]">
+                              {count}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-[#64748B]">
+                          No cognitive tags available yet.
+                        </p>
+                      )}
+                    </div>
+                    <p className="border-t border-[#334155] pt-2 text-[#94A3B8]">
+                      Blunders in queue:{" "}
+                      <span className="font-semibold text-rose-300">
+                        {tacticalProfile.blunders}
+                      </span>
+                    </p>
+                  </div>
+                )}
+              </VyuhamCard>
             </div>
 
-            {/* Column 3: Queue Controller & Paginated List */}
-            <div className="min-w-0 space-y-4 lg:col-span-4">
-              <VyuhamCard className="space-y-3.5 p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h1 className="text-base font-bold text-[#F8FAFC]">
-                    Queue Controller
-                  </h1>
-                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">
-                    Real blunders &amp; impact-gated deviations (≥100 cp).
-                  </p>
-                </div>
-                {allItems.length > 0 && (
-                  <SlateButton
-                    className="min-h-[30px] px-2 py-1 text-[10px]"
-                    onClick={() => {
-                      resetSolvedMistakes();
-                      const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
-                      setAllItems(fresh);
-                      const sourceFiltered =
-                        sourceFilter === "all"
-                          ? fresh
-                          : fresh.filter((m) => m.sourceType === sourceFilter);
-                      const filtered = cognitiveTag
-                        ? sourceFiltered.filter(
-                            (item) => getMistakeTag(item) === cognitiveTag,
-                          )
-                        : sourceFiltered;
-                      if (filtered[0]) selectItem(filtered[0]);
-                      setQueueTab("due");
-                      setPage(1);
-                    }}
-                  >
-                    Reset
-                  </SlateButton>
-                )}
-              </div>
-
-              {/* Impact-Gated Deviation Filter & Top Lines Verification Bar */}
-              <div className="space-y-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px]">
-                <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-[#E2E8F0]">
-                  <input
-                    type="checkbox"
-                    checked={impactGatedOnly}
-                    onChange={(e) => {
-                      setImpactGatedOnly(e.target.checked);
-                      setPage(1);
-                    }}
-                    className="h-3.5 w-3.5 rounded border-[#475569] accent-[#F59E0B]"
-                  />
-                  <span>Impact-Gated (≥100 cp)</span>
-                </label>
-                <button
-                  type="button"
-                  disabled={verifyingDeviations || unverifiedDeviations.length === 0}
-                  onClick={() => void handleVerifyDeviations()}
-                  className="w-full rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {verifyingDeviations
-                    ? "Verifying…"
-                    : unverifiedDeviations.length > 0
-                      ? `Verify (${unverifiedDeviations.length}) · Top Lines`
-                      : "All Deviations Verified"}
-                </button>
-              </div>
-              {verifyStatus && (
-                <p className="text-[11px] font-medium text-[#CBD5E1]">
-                  {verifyStatus}
-                </p>
-              )}
-
-              {/* Due Today, All Mistakes, and Solved tabs */}
-              <SegmentedControl
-                className="grid w-full grid-cols-3"
-                accent="slate"
-                options={[
-                  { id: "due", label: "Due Today", count: dueItems.length },
-                  {
-                    id: "all",
-                    label: "All Mistakes",
-                    count: taggedItems.length,
-                  },
-                  { id: "solved", label: "Solved", count: solvedItems.length },
-                ]}
-                value={queueTab}
-                onChange={(next) => {
-                  const nextItems =
-                    next === "due"
-                      ? dueItems
-                      : next === "solved"
-                        ? solvedItems
-                        : taggedItems;
-                  if (nextItems[0]) selectItem(nextItems[0]);
-                  setQueueTab(next);
-                  setPage(1);
-                }}
-              />
-
-              {/* Category and cognitive tag filters */}
-              <div className="space-y-2">
-                <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                    Category
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        { id: "all", label: `All Games (${allItems.length})` },
-                        { id: "study", label: `Study / OTB (${studyCount})` },
-                        { id: "online", label: `Online (${onlineCount})` },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => {
-                          const nextSource =
-                            f.id === "all"
-                              ? allItems
-                              : allItems.filter(
-                                  (item) => item.sourceType === f.id,
-                                );
-                          const nextTagged = cognitiveTag
-                            ? nextSource.filter(
-                                (item) => getMistakeTag(item) === cognitiveTag,
-                              )
-                            : nextSource;
-                          const nextVisible =
-                            queueTab === "due"
-                              ? nextTagged.filter((item) => !item.solved)
-                              : queueTab === "solved"
-                                ? nextTagged.filter((item) => item.solved)
-                                : nextTagged;
-                          if (nextVisible[0]) selectItem(nextVisible[0]);
-                          setSourceFilter(f.id);
-                          setPage(1);
-                        }}
-                        className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                          sourceFilter === f.id
-                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                            : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
+            {/* Column 3: Pinned Queue Controller + Internally Scrollable List + Pinned Footer */}
+            <div className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden">
+              {/* Pinned Top */}
+              <div className="shrink-0 space-y-2 border-b border-[#334155]/70 pb-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h1 className="truncate text-sm font-bold text-[#F8FAFC]">
+                      Queue Controller
+                    </h1>
+                    <span className="shrink-0 rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8]">
+                      {items.length}
+                    </span>
                   </div>
-                </div>
-
-                <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                    Cognitive Tag
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
+                      id="queue-filters-toggle"
                       type="button"
-                      onClick={() => {
-                        const nextVisible =
-                          queueTab === "due"
-                            ? sourceScoped.filter((item) => !item.solved)
-                            : queueTab === "solved"
-                              ? sourceScoped.filter((item) => item.solved)
-                              : sourceScoped;
-                        if (nextVisible[0]) selectItem(nextVisible[0]);
-                        setCognitiveTag(null);
-                        setPage(1);
-                      }}
-                      className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        cognitiveTag === null
-                          ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                          : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
+                      aria-expanded={filtersOpen}
+                      onClick={() => setFiltersOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
+                        filtersOpen ||
+                        sourceFilter !== "all" ||
+                        cognitiveTag !== null ||
+                        !onlyMine ||
+                        !impactGatedOnly
+                          ? "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
                       }`}
                     >
-                      All Tags
+                      <span>Filters</span>
+                      {(sourceFilter !== "all" ||
+                        cognitiveTag !== null ||
+                        !onlyMine ||
+                        !impactGatedOnly) && (
+                        <span
+                          aria-label="Active filters"
+                          className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]"
+                        />
+                      )}
+                      <span aria-hidden="true">{filtersOpen ? "▲" : "▼"}</span>
                     </button>
-                    {tagOptions.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
+                    {allItems.length > 0 && (
+                      <SlateButton
+                        className="min-h-[26px] px-2 py-0.5 text-[10px]"
                         onClick={() => {
-                          const nextTagged = sourceScoped.filter(
-                            (item) => getMistakeTag(item) === tag,
-                          );
-                          const nextVisible =
-                            queueTab === "due"
-                              ? nextTagged.filter((item) => !item.solved)
-                              : queueTab === "solved"
-                                ? nextTagged.filter((item) => item.solved)
-                                : nextTagged;
-                          if (nextVisible[0]) selectItem(nextVisible[0]);
-                          setCognitiveTag(tag);
+                          resetSolvedMistakes();
+                          const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
+                          setAllItems(fresh);
+                          const sourceFiltered =
+                            sourceFilter === "all"
+                              ? fresh
+                              : fresh.filter((m) => m.sourceType === sourceFilter);
+                          const filtered = cognitiveTag
+                            ? sourceFiltered.filter(
+                                (item) => getMistakeTag(item) === cognitiveTag,
+                              )
+                            : sourceFiltered;
+                          if (filtered[0]) selectItem(filtered[0]);
+                          setQueueTab("due");
                           setPage(1);
                         }}
-                        className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
-                          cognitiveTag === tag
-                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                            : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
-                        }`}
                       >
-                        {formatMistakeTag(tag)}
-                      </button>
-                    ))}
-                    {tagOptions.length === 0 && (
-                      <span className="text-[11px] text-[#64748B]">
-                        No tagged mistakes yet
-                      </span>
+                        Reset
+                      </SlateButton>
                     )}
                   </div>
                 </div>
 
+                {/* Due Today, All, and Solved tabs — always visible */}
                 <SegmentedControl
-                  className="grid w-full grid-cols-2"
+                  className="grid w-full grid-cols-3"
+                  accent="slate"
                   options={[
-                    { id: "mine", label: "Mine" },
-                    { id: "both", label: "All Players" },
+                    { id: "due", label: "Due", count: dueItems.length },
+                    { id: "all", label: "All", count: taggedItems.length },
+                    { id: "solved", label: "Solved", count: solvedItems.length },
                   ]}
-                  value={onlyMine ? "mine" : "both"}
-                  onChange={(v) => {
-                    setOnlyMine(v === "mine");
+                  value={queueTab}
+                  onChange={(next) => {
+                    const nextItems =
+                      next === "due"
+                        ? dueItems
+                        : next === "solved"
+                          ? solvedItems
+                          : taggedItems;
+                    if (nextItems[0]) selectItem(nextItems[0]);
+                    setQueueTab(next);
                     setPage(1);
                   }}
                 />
+
+                {/* Quick 1-click Top Lines verification strip when collapsed */}
+                {unverifiedDeviations.length > 0 && !filtersOpen && (
+                  <button
+                    type="button"
+                    disabled={verifyingDeviations}
+                    onClick={() => void handleVerifyDeviations()}
+                    className="w-full rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {verifyingDeviations
+                      ? "Verifying…"
+                      : `Verify (${unverifiedDeviations.length}) · Top Lines`}
+                  </button>
+                )}
+
+                {/* Collapsible Filters Drawer */}
+                {filtersOpen && (
+                  <div
+                    data-testid="queue-filters-panel"
+                    className="space-y-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5 text-[11px]"
+                  >
+                    <div className="space-y-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-[#E2E8F0]">
+                        <input
+                          type="checkbox"
+                          checked={impactGatedOnly}
+                          onChange={(e) => {
+                            setImpactGatedOnly(e.target.checked);
+                            setPage(1);
+                          }}
+                          className="h-3.5 w-3.5 rounded border-[#475569] accent-[#F59E0B]"
+                        />
+                        <span>Impact-Gated (≥100 cp)</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={verifyingDeviations || unverifiedDeviations.length === 0}
+                        onClick={() => void handleVerifyDeviations()}
+                        className="w-full rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {verifyingDeviations
+                          ? "Verifying…"
+                          : unverifiedDeviations.length > 0
+                            ? `Verify (${unverifiedDeviations.length}) · Top Lines`
+                            : "All Deviations Verified"}
+                      </button>
+                      {verifyStatus && (
+                        <p className="text-[10px] font-medium text-[#CBD5E1]">
+                          {verifyStatus}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                        Category
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: "all", label: `All (${allItems.length})` },
+                            { id: "study", label: `Study / OTB (${studyCount})` },
+                            { id: "online", label: `Online (${onlineCount})` },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              const nextSource =
+                                f.id === "all"
+                                  ? allItems
+                                  : allItems.filter(
+                                      (item) => item.sourceType === f.id,
+                                    );
+                              const nextTagged = cognitiveTag
+                                ? nextSource.filter(
+                                    (item) => getMistakeTag(item) === cognitiveTag,
+                                  )
+                                : nextSource;
+                              const nextVisible =
+                                queueTab === "due"
+                                  ? nextTagged.filter((item) => !item.solved)
+                                  : queueTab === "solved"
+                                    ? nextTagged.filter((item) => item.solved)
+                                    : nextTagged;
+                              if (nextVisible[0]) selectItem(nextVisible[0]);
+                              setSourceFilter(f.id);
+                              setPage(1);
+                            }}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                              sourceFilter === f.id
+                                ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                                : "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:text-[#F8FAFC]"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                        Cognitive Tag
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVisible =
+                              queueTab === "due"
+                                ? sourceScoped.filter((item) => !item.solved)
+                                : queueTab === "solved"
+                                  ? sourceScoped.filter((item) => item.solved)
+                                  : sourceScoped;
+                            if (nextVisible[0]) selectItem(nextVisible[0]);
+                            setCognitiveTag(null);
+                            setPage(1);
+                          }}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            cognitiveTag === null
+                              ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                              : "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:text-[#F8FAFC]"
+                          }`}
+                        >
+                          All Tags
+                        </button>
+                        {tagOptions.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => {
+                              const nextTagged = sourceScoped.filter(
+                                (item) => getMistakeTag(item) === tag,
+                              );
+                              const nextVisible =
+                                queueTab === "due"
+                                  ? nextTagged.filter((item) => !item.solved)
+                                  : queueTab === "solved"
+                                    ? nextTagged.filter((item) => item.solved)
+                                    : nextTagged;
+                              if (nextVisible[0]) selectItem(nextVisible[0]);
+                              setCognitiveTag(tag);
+                              setPage(1);
+                            }}
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize transition-colors ${
+                              cognitiveTag === tag
+                                ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                                : "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:text-[#F8FAFC]"
+                            }`}
+                          >
+                            {formatMistakeTag(tag)}
+                          </button>
+                        ))}
+                        {tagOptions.length === 0 && (
+                          <span className="text-[10px] text-[#64748B]">
+                            No tagged mistakes yet
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <SegmentedControl
+                      className="grid w-full grid-cols-2"
+                      options={[
+                        { id: "mine", label: "Mine" },
+                        { id: "both", label: "All Players" },
+                      ]}
+                      value={onlyMine ? "mine" : "both"}
+                      onChange={(v) => {
+                        setOnlyMine(v === "mine");
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
-              </VyuhamCard>
-              <VyuhamCard className="space-y-3.5 p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-[#F8FAFC]">
-                    Queue List
-                  </h2>
-                  <span className="text-[10px] text-[#94A3B8]">
-                    {items.length} {queueTab === "solved" ? "solved" : "mistakes"}
-                  </span>
-                </div>
-
-              {/* Paginated Mistake List */}
-              {pagedItems.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-8 text-center">
-                  <p className="text-xs font-bold text-emerald-300">
-                    {queueTab === "solved"
-                      ? "No solved mistakes in this selection"
-                      : "✓ All due mistakes cleared!"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[#94A3B8]">
-                    Switch queue tabs or adjust the category and cognitive tag filters.
-                  </p>
-                </div>
-              ) : (
-                <div className="max-h-[360px] space-y-2 overflow-y-auto pr-0.5">
-                  {pagedItems.map((m) => {
+              {/* Internally Scrollable Queue List */}
+              <div
+                data-testid="mistake-queue-scroll"
+                className="min-h-0 flex-1 space-y-1.5 overflow-y-auto py-2.5 pr-1"
+              >
+                {pagedItems.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-8 text-center">
+                    <p className="text-xs font-bold text-emerald-300">
+                      {queueTab === "solved"
+                        ? "No solved mistakes in this selection"
+                        : "✓ All due mistakes cleared!"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#94A3B8]">
+                      Switch queue tabs or open Filters to adjust category and cognitive tags.
+                    </p>
+                  </div>
+                ) : (
+                  pagedItems.map((m) => {
                     const active = m.id === current.id;
                     const badge = formatSourceBadge(m);
                     return (
@@ -901,7 +1111,7 @@ export default function MistakeQueuePage() {
                         key={m.id}
                         type="button"
                         onClick={() => selectItem(m)}
-                        className={`w-full rounded-xl border p-3 text-left transition-all ${
+                        className={`w-full rounded-xl border p-2.5 text-left transition-all ${
                           active
                             ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/25"
                             : "border-[#334155] bg-[#0F172A]/70 hover:border-[#475569] hover:bg-[#1E293B]"
@@ -938,90 +1148,24 @@ export default function MistakeQueuePage() {
                         </div>
                       </button>
                     );
-                  })}
-                </div>
-              )}
-
-              <PaginationBar
-                page={safePage}
-                totalPages={totalPages}
-                onPageChange={setPage}
-              />
-
-              {/* Persistent Full-Width Gold CTA */}
-              <GoldButton
-                onClick={jumpToNextUnsolved}
-                className="min-h-[44px] w-full text-xs"
-              >
-                Next Unsolved →
-              </GoldButton>
-            </VyuhamCard>
-            <VyuhamCard className="p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                  Tactical Deficit Profile
-                </h2>
-                <span className="text-[10px] text-[#94A3B8]">
-                  {allItems.length} queued
-                </span>
+                  })
+                )}
               </div>
-              <div className="mt-3 space-y-3 text-[11px]">
-                <div>
-                  <p className="mb-1 font-semibold text-[#CBD5E1]">
-                    Most common tactical motif
-                  </p>
-                  {tacticalProfile.motifs.length > 0 ? (
-                    tacticalProfile.motifs.map(([motif, count]) => (
-                      <div
-                        key={motif}
-                        className="mb-1.5 flex items-center justify-between gap-2"
-                      >
-                        <span className="truncate capitalize text-[#94A3B8]">
-                          {formatMistakeTag(motif)}
-                        </span>
-                        <span className="shrink-0 font-mono text-[#FBBF24]">
-                          {count}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-[#64748B]">
-                      No motif data available yet.
-                    </p>
-                  )}
-                </div>
-                <div className="border-t border-[#334155] pt-2.5">
-                  <p className="mb-1 font-semibold text-[#CBD5E1]">
-                    Most common cognitive trigger
-                  </p>
-                  {tacticalProfile.cognitiveCauses.length > 0 ? (
-                    tacticalProfile.cognitiveCauses.map(([cause, count]) => (
-                      <div
-                        key={cause}
-                        className="mb-1.5 flex items-center justify-between gap-2"
-                      >
-                        <span className="truncate capitalize text-[#94A3B8]">
-                          {formatMistakeTag(cause)}
-                        </span>
-                        <span className="shrink-0 font-mono text-[#FBBF24]">
-                          {count}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-[#64748B]">
-                      No cognitive tags available yet.
-                    </p>
-                  )}
-                </div>
-                <p className="border-t border-[#334155] pt-2.5 text-[#94A3B8]">
-                  Blunders in queue:{" "}
-                  <span className="font-semibold text-rose-300">
-                    {tacticalProfile.blunders}
-                  </span>
-                </p>
+
+              {/* Pinned Bottom */}
+              <div className="shrink-0 space-y-2 border-t border-[#334155]/70 pt-2.5">
+                <PaginationBar
+                  page={safePage}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                />
+                <GoldButton
+                  onClick={jumpToNextUnsolved}
+                  className="min-h-[40px] w-full text-xs"
+                >
+                  Next Unsolved →
+                </GoldButton>
               </div>
-            </VyuhamCard>
             </div>
           </div>
         )}
