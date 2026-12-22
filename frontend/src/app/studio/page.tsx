@@ -34,7 +34,10 @@ import {
   isPromotionMove,
   toDests,
 } from "@/lib/chess/workbench";
-import { formatStudioCoachExplanation } from "@/lib/chess/coachExplanation";
+import {
+  buildStudioCoachCard,
+  isRedundantEngineComment,
+} from "@/lib/chess/coachExplanation";
 import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
@@ -1311,6 +1314,7 @@ export default function StudioPage() {
         cpLoss: null as number | null,
         explanation:
           "Play a move, load a game from Ledger, or paste a FEN/PGN below to receive engine-backed coaching.",
+        bestLine: null as string | null,
       };
     }
     const activeSnap = enrichedTimeline[currentPly] ?? currentSnap;
@@ -1346,17 +1350,20 @@ export default function StudioPage() {
     const bestMove = prevSf?.lines[0]?.pvSan[0];
     const pv = prevSf?.lines[0]?.pvSan.slice(0, 3) ?? [];
     const cpLoss = activeSnap.cpLoss ?? classified.cpLoss;
-    const richText = formatStudioCoachExplanation({
+    const effectiveQuality = activeSnap.quality ?? classified.quality;
+    const usableComment =
+      activeSnap.comment && !isRedundantEngineComment(activeSnap.comment, bestMove)
+        ? activeSnap.comment
+        : undefined;
+    const card = buildStudioCoachCard({
       sideToMove: isWhite ? "white" : "black",
       playedMove: activeSnap.san ?? "",
       bestMove,
       evalSwingPawns: cpLoss === null ? null : cpLoss / 100,
       pv,
-      eco: meta.eco,
-      openingName: meta.openingName,
-      quality: activeSnap.quality ?? classified.label.toLowerCase(),
+      quality: effectiveQuality,
       coachNote:
-        activeSnap.comment ??
+        usableComment ??
         describeMoveForCoach({
           prevFen: prevSnap?.fen,
           afterFen: activeSnap.fen,
@@ -1368,20 +1375,14 @@ export default function StudioPage() {
         }),
     });
     return {
-      badgeLabel: `${classified.glyph} ${classified.label}`,
+      badgeLabel: card.badgeLabel,
       badgeClass: classified.badgeClass,
       glyph: classified.glyph,
       cpLoss,
-      explanation: richText,
+      explanation: card.explanation,
+      bestLine: card.bestLine,
     };
-  }, [
-    currentPly,
-    currentSnap,
-    enrichedTimeline,
-    meta.eco,
-    meta.openingName,
-    sfEvalMap,
-  ]);
+  }, [currentPly, currentSnap, enrichedTimeline, sfEvalMap]);
 
   return (
     <AppShell
@@ -2425,22 +2426,33 @@ export default function StudioPage() {
                   AI Coach Explanation
                 </h2>
                 <span
+                  data-testid="studio-coach-badge"
                   className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${activeCoachClassification.badgeClass}`}
                 >
                   {activeCoachClassification.badgeLabel}
                 </span>
               </div>
 
-              {activeCoachClassification.cpLoss !== null &&
-                activeCoachClassification.cpLoss >= 50 && (
-                  <p className="mb-1 font-mono text-[11px] font-semibold text-[#F87171]">
-                    Eval swing: −{(activeCoachClassification.cpLoss / 100).toFixed(1)} pawns
-                  </p>
-                )}
-
-              <p className="text-xs leading-relaxed text-[#E2E8F0]">
+              <p
+                data-testid="studio-coach-explanation"
+                className="text-xs leading-relaxed text-[#E2E8F0]"
+              >
                 {activeCoachClassification.explanation}
               </p>
+
+              {activeCoachClassification.bestLine && (
+                <div
+                  data-testid="studio-coach-best-line"
+                  className="mt-1.5 flex items-center gap-2 rounded-lg border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5 text-[11px]"
+                >
+                  <span className="shrink-0 font-semibold uppercase tracking-wider text-[#94A3B8]">
+                    Best Line
+                  </span>
+                  <span className="min-w-0 truncate font-mono font-semibold text-[#FBBF24]">
+                    {activeCoachClassification.bestLine}
+                  </span>
+                </div>
+              )}
 
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <button

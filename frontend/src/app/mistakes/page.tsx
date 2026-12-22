@@ -674,11 +674,12 @@ export default function MistakeQueuePage() {
                     {formatMistakeDiagnosis({
                       sideToMove: current.sideToMove,
                       playedMove: formatFigurineSan(current.playedSan),
-                      sourceGame: current.sourceGame,
+                      playedUci: current.playedUci,
+                      fen: current.fen,
                       evalTransition: current.evalBeforeAfter,
-                      motif: current.tacticalMotif
-                        ? current.tacticalMotif.replaceAll("_", " ")
-                        : current.cognitiveCause,
+                      motif: current.tacticalMotif,
+                      cognitiveCause: current.cognitiveCause,
+                      severity: current.severity,
                     })}
                   </p>
                 )}
