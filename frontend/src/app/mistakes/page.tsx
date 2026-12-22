@@ -380,7 +380,7 @@ export default function MistakeQueuePage() {
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
             {/* Column 1: Board & Action Controls */}
-            <div className="space-y-4 lg:col-span-6 xl:sticky xl:top-20 xl:col-span-5">
+            <div className="space-y-4 lg:col-span-6 xl:col-span-5">
               <VyuhamCard className="p-3.5 sm:p-5">
                 <div className="mx-auto w-full max-w-[500px]">
                   <ChessgroundBoard

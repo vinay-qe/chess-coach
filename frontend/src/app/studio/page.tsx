@@ -154,7 +154,7 @@ function describeMoveForCoach(params: {
   afterFen: string;
   playedSan?: string;
   quality?: MoveQuality;
-  cpLoss?: number;
+  cpLoss?: number | null;
   bestMoveSan?: string;
   bestLineSan?: string[];
   refutationLineSan?: string[];
