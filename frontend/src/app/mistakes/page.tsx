@@ -78,7 +78,7 @@ export default function MistakeQueuePage() {
   const [status, setStatus] = useState<"prompt" | "miss" | "solved">("prompt");
   const [hintOn, setHintOn] = useState(false);
   const [syncToken, setSyncToken] = useState(0);
-  const [theme] = useState<BoardTheme>("indigo");
+  const [theme] = useState<BoardTheme>("brown");
 
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
@@ -395,7 +395,7 @@ export default function MistakeQueuePage() {
       subBreadcrumb={current?.opening}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8">
         {!isOnline && (
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>

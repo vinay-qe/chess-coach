@@ -309,7 +309,7 @@ export default function GamesAndScoresheetsPage() {
 
   return (
     <AppShell section="games" breadcrumb="Games Ledger" surface="dark">
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">

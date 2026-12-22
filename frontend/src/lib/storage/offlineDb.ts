@@ -54,6 +54,8 @@ export interface CachedOpeningRecord {
   stepNags?: Record<number, string>;
   deviationWarnings?: Record<number, Record<string, string>>;
   sm2: Sm2State;
+  /** Per-gate SM-2 state (`g1`/`g2`/`g3`) so unlocked gates survive localStorage eviction. */
+  gateSm2?: Partial<Record<"g1" | "g2" | "g3", Sm2State>>;
   cachedAt: string;
 }
 

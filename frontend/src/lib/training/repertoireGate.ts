@@ -345,3 +345,139 @@ export function evaluateDeviationImpact(params: {
     severity: "mistake",
   };
 }
+
+export type GateStatus = "mastered" | "active" | "unlocked" | "locked";
+
+export interface GateTabState {
+  gate: 1 | 2 | 3;
+  label: string;
+  /** Plain label used in tooltips/headers, e.g. "Gate 1 · Mainline (1–10)". */
+  longLabel: string;
+  status: GateStatus;
+  pct: number;
+  /** Explicit, user-facing reason when `status === "locked"`. */
+  lockReason?: string;
+}
+
+export interface DerivedGateState {
+  /** Highest unlocked gate that is not yet mastered (or the last gate when all are mastered). */
+  activeGate: 1 | 2 | 3;
+  unlockedGates: Array<1 | 2 | 3>;
+  /** Badge text — single source of truth for list badges AND the drill panel header. */
+  badge: string;
+  isGold: boolean;
+  /** Only gates that exist for this line's length (Gate 1 always). */
+  tabs: GateTabState[];
+  /** Lock reason for the next gate, if any. */
+  nextLockReason?: string;
+  progress: ProgressiveGateState;
+}
+
+export interface GateDerivableNode {
+  gateProgress?: ProgressiveGateState | null;
+  totalPlies?: number;
+  drilledCount?: number;
+  correctCount?: number;
+}
+
+const GATE_LABELS: Record<1 | 2 | 3, { short: string; long: string }> = {
+  1: { short: "G1 Mainline", long: "Gate 1 · Mainline (1–10)" },
+  2: { short: "G2 Variations", long: "Gate 2 · Variations (11–16)" },
+  3: { short: "G3+ Deep", long: "Gate 3+ · Deep" },
+};
+
+function lockReasonFor(
+  gate: 2 | 3,
+  prevPct: number,
+  node: GateDerivableNode,
+): string {
+  const prev = gate - 1;
+  const gap = GOLD_MASTERY_THRESHOLD - prevPct;
+  const drilled = node.drilledCount ?? 0;
+  if (drilled === 0) {
+    return `Complete a Gate ${prev} drill and reach ${GOLD_MASTERY_THRESHOLD}% accuracy to unlock Gate ${gate}.`;
+  }
+  return `Reach ${GOLD_MASTERY_THRESHOLD}% accuracy on Gate ${prev} (best ${prevPct}%, ${gap}% to go) — complete 1 more pass.`;
+}
+
+/**
+ * Single source of truth for gate state. The list badge, the gate tabs and the
+ * active drill panel must all read from this helper so they cannot disagree.
+ */
+export function deriveGateState(node: GateDerivableNode): DerivedGateState {
+  const progress =
+    node.gateProgress ??
+    computeProgressiveGateState(node.totalPlies ?? 0, {
+      gate1Pct: 0,
+      gate2Pct: 0,
+      gate3Pct: 0,
+    });
+  const pcts: Record<1 | 2 | 3, number> = {
+    1: progress.gate1Pct,
+    2: progress.gate2Pct,
+    3: progress.gate3Pct,
+  };
+  const exists: Record<1 | 2 | 3, boolean> = {
+    1: true,
+    2: progress.hasGate2Theory,
+    3: progress.hasGate3Theory,
+  };
+
+  const tabs: GateTabState[] = [];
+  for (const g of [1, 2, 3] as const) {
+    if (!exists[g]) continue;
+    const unlocked = progress.unlockedGates.includes(g);
+    const mastered = unlocked && pcts[g] >= GOLD_MASTERY_THRESHOLD;
+    const status: GateStatus = !unlocked
+      ? "locked"
+      : g === progress.activeGate && !mastered
+        ? "active"
+        : mastered
+          ? "mastered"
+          : "unlocked";
+    tabs.push({
+      gate: g,
+      label: GATE_LABELS[g].short,
+      longLabel: GATE_LABELS[g].long,
+      status,
+      pct: pcts[g],
+      lockReason:
+        status === "locked"
+          ? lockReasonFor(g as 2 | 3, pcts[(g - 1) as 1 | 2], node)
+          : undefined,
+    });
+  }
+
+  const allMastered = tabs.every((t) => t.status === "mastered");
+  const activeGate = progress.activeGate;
+  const badge = allMastered ? "Tournament Gold" : GATE_LABELS[activeGate].short;
+  const nextLocked = tabs.find((t) => t.status === "locked");
+
+  return {
+    activeGate,
+    unlockedGates: progress.unlockedGates,
+    badge,
+    isGold: allMastered,
+    tabs,
+    nextLockReason: nextLocked?.lockReason,
+    progress,
+  };
+}
+
+/**
+ * Resolve the node + gate to show when `/openings?node=<id>` mounts or switches.
+ * Never defaults to Gate 1 blindly: it uses the node's derived active gate.
+ */
+export function hydrateGateForNode<
+  N extends GateDerivableNode & { id: string; locked?: boolean },
+>(
+  list: N[],
+  requestedId: string | null,
+): { node: N; gate: 1 | 2 | 3 } | null {
+  const node =
+    list.find((n) => n.id === requestedId && !n.locked) ??
+    list.find((n) => !n.locked) ??
+    list[0];
+  if (!node) return null;
+  return { node, gate: deriveGateState(node).activeGate };
+}

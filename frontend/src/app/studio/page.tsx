@@ -499,7 +499,7 @@ export default function StudioPage() {
   const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
   const [sourceKind, setSourceKind] = useState<StudioSourceKind>("scratchpad");
   const [orientation, setOrientation] = useState<Color>("white");
-  const [boardTheme, setBoardTheme] = useState<BoardTheme>("indigo");
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
   const [clearShapesToken, setClearShapesToken] = useState(0);
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
@@ -1393,9 +1393,9 @@ export default function StudioPage() {
       breadcrumb="Analysis Studio"
       subBreadcrumb={meta.title !== "Analysis Scratchpad" ? meta.title : undefined}
     >
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="xl:hidden">
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Analysis Studio
             </h1>
@@ -2398,12 +2398,12 @@ export default function StudioPage() {
                 {activeCoachClassification.explanation}
               </p>
 
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-col gap-2">
                 <button
                   type="button"
                   disabled={currentPly <= 0}
                   onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  className="rounded-xl bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Retry Position
                 </button>

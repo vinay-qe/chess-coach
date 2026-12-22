@@ -335,6 +335,17 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       progressMap[rec.id] = merged;
       progressChanged = true;
     }
+    // Restore per-gate mastery so unlocked gates are never recomputed as Gate 1 from missing keys
+    for (const g of ["g1", "g2", "g3"] as const) {
+      const gateRec = rec.gateSm2?.[g];
+      if (!gateRec) continue;
+      const key = `${rec.id}::${g}`;
+      const mergedGate = mergeSm2StateLww(progressMap[key], gateRec);
+      if (mergedGate) {
+        progressMap[key] = mergedGate;
+        progressChanged = true;
+      }
+    }
   }
   if (legacyIds.length > 0) {
     await deleteOpeningRecords(legacyIds);
@@ -557,6 +568,11 @@ export async function recordOpeningDrillReview(params: {
       stepNags: node.stepNags,
       deviationWarnings: node.deviationWarnings,
       sm2: outcome.next,
+      gateSm2: {
+        ...(map[`${node.id}::g1`] ? { g1: map[`${node.id}::g1`] } : {}),
+        ...(map[`${node.id}::g2`] ? { g2: map[`${node.id}::g2`] } : {}),
+        ...(map[`${node.id}::g3`] ? { g3: map[`${node.id}::g3`] } : {}),
+      },
       cachedAt: nowIso,
     },
   ]);

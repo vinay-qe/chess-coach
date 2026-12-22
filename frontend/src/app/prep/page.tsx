@@ -466,7 +466,7 @@ export default function OpponentPrepPage() {
 
   return (
     <AppShell section="prep" breadcrumb="Tournament Prep" surface="dark">
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         {/* Header Bar (Wireframe 07) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>

@@ -645,7 +645,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell section="dashboard" breadcrumb="Dashboard" surface="dark">
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
         {/* (1) Country-Aware Executive KPI Bar (Wireframe v2 / Sprint 1) */}
         <ExecutiveKpiBar
           fideRating={fideEntry.rating}

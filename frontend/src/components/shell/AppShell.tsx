@@ -730,7 +730,7 @@ export function AppShell({
               : "border-slate-200/80 bg-white/92"
           }`}
         >
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8 xl:max-w-none xl:py-0">
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
@@ -754,6 +754,30 @@ export function AppShell({
                   <span className="block text-[10px] text-[#94A3B8]">Structured Chess Mastery</span>
                 </span>
               </Link>
+
+              <nav
+                aria-label="Primary navigation"
+                className="no-scrollbar ml-2 hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex"
+              >
+                {navItems.map((item) => {
+                  const active = section === item.id;
+                  return (
+                    <Link
+                      key={`topnav-${item.id}`}
+                      id={`topnav-${item.id}`}
+                      href={item.href}
+                      className={`relative whitespace-nowrap px-2.5 py-5 text-[13px] font-medium transition-colors 2xl:px-3.5 ${
+                        active
+                          ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      {item.label}
+                      {item.badge !== undefined ? ` (${item.badge})` : ""}
+                    </Link>
+                  );
+                })}
+              </nav>
 
               <nav
                 aria-label="Breadcrumb"
@@ -821,13 +845,13 @@ export function AppShell({
                   <circle cx="11" cy="11" r="7" />
                   <path strokeLinecap="round" d="m20 20-3.5-3.5" />
                 </svg>
-                <span className="hidden lg:inline">Search</span>
-                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] lg:inline">
+                <span className="hidden lg:inline xl:hidden 2xl:inline">Search</span>
+                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] lg:inline xl:hidden 2xl:inline">
                   ⌘K
                 </kbd>
               </button>
 
-              <span className="hidden whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] sm:inline-flex">
+              <span className="hidden whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] sm:inline-flex xl:hidden 2xl:inline-flex">
                 Pro Tier
               </span>
 
@@ -1131,47 +1155,35 @@ export function AppShell({
             })}
           </nav>
 
-          {/* Desktop Top Tab Bar (>=1280px) — per Updated Wireframes v2 */}
-          <nav
-            aria-label="Primary navigation"
-            className={`hidden items-center justify-between gap-2 border-t px-8 xl:flex ${
-              isDark ? "border-[#1E293B] bg-[#0B1222]/70" : "border-slate-200 bg-slate-50/90"
+          {/* Desktop breadcrumb row (>=1280px) — page title strip per wireframes */}
+          <div
+            className={`hidden items-center gap-2 border-t px-8 py-3 text-sm xl:flex ${
+              isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
             }`}
           >
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              {navItems.map((item) => {
-                const active = section === item.id;
-                return (
-                  <Link
-                    key={`topnav-${item.id}`}
-                    id={`topnav-${item.id}`}
-                    href={item.href}
-                    className={`relative whitespace-nowrap px-3.5 py-3 text-[13px] font-medium transition-colors ${
-                      active
-                        ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
-                        : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                    }`}
-                  >
-                    {item.label}
-                    {item.badge !== undefined ? ` (${item.badge})` : ""}
-                  </Link>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title="Sign out"
-              aria-label="Sign out"
-              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F59E0B]/20 text-[11px] font-bold text-[#FBBF24]">
-                {initial}
-              </span>
+            <Link href="/dashboard" className="text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
+            <span className="text-[#475569]" aria-hidden="true">/</span>
+            <span className="font-semibold text-[#F8FAFC]">{breadcrumb}</span>
+            {subBreadcrumb && (
+              <>
+                <span className="text-[#475569]" aria-hidden="true">/</span>
+                <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
+              </>
+            )}
+            <span className="ml-auto flex items-center gap-3 text-xs text-[#94A3B8]">
+              <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24] 2xl:hidden">Pro Tier</span>
               <span>{resolvedUserLabel ?? "Player"}</span>
-              <span className="text-[#475569]">· Sign out</span>
-            </button>
-          </nav>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-lg px-2 py-1 font-medium hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+              >
+                Sign out
+              </button>
+            </span>
+          </div>
         </header>
 
         <InstallPwaBanner />

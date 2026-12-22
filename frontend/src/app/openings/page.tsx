@@ -35,11 +35,11 @@ import {
   recordOpeningDrillReview,
 } from "@/lib/training/openingsStore";
 import {
-  GATE_PLY_LIMITS,
   GOLD_MASTERY_THRESHOLD,
   MAX_CONFIGURED_OPENINGS,
   getOpeningFamilyKey,
   slicePgnToGatePlies,
+  deriveGateState,
   type ProgressiveGateState,
 } from "@/lib/training/repertoireGate";
 import {
@@ -120,7 +120,7 @@ export default function OpeningTreePage() {
   >([]);
   const [configuredKeys, setConfiguredKeys] = useState<string[]>([]);
   const [focusDrawerOpen, setFocusDrawerOpen] = useState(false);
-  const [selectedGate, setSelectedGate] = useState<1 | 2 | 3>(1);
+  const [selectedGate, setSelectedGate] = useState<1 | 2 | 3 | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"due" | "gate">("due");
   const [sourceFilter, setSourceFilter] = useState<
@@ -224,7 +224,7 @@ export default function OpeningTreePage() {
       setWarmupSpec(null);
       setWarmupError(null);
       setSelectedId(node.id);
-      setSelectedGate(node.gateProgress?.activeGate ?? node.gate ?? 1);
+      setSelectedGate(deriveGateState(node).activeGate);
       resetDrillCounters(`${node.eco} ${node.name}`, node.color);
       if (options?.clearWarmupUrl && typeof window !== "undefined") {
         window.history.replaceState(
@@ -515,10 +515,11 @@ export default function OpeningTreePage() {
     }
     if (!activeNode) return null;
     const gp = activeNode.gateProgress;
+    const derivedGate = deriveGateState(activeNode);
     const effectiveGate: 1 | 2 | 3 =
-      gp && gp.unlockedGates.includes(selectedGate)
+      selectedGate !== null && derivedGate.unlockedGates.includes(selectedGate)
         ? selectedGate
-        : (gp?.activeGate ?? activeNode.gate ?? 1);
+        : derivedGate.activeGate;
     const fullPgn = activeNode.fullLinePgn ?? activeNode.keyLinePgn;
     const slicedPgn =
       activeNode.canonicalSource === "warmup"
@@ -979,10 +980,10 @@ export default function OpeningTreePage() {
           : undefined
       }
     >
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
         {/* Header & Primary Controls */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+          <div className="xl:hidden">
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Opening Tree &amp; Warm-Up
             </h1>
@@ -1408,9 +1409,9 @@ export default function OpeningTreePage() {
             </div>
           </section>
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
+          <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[360px_minmax(0,1fr)_360px]">
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
-            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5">
+            <section className="order-2 min-w-0 space-y-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:order-1 lg:col-span-5 xl:col-span-1">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
                   Repertoire Gates ({filteredSortedNodes.length})
@@ -1638,48 +1639,35 @@ export default function OpeningTreePage() {
 
                         {node.gateProgress && (
                           <div className="mt-2 flex flex-wrap items-center gap-1">
-                            {([1, 2, 3] as const).map((gNum) => {
-                              const gp = node.gateProgress!;
-                              const unlocked = gp.unlockedGates.includes(gNum);
-                              const hasTheory =
-                                gNum === 1
-                                  ? true
-                                  : gNum === 2
-                                    ? gp.hasGate2Theory
-                                    : gp.hasGate3Theory;
-                              if (!hasTheory && gNum > 1 && !unlocked) return null;
-                              const label =
-                                gNum === 1
-                                  ? "G1 Mainline"
-                                  : gNum === 2
-                                    ? "G2 Variations"
-                                    : "G3+ Deep";
-                              const pctVal =
-                                gNum === 1
-                                  ? gp.gate1Pct
-                                  : gNum === 2
-                                    ? gp.gate2Pct
-                                    : gp.gate3Pct;
-                              return (
-                                <span
-                                  key={gNum}
-                                  title={
-                                    unlocked
-                                      ? `${label} (up to ${GATE_PLY_LIMITS[gNum]} plies)`
-                                      : `Reach ≥${GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate ${gNum - 1} to unlock ${label}.`
-                                  }
-                                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                                    unlocked
-                                      ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/45"
-                                      : "bg-[#0F172A] text-[#64748B] ring-1 ring-[#334155]"
-                                  }`}
-                                >
-                                  {unlocked ? (pctVal >= GOLD_MASTERY_THRESHOLD ? "★ " : "") : "🔒 "}
-                                  {label}
-                                </span>
-                              );
-                            })}
+                            {deriveGateState(node).tabs.map((tab) => (
+                              <span
+                                key={tab.gate}
+                                title={
+                                  tab.status === "locked"
+                                    ? tab.lockReason
+                                    : `${tab.longLabel} — best ${tab.pct}%`
+                                }
+                                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  tab.status !== "locked"
+                                    ? "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/45"
+                                    : "bg-[#0F172A] text-[#64748B] ring-1 ring-[#334155]"
+                                }`}
+                              >
+                                {tab.status === "locked" ? "🔒 " : tab.status === "mastered" ? "★ " : ""}
+                                {tab.label}
+                              </span>
+                            ))}
+                            {deriveGateState(node).isGold && (
+                              <span className="rounded-full bg-[#F59E0B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0F172A]">
+                                Tournament Gold
+                              </span>
+                            )}
                           </div>
+                        )}
+                        {deriveGateState(node).nextLockReason && !node.locked && (
+                          <p className="mt-1 text-[10px] leading-snug text-[#94A3B8]">
+                            {deriveGateState(node).nextLockReason}
+                          </p>
                         )}
 
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
@@ -1735,7 +1723,7 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 min-w-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7">
+            <section className="order-1 min-w-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-6 lg:order-2 lg:col-span-7 xl:col-span-1">
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
                 <div className="mx-auto mb-3 max-w-[540px] lg:hidden">
@@ -1770,51 +1758,55 @@ export default function OpeningTreePage() {
                     {stepIdx} / {steps.length} plies ({progressPct}%)
                   </span>
                 </div>
-                {!activeTarget.isWarmupMode && activeTarget.gateProgress && (
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                    {([1, 2, 3] as const).map((gNum) => {
-                      const gp = activeTarget.gateProgress!;
-                      const unlocked = gp.unlockedGates.includes(gNum);
-                      const isCurrent = (activeTarget.gate ?? 1) === gNum;
-                      const label =
-                        gNum === 1
-                          ? "Gate 1 · Mainline (1–10)"
-                          : gNum === 2
-                            ? "Gate 2 · Variations (11–16)"
-                            : "Gate 3+ · Deep";
-                      return (
-                        <button
-                          key={gNum}
-                          type="button"
-                          disabled={!unlocked}
-                          title={
-                            unlocked
-                              ? `Drill ${label}`
-                              : `Reach ≥${GOLD_MASTERY_THRESHOLD}% Tournament Gold on Gate ${gNum - 1} to unlock`
-                          }
-                          onClick={() => {
-                            if (!unlocked || isCurrent) return;
-                            setSelectedGate(gNum);
-                            resetDrillCounters(
-                              `${activeTarget.eco} ${activeTarget.name}`,
-                              activeTarget.color,
-                            );
-                          }}
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
-                            isCurrent
-                              ? "bg-[#F59E0B] text-[#0F172A] shadow-2xs"
-                              : unlocked
-                                ? "border border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
-                                : "cursor-not-allowed border border-[#334155] bg-[#0F172A] text-[#64748B]"
-                          }`}
-                        >
-                          {unlocked ? "" : "🔒 "}
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {!activeTarget.isWarmupMode && activeTarget.gateProgress && (() => {
+                  const ds = deriveGateState(activeTarget);
+                  return (
+                    <>
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        {ds.tabs.map((tab) => {
+                          const unlocked = tab.status !== "locked";
+                          const isCurrent = (activeTarget.gate ?? 1) === tab.gate;
+                          return (
+                            <button
+                              key={tab.gate}
+                              type="button"
+                              aria-disabled={!unlocked}
+                              title={unlocked ? `Drill ${tab.longLabel}` : tab.lockReason}
+                              onClick={() => {
+                                if (!unlocked || isCurrent) return;
+                                setSelectedGate(tab.gate);
+                                resetDrillCounters(
+                                  `${activeTarget.eco} ${activeTarget.name}`,
+                                  activeTarget.color,
+                                );
+                              }}
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                isCurrent
+                                  ? "bg-[#F59E0B] text-[#0F172A] shadow-2xs"
+                                  : unlocked
+                                    ? "border border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                    : "cursor-not-allowed border border-[#334155] bg-[#0F172A] text-[#64748B]"
+                              }`}
+                            >
+                              {unlocked ? "" : "🔒 "}
+                              {tab.longLabel}
+                            </button>
+                          );
+                        })}
+                        {ds.isGold && (
+                          <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                            ★ Tournament Gold
+                          </span>
+                        )}
+                      </div>
+                      {ds.nextLockReason && (
+                        <p className="mb-2 text-[11px] text-[#94A3B8]" data-testid="gate-lock-reason">
+                          🔒 {ds.nextLockReason}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
                   <div
                     className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
@@ -1831,7 +1823,7 @@ export default function OpeningTreePage() {
                   dests={derived.dests}
                   lastMove={lastMove}
                   inCheck={derived.inCheck}
-                  theme="indigo"
+                  theme="brown"
                   autoShapes={autoShapes}
                   syncToken={syncToken}
                   onMove={handleMove}
@@ -2021,7 +2013,7 @@ export default function OpeningTreePage() {
 
                     {/* Tournament Gold Verification Gate Status */}
                     {!activeTarget.isWarmupMode && (
-                      <div className="mt-4 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3 text-xs">
+                      <div className="mt-4 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3 text-xs xl:hidden">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
                             Tournament Gold Verification Gate
@@ -2055,6 +2047,63 @@ export default function OpeningTreePage() {
                 )}
               </div>
             </section>
+
+            {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
+            <aside className="order-3 hidden min-w-0 space-y-4 xl:block">
+              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Memory Review &amp; Drill Status</h2>
+                <ul className="mt-3 space-y-1.5 border-t border-[#334155] pt-3 text-sm text-[#E2E8F0]">
+                  <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#F59E0B]" />Spaced Repetition Review (SM-2)</li>
+                  <li className="text-[#CBD5E1]">{dueCount} {dueCount === 1 ? "line" : "lines"} due for review today</li>
+                  <li className="text-[#CBD5E1]">{goldCount} / {nodes.length} Tournament Gold lines verified</li>
+                  {activeTargetSm2Node && (
+                    <li className="text-[#CBD5E1]">Next review: {formatDueLabel(activeTargetSm2Node).label}</li>
+                  )}
+                </ul>
+                <button
+                  type="button"
+                  onClick={handleNextDueLine}
+                  className="mt-4 w-full rounded-xl bg-[#F59E0B] px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                >
+                  Start Memory Drill ({dueCount} due)
+                </button>
+              </section>
+
+              {!activeTarget.isWarmupMode && (
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Spar Your Opening</h2>
+                  <p className="mt-1 text-xs text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
+                  <p className="mt-3 border-t border-[#334155] pt-3 text-sm text-[#CBD5E1]">
+                    Goal: test repertoire memory across {steps.length} plies against common deviations.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeInStudio}
+                    className="mt-4 w-full rounded-xl bg-[#F59E0B] px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                  >
+                    Spar This Variation
+                  </button>
+                </section>
+              )}
+
+              {!activeTarget.isWarmupMode && (
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-5 shadow-2xs">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
+                  <ul className="mt-3 space-y-2 border-t border-[#334155] pt-3 text-sm text-[#E2E8F0]">
+                    <li>Lock Level: Gate {activeTarget.gate ?? 1}{(activeTarget.gate ?? 1) >= 3 ? "+" : ""}</li>
+                    <li className={(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "text-emerald-300" : "text-[#FBBF24]"}>
+                      {(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "✓" : "○"} Drill accuracy ≥ {GOLD_MASTERY_THRESHOLD}% (Current: {activeTargetSm2Node?.masteryPct ?? 0}%)
+                    </li>
+                    <li className={(activeTarget.verifiedCleanGames ?? 0) >= 1 ? "text-emerald-300" : "text-[#FBBF24]"}>
+                      {(activeTarget.verifiedCleanGames ?? 0) >= 1 ? "✓" : "○"} Verified clean game ≥ 1 ({activeTarget.verifiedCleanGames ?? 0} played clean)
+                    </li>
+                  </ul>
+                  <p className="mt-3 text-xs text-[#94A3B8]">
+                    Play a game in this line without opening blunders to unlock the next gate.
+                  </p>
+                </section>
+              )}
+            </aside>
           </div>
         )}
 
