@@ -532,7 +532,7 @@ export function AppShell({
     >
       {/* Tablet (72px Rail) & Desktop (240px Collapsible) Left Sidebar — Executive Midnight Slate (#0B1222) */}
       <aside
-        className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col md:justify-between md:border-r md:border-[#1E293B] md:bg-[#0B1222] md:py-5 md:text-[#94A3B8] md:transition-[width] md:duration-200 ${
+        className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex xl:hidden md:flex-col md:justify-between md:border-r md:border-[#1E293B] md:bg-[#0B1222] md:py-5 md:text-[#94A3B8] md:transition-[width] md:duration-200 ${
           sidebarCollapsed
             ? "md:w-[72px] md:px-2 xl:w-[76px] xl:px-2.5"
             : "md:w-[72px] md:px-2 xl:w-60 xl:px-3.5"
@@ -721,9 +721,7 @@ export function AppShell({
 
       {/* Main Column with Sticky Top Bar & Safe-Area Bottom Clearance (TC-UX-03) */}
       <div
-        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] ${
-          sidebarCollapsed ? "xl:pl-[76px]" : "xl:pl-60"
-        }`}
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
       >
         <header
           className={`sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
@@ -743,9 +741,23 @@ export function AppShell({
                 <CrownedKingEmblem className="h-4 w-4" />
               </Link>
 
+              <Link
+                href="/dashboard"
+                className="hidden shrink-0 items-center gap-2.5 xl:flex"
+                title="Vyuham Chess — Structured Chess Mastery"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B]">
+                  <CrownedKingEmblem className="h-4 w-4" />
+                </span>
+                <span className="leading-tight">
+                  <span className="block text-sm font-extrabold tracking-wide text-[#F8FAFC]">VYUHAM</span>
+                  <span className="block text-[10px] text-[#94A3B8]">Structured Chess Mastery</span>
+                </span>
+              </Link>
+
               <nav
                 aria-label="Breadcrumb"
-                className="hidden min-w-0 items-center gap-1.5 text-xs sm:flex sm:text-sm"
+                className="hidden min-w-0 items-center gap-1.5 text-xs sm:flex sm:text-sm xl:hidden"
               >
                 <Link
                   href="/dashboard"
@@ -1110,6 +1122,48 @@ export function AppShell({
                 </Link>
               );
             })}
+          </nav>
+
+          {/* Desktop Top Tab Bar (>=1280px) — per Updated Wireframes v2 */}
+          <nav
+            aria-label="Primary navigation"
+            className={`hidden items-center justify-between gap-2 border-t px-8 xl:flex ${
+              isDark ? "border-[#1E293B] bg-[#0B1222]/70" : "border-slate-200 bg-slate-50/90"
+            }`}
+          >
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {navItems.map((item) => {
+                const active = section === item.id;
+                return (
+                  <Link
+                    key={`topnav-${item.id}`}
+                    id={`topnav-${item.id}`}
+                    href={item.href}
+                    className={`relative whitespace-nowrap px-3.5 py-3 text-[13px] font-medium transition-colors ${
+                      active
+                        ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
+                        : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                    }`}
+                  >
+                    {item.label}
+                    {item.badge !== undefined ? ` (${item.badge})` : ""}
+                  </Link>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F59E0B]/20 text-[11px] font-bold text-[#FBBF24]">
+                {initial}
+              </span>
+              <span>{resolvedUserLabel ?? "Player"}</span>
+              <span className="text-[#475569]">· Sign out</span>
+            </button>
           </nav>
         </header>
 
