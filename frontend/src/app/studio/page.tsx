@@ -1291,12 +1291,8 @@ export default function StudioPage() {
     };
   }, [enrichedTimeline]);
 
-  const topColor: Color = orientation === "white" ? "black" : "white";
   const bottomColor: Color = orientation;
-  const topName = topColor === "white" ? meta.white : meta.black;
   const bottomName = bottomColor === "white" ? meta.white : meta.black;
-  const topAdv =
-    topColor === "white" ? boardDerived.materialDiff : -boardDerived.materialDiff;
   const bottomAdv =
     bottomColor === "white" ? boardDerived.materialDiff : -boardDerived.materialDiff;
 
@@ -1393,9 +1389,12 @@ export default function StudioPage() {
       breadcrumb="Analysis Studio"
       subBreadcrumb={meta.title !== "Analysis Scratchpad" ? meta.title : undefined}
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="xl:hidden">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2">
+        <div
+          data-testid="studio-standalone-toolbar"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 xl:hidden"
+        >
+          <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Analysis Studio
             </h1>
@@ -1717,9 +1716,12 @@ export default function StudioPage() {
           </div>
         )}
 
-        <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
+        <div
+          data-testid="studio-workspace-grid"
+          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,1fr)_316px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
+        >
           {/* Column 1: Interactive Chessground Stage */}
-          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-5 lg:col-span-6 xl:col-span-5">
+          <section className="flex min-h-0 min-w-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-3">
             {/* Mobile Compact Engine Header Strip */}
             <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
               <div className="flex min-w-0 items-center gap-2">
@@ -1763,169 +1765,152 @@ export default function StudioPage() {
               </button>
             </div>
 
-            <div className="mx-auto mb-2 flex max-w-[540px] items-center justify-between pl-7 sm:pl-8">
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
-                    topColor === "white"
-                      ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
-                      : "bg-[#0B0F1A] text-white"
-                  }`}
-                >
-                  {topColor === "white" ? "W" : "B"}
-                </span>
-                <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
-                  {topName}
-                </span>
-                {topAdv > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                    +{topAdv}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5">
-              <EvalBar
-                score={activeEval}
-                orientation={orientation}
-                analyzing={sfAnalyzing}
-              />
-              <div className="relative min-w-0 flex-1">
-                <ChessgroundBoard
-                  fen={currentSnap.fen}
+            <div className="flex flex-1 flex-col justify-center">
+              <div
+                data-testid="studio-board-wrap"
+                className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]"
+              >
+                <EvalBar
+                  score={activeEval}
                   orientation={orientation}
-                  turnColor={boardDerived.turnColor}
-                  dests={boardDerived.dests}
-                  lastMove={lastMove}
-                  inCheck={boardDerived.inCheck}
-                  theme={boardTheme}
-                  autoShapes={engineAutoShapes}
-                  clearShapesToken={clearShapesToken}
-                  onMove={handleBoardMove}
+                  analyzing={sfAnalyzing}
                 />
+                <div className="relative min-w-0 flex-1">
+                  <ChessgroundBoard
+                    fen={currentSnap.fen}
+                    orientation={orientation}
+                    turnColor={boardDerived.turnColor}
+                    dests={boardDerived.dests}
+                    lastMove={lastMove}
+                    inCheck={boardDerived.inCheck}
+                    theme={boardTheme}
+                    autoShapes={engineAutoShapes}
+                    clearShapesToken={clearShapesToken}
+                    onMove={handleBoardMove}
+                  />
 
-                {pendingPromotion && (
-                  <div
-                    role="dialog"
-                    aria-label="Choose promotion piece"
-                    className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
-                  >
-                    <div className="w-full max-w-xs rounded-2xl bg-[#1E293B] p-5 shadow-2xl">
-                      <p className="mb-3 text-center text-sm font-bold text-[#F8FAFC]">
-                        Promote pawn
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        {PROMOTION_CHOICES.map((choice) => (
-                          <button
-                            key={choice.piece}
-                            type="button"
-                            onClick={() =>
-                              applyMove(
-                                pendingPromotion.orig,
-                                pendingPromotion.dest,
-                                choice.piece,
-                              )
-                            }
-                            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A]/80 px-3 py-2.5 text-sm font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-[#334155] hover:text-[#FBBF24] hover:ring-[#4338CA]"
-                          >
-                            <span>{choice.glyph}</span>
-                            {choice.label}
-                          </button>
-                        ))}
+                  {pendingPromotion && (
+                    <div
+                      role="dialog"
+                      aria-label="Choose promotion piece"
+                      className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-[#0B0F1A]/60 p-4 backdrop-blur-xs"
+                    >
+                      <div className="w-full max-w-xs rounded-2xl bg-[#1E293B] p-5 shadow-2xl">
+                        <p className="mb-3 text-center text-sm font-bold text-[#F8FAFC]">
+                          Promote pawn
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {PROMOTION_CHOICES.map((choice) => (
+                            <button
+                              key={choice.piece}
+                              type="button"
+                              onClick={() =>
+                                applyMove(
+                                  pendingPromotion.orig,
+                                  pendingPromotion.dest,
+                                  choice.piece,
+                                )
+                              }
+                              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A]/80 px-3 py-2.5 text-sm font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-[#334155] hover:text-[#FBBF24] hover:ring-[#4338CA]"
+                            >
+                              <span>{choice.glyph}</span>
+                              {choice.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
 
-            <div className="mx-auto mt-2 flex max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8">
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="mx-auto mt-2 flex w-full max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
+                      bottomColor === "white"
+                        ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
+                        : "bg-[#0B0F1A] text-white"
+                    }`}
+                  >
+                    {bottomColor === "white" ? "W" : "B"}
+                  </span>
+                  <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
+                    {bottomName}
+                  </span>
+                  {bottomAdv > 0 && (
+                    <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                      +{bottomAdv}
+                    </span>
+                  )}
+                </div>
+
                 <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
-                    bottomColor === "white"
-                      ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
-                      : "bg-[#0B0F1A] text-white"
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                    boardDerived.inCheck
+                      ? "bg-rose-500/15 text-[#F87171]"
+                      : "bg-[#F59E0B]/12 text-[#FBBF24]"
                   }`}
                 >
-                  {bottomColor === "white" ? "W" : "B"}
+                  {boardDerived.statusText}
                 </span>
-                <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
-                  {bottomName}
-                </span>
-                {bottomAdv > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                    +{bottomAdv}
-                  </span>
-                )}
               </div>
 
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                  boardDerived.inCheck
-                    ? "bg-rose-500/15 text-[#F87171]"
-                    : "bg-[#F59E0B]/12 text-[#FBBF24]"
-                }`}
-              >
-                {boardDerived.statusText}
-              </span>
-            </div>
+              {/* Mobile Horizontal Scrollable Move Strip */}
+              {enrichedTimeline.length > 1 && (
+                <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+                  {enrichedTimeline.slice(1).map((snap, i) => {
+                    const ply = i + 1;
+                    const moveNum = Math.ceil(ply / 2);
+                    const isWhite = ply % 2 === 1;
+                    const active = currentPly === ply;
+                    return (
+                      <button
+                        key={ply}
+                        type="button"
+                        onClick={() => setCurrentPly(ply)}
+                        className={`shrink-0 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "bg-[#F59E0B] text-[#0F172A]"
+                            : "bg-[#0F172A] text-[#E2E8F0] ring-1 ring-[#334155]"
+                        }`}
+                      >
+                        {isWhite ? `${moveNum}. ` : ""}
+                        {formatFigurineSan(snap.san ?? "")}
+                        {snap.quality === "blunder"
+                          ? " ??"
+                          : snap.quality === "mistake"
+                            ? " ?"
+                            : snap.quality === "inaccuracy"
+                              ? " ?!"
+                              : snap.quality === "brilliant"
+                                ? " !!"
+                                : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-            {/* Mobile Horizontal Scrollable Move Strip */}
-            {enrichedTimeline.length > 1 && (
-              <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
-                {enrichedTimeline.slice(1).map((snap, i) => {
-                  const ply = i + 1;
-                  const moveNum = Math.ceil(ply / 2);
-                  const isWhite = ply % 2 === 1;
-                  const active = currentPly === ply;
-                  return (
-                    <button
-                      key={ply}
-                      type="button"
-                      onClick={() => setCurrentPly(ply)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
-                        active
-                          ? "bg-[#F59E0B] text-[#0F172A]"
-                          : "bg-[#0F172A] text-[#E2E8F0] ring-1 ring-[#334155]"
-                      }`}
-                    >
-                      {isWhite ? `${moveNum}. ` : ""}
-                      {formatFigurineSan(snap.san ?? "")}
-                      {snap.quality === "blunder"
-                        ? " ??"
-                        : snap.quality === "mistake"
-                          ? " ?"
-                          : snap.quality === "inaccuracy"
-                            ? " ?!"
-                            : snap.quality === "brilliant"
-                              ? " !!"
-                              : ""}
-                    </button>
-                  );
-                })}
+              <div className="mx-auto w-full max-w-[540px] pl-7 sm:pl-8 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]">
+                <BoardDock
+                  canBack={currentPly > 0}
+                  canForward={currentPly < timeline.length - 1}
+                  onFirst={() => setCurrentPly(0)}
+                  onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                  onNext={() =>
+                    setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
+                  }
+                  onLast={() => setCurrentPly(timeline.length - 1)}
+                  onFlip={() =>
+                    setOrientation((o) => (o === "white" ? "black" : "white"))
+                  }
+                  onClearArrows={() => setClearShapesToken((t) => t + 1)}
+                  onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
+                  theme={boardTheme}
+                  onSelectTheme={setBoardTheme}
+                />
               </div>
-            )}
-
-            <div className="mx-auto max-w-[540px] pl-7 sm:pl-8">
-              <BoardDock
-                canBack={currentPly > 0}
-                canForward={currentPly < timeline.length - 1}
-                onFirst={() => setCurrentPly(0)}
-                onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                onNext={() =>
-                  setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
-                }
-                onLast={() => setCurrentPly(timeline.length - 1)}
-                onFlip={() =>
-                  setOrientation((o) => (o === "white" ? "black" : "white"))
-                }
-                onClearArrows={() => setClearShapesToken((t) => t + 1)}
-                onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
-                theme={boardTheme}
-                onSelectTheme={setBoardTheme}
-              />
             </div>
 
             {/* Mobile Direct Load FEN/PGN Toggle */}
@@ -1975,8 +1960,8 @@ export default function StudioPage() {
           </section>
 
           {/* Column 2: Scoresheet & Direct Load FEN/PGN Footer */}
-          <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs sm:p-5 lg:col-span-6 xl:col-span-4">
-            <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
+          <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden">
+            <div className="mb-2.5 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
               {(
                 [
                   { id: "moves", label: "Scoresheet" },
@@ -1987,7 +1972,7 @@ export default function StudioPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`rounded-lg py-2 text-xs font-semibold transition-all ${
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
                     tab === item.id
                       ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
                       : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -1999,7 +1984,7 @@ export default function StudioPage() {
             </div>
 
             {savedScoresheetBackup && (
-              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
+              <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200">
                 <span className="truncate">Viewing custom load</span>
                 <button
                   type="button"
@@ -2012,12 +1997,29 @@ export default function StudioPage() {
             )}
 
             {tab === "moves" && (
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-sm font-bold text-[#F8FAFC] sm:text-base">
-                      {meta.title}
-                    </h2>
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="truncate text-sm font-bold text-[#F8FAFC]">
+                        {meta.title}
+                      </h2>
+                      {sourceKind === "study" && (
+                        <span className="shrink-0 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300 ring-1 ring-violet-400/35">
+                          Study
+                        </span>
+                      )}
+                      {sourceKind === "lichess" && (
+                        <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
+                          Lichess
+                        </span>
+                      )}
+                      {sourceKind === "otb" && (
+                        <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
+                          OTB
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
                       {meta.white} vs. {meta.black}
                       {meta.eco ? ` · ${meta.eco}` : ""}
@@ -2026,22 +2028,58 @@ export default function StudioPage() {
                         : ""}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyToClipboard(
-                        buildPgnFromTimeline(timeline, meta),
-                        "PGN",
-                      )
-                    }
-                    className="shrink-0 rounded-xl bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
-                  >
-                    Copy PGN
-                  </button>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <button
+                      id="studio-reset-btn"
+                      type="button"
+                      onClick={() => {
+                        setTimeline([{ fen: DEFAULT_POSITION }]);
+                        setCurrentPly(0);
+                        setMeta(DEFAULT_META);
+                        setSourceKind("scratchpad");
+                        setClearShapesToken((t) => t + 1);
+                      }}
+                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
+                    >
+                      Reset
+                    </button>
+                    <span
+                      className="inline-flex"
+                      title={
+                        sourceKind === "study"
+                          ? "Already saved in a Study"
+                          : hasMoves
+                            ? "Create a new Study or add this analysis as a chapter in an existing Study"
+                            : "Play at least one move or load a PGN before saving to a Study"
+                      }
+                    >
+                      <button
+                        id="studio-save-study-btn"
+                        type="button"
+                        disabled={!canSaveToStudy}
+                        onClick={openStudyModal}
+                        className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:bg-[#334155] disabled:text-[#94A3B8]"
+                      >
+                        Save to Study
+                      </button>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyToClipboard(
+                          buildPgnFromTimeline(timeline, meta),
+                          "PGN",
+                        )
+                      }
+                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
+                    >
+                      Copy PGN
+                    </button>
+                  </div>
                 </div>
 
                 {movePairs.length === 0 ? (
-                  <div className="rounded-2xl bg-[#0F172A]/80 px-4 py-8 text-center ring-1 ring-[#334155]">
+                  <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#0F172A]/80 px-4 py-8 text-center ring-1 ring-[#334155]">
                     <p className="text-sm font-semibold text-[#F8FAFC]">
                       Board ready for analysis
                     </p>
@@ -2053,7 +2091,7 @@ export default function StudioPage() {
                   <>
                     {/* Accuracy & Blunder/Mistake Summary */}
                     {gameSummary.hasEvals || gameSummary.errorPlies.length > 0 ? (
-                      <div className="rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3 text-xs">
+                      <div className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-2.5 text-xs">
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <div className="flex items-baseline justify-between gap-1">
@@ -2104,7 +2142,7 @@ export default function StudioPage() {
                         </div>
 
                         {gameSummary.errorPlies.length > 0 && (
-                          <div className="mt-2.5 flex items-center justify-between border-t border-[#334155] pt-2">
+                          <div className="mt-2 flex items-center justify-between border-t border-[#334155] pt-1.5">
                             <span className="text-[11px] text-[#94A3B8]">
                               {gameSummary.errorPlies.length} flagged{" "}
                               {gameSummary.errorPlies.length === 1
@@ -2130,21 +2168,21 @@ export default function StudioPage() {
                         )}
                       </div>
                     ) : (
-                      <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/55 px-3 py-2 text-[11px] text-[#94A3B8]">
+                      <p className="shrink-0 rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/55 px-3 py-1.5 text-[11px] text-[#94A3B8]">
                         Run <strong className="text-[#FBBF24]">Analyze Game</strong> for move-by-move accuracy &amp; quality badges.
                       </p>
                     )}
 
-                    <div
-                      ref={scoresheetScrollRef}
-                      className="max-h-[380px] overflow-y-auto rounded-xl border border-[#334155] bg-[#1E293B]"
-                    >
-                      <div className="sticky top-0 z-10 grid grid-cols-[2.5rem_1fr_1fr] border-b border-[#334155] bg-[#0F172A]/90 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]">
+                      <div className="grid shrink-0 grid-cols-[2.5rem_1fr_1fr] border-b border-[#334155] bg-[#0F172A] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                         <span className="pr-2 text-right">#</span>
                         <span className="px-2">White</span>
                         <span className="px-2">Black</span>
                       </div>
-                      <div className="divide-y divide-[#334155]/70">
+                      <div
+                        ref={scoresheetScrollRef}
+                        className="min-h-0 flex-1 divide-y divide-[#334155]/70 overflow-y-auto"
+                      >
                         {movePairs.map((pair) => {
                           const badge = (q?: MoveQuality) =>
                             q === "blunder" ? (
@@ -2239,7 +2277,7 @@ export default function StudioPage() {
                 )}
 
                 {/* Direct Load: Paste FEN or PGN Footer (Desktop) */}
-                <div className="hidden border-t border-[#334155] pt-3 lg:block">
+                <div className="hidden shrink-0 border-t border-[#334155] pt-2.5 lg:block">
                   <form onSubmit={handleDirectLoad} className="space-y-1.5">
                     <label
                       htmlFor="studio-direct-load"
@@ -2257,11 +2295,11 @@ export default function StudioPage() {
                           setDirectLoadError(null);
                         }}
                         placeholder="Paste FEN or PGN string…"
-                        className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-[11px] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                        className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 font-mono text-[11px] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="shrink-0 rounded-xl bg-[#F59E0B] px-3.5 py-2 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                        className="shrink-0 rounded-xl bg-[#F59E0B] px-3.5 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
                       >
                         LOAD
                       </button>
@@ -2275,7 +2313,7 @@ export default function StudioPage() {
             )}
 
             {tab === "import" && (
-              <div className="space-y-3.5">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
                 <textarea
                   rows={6}
                   value={importInput}
@@ -2345,7 +2383,7 @@ export default function StudioPage() {
           </section>
 
           {/* Column 3: AI Coach Explanation + Stockfish 19 Top Lines + Opening */}
-          <aside className="space-y-4 lg:col-span-12 xl:col-span-3">
+          <aside className="flex min-h-0 min-w-0 flex-col gap-2.5 lg:col-span-12 xl:col-span-1 xl:h-full xl:overflow-y-auto">
             {/* Mobile/Tablet 3-Tab Inspector Switcher */}
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">
               {(
@@ -2372,11 +2410,11 @@ export default function StudioPage() {
 
             {/* Card 1: AI Coach Explanation */}
             <div
-              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
                 mobileInspectorTab === "coach" ? "block" : "hidden xl:block"
               }`}
             >
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   AI Coach Explanation
                 </h2>
@@ -2398,12 +2436,12 @@ export default function StudioPage() {
                 {activeCoachClassification.explanation}
               </p>
 
-              <div className="mt-3 flex flex-col gap-2">
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={currentPly <= 0}
                   onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="rounded-xl bg-[#F59E0B] px-2.5 py-2 text-[11px] font-bold uppercase tracking-wide text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Retry Position
                 </button>
@@ -2413,7 +2451,7 @@ export default function StudioPage() {
                     setEngineEnabled(true);
                     setShowBestArrow((v) => !v);
                   }}
-                  className={`rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                  className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
                     showBestArrow && engineEnabled
                       ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
                       : "border-[#475569] bg-[#0F172A] text-[#E2E8F0] hover:border-[#F59E0B]"
@@ -2427,7 +2465,7 @@ export default function StudioPage() {
             {/* Card 2: Stockfish 19 — Top Lines */}
             <div
               data-testid="stockfish-engine-panel"
-              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
                 mobileInspectorTab === "lines" ? "block" : "hidden xl:block"
               }`}
             >
@@ -2457,7 +2495,7 @@ export default function StudioPage() {
                 </span>
               </div>
 
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {timeline.length > 1 && (
                   <button
                     type="button"
@@ -2503,7 +2541,10 @@ export default function StudioPage() {
               {sfError ? (
                 <p className="mt-2.5 text-[11px] text-[#F87171]">{sfError}</p>
               ) : engineEnabled && activeSfResult && activeSfResult.lines.length > 0 ? (
-                <div className="mt-3 space-y-1.5">
+                <div
+                  data-testid="studio-top-lines-scroll"
+                  className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto pr-0.5"
+                >
                   {activeSfResult.lines.map((line) => (
                     <button
                       key={line.rank}
@@ -2520,7 +2561,7 @@ export default function StudioPage() {
                         );
                       }}
                       title="Click to play this Top Line move"
-                      className="flex w-full items-center gap-2 rounded-lg bg-[#0F172A] px-2.5 py-2 text-left text-xs ring-1 ring-[#334155] transition-colors hover:bg-[#F59E0B]/10 hover:ring-[#F59E0B]/50"
+                      className="flex w-full items-center gap-2 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-left text-xs ring-1 ring-[#334155] transition-colors hover:bg-[#F59E0B]/10 hover:ring-[#F59E0B]/50"
                     >
                       <span className="w-11 shrink-0 font-mono text-[11px] font-bold text-[#FBBF24]">
                         {formatEvalLabel(line.score)}
@@ -2544,7 +2585,7 @@ export default function StudioPage() {
 
             {/* Card 3: Opening Context */}
             <div
-              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
                 mobileInspectorTab === "opening" ? "block" : "hidden xl:block"
               }`}
             >
@@ -2560,22 +2601,22 @@ export default function StudioPage() {
                   </span>
                 )}
               </div>
-              <p className="mt-1.5 truncate text-xs font-semibold text-[#E2E8F0]">
+              <p className="mt-1 truncate text-xs font-semibold text-[#E2E8F0]">
                 {meta.title}
               </p>
-              <p className="mt-1 text-[11px] text-[#94A3B8]">
+              <p className="mt-0.5 text-[11px] leading-snug text-[#94A3B8]">
                 Compare this line against your canonical Study and Master Mainline tree.
               </p>
-              <div className="mt-3 flex flex-col gap-1.5">
+              <div className="mt-2.5 flex flex-col gap-1.5">
                 <Link
                   href="/openings"
-                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]"
+                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]"
                 >
                   <span>Explore Opening →</span>
                 </Link>
                 <Link
                   href="/studies"
-                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]"
+                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]"
                 >
                   <span>Open Studies &amp; Notebooks →</span>
                 </Link>

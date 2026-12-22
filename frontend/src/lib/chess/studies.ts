@@ -115,6 +115,33 @@ export function filterNonBlankStudies(studies: StoredStudy[]): StoredStudy[] {
   return out;
 }
 
+/** Extracts the normalized PGN game result from [Result "..."] or a trailing termination token. */
+export function extractPgnResult(
+  pgn?: string | null,
+): "1-0" | "0-1" | "1/2-1/2" | "*" {
+  if (!pgn) return "*";
+  const normalize = (raw: string): "1-0" | "0-1" | "1/2-1/2" | "*" => {
+    const trimmed = raw.trim().replace("½-½", "1/2-1/2");
+    if (trimmed === "1-0" || trimmed === "0-1" || trimmed === "1/2-1/2") {
+      return trimmed;
+    }
+    return "*";
+  };
+
+  const headerMatch = pgn.match(/\[Result\s+"([^"]*)"\]/i)?.[1];
+  if (headerMatch !== undefined) {
+    const headerVal = normalize(headerMatch);
+    if (headerVal !== "*") return headerVal;
+  }
+
+  const trailingMatch = pgn
+    .trim()
+    .match(/(?:^|\s)(1-0|0-1|1\/2-1\/2|½-½)\s*$/)?.[1];
+  if (trailingMatch) return normalize(trailingMatch);
+
+  return "*";
+}
+
 /** Updates or inserts the [Result "..."] header and trailing result token in a PGN string. */
 export function updatePgnResultHeader(pgn: string, nextResult: string): string {
   const validResult = ["1-0", "0-1", "1/2-1/2", "*"].includes(nextResult)

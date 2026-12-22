@@ -4,6 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import {
+  extractPgnResult,
   filterNonBlankStudies,
   loadStoredStudies,
   persistStoredStudies,
@@ -321,7 +322,7 @@ async function runSyncUserCloudState(user: User): Promise<{
         })),
       );
 
-      // Merge cloud + local without losing either
+      // Merge cloud + local without losing either or dropping local result edits
       const mergedMap = new Map<string, StoredStudy>();
       for (const st of cloudStudies) {
         mergedMap.set(st.lichess_study_id || st.local_id, st);
@@ -329,15 +330,64 @@ async function runSyncUserCloudState(user: User): Promise<{
       const localOnlyToPush: StoredStudy[] = [];
       for (const st of localStudies) {
         const key = st.lichess_study_id || st.local_id;
-        if (!mergedMap.has(key)) {
+        const cloudMatch = mergedMap.get(key);
+        if (!cloudMatch) {
           mergedMap.set(key, st);
           localOnlyToPush.push(st);
+          continue;
+        }
+
+        const localTs = Date.parse(st.imported_at || "") || 0;
+        const cloudTs = Date.parse(cloudMatch.imported_at || "") || 0;
+        const localIsNewer = localTs > cloudTs;
+        let chapterChanged = false;
+
+        const mergedChapters = cloudMatch.chapters.map((cloudCh) => {
+          const localCh = st.chapters.find(
+            (c) =>
+              (cloudCh.lichess_chapter_id &&
+                c.lichess_chapter_id === cloudCh.lichess_chapter_id) ||
+              c.index === cloudCh.index,
+          );
+          if (!localCh) return cloudCh;
+
+          const localRes = extractPgnResult(localCh.pgn);
+          const cloudRes = extractPgnResult(cloudCh.pgn);
+          const keepLocalPgn =
+            localCh.pgn !== cloudCh.pgn &&
+            (localIsNewer || (localRes !== "*" && cloudRes === "*"));
+
+          if (keepLocalPgn) {
+            chapterChanged = true;
+            return { ...cloudCh, pgn: localCh.pgn };
+          }
+          return cloudCh;
+        });
+
+        const mergedStudy: StoredStudy = {
+          ...cloudMatch,
+          is_repertoire:
+            typeof st.is_repertoire === "boolean"
+              ? st.is_repertoire
+              : cloudMatch.is_repertoire,
+          imported_at: localIsNewer ? st.imported_at : cloudMatch.imported_at,
+          chapters: mergedChapters,
+        };
+
+        mergedMap.set(key, mergedStudy);
+        if (chapterChanged) {
+          studiesHydrated = true;
+          localOnlyToPush.push(mergedStudy);
         }
       }
 
       const merged = Array.from(mergedMap.values());
       studiesCount = merged.length;
-      if (cloudStudies.length > 0 || merged.length !== localStudies.length) {
+      if (
+        studiesHydrated ||
+        cloudStudies.length > 0 ||
+        merged.length !== localStudies.length
+      ) {
         persistStoredStudies(merged);
         studiesHydrated = true;
       }
