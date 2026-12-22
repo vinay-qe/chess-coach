@@ -1718,10 +1718,13 @@ export default function StudioPage() {
 
         <div
           data-testid="studio-workspace-grid"
-          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,1fr)_316px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
+          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-120px)] xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,1fr)_316px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
         >
           {/* Column 1: Interactive Chessground Stage */}
-          <section className="flex min-h-0 min-w-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-3">
+          <section
+            data-testid="studio-board-section"
+            className="flex min-h-0 min-w-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-3"
+          >
             {/* Mobile Compact Engine Header Strip */}
             <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
               <div className="flex min-w-0 items-center gap-2">
@@ -1768,7 +1771,7 @@ export default function StudioPage() {
             <div className="flex flex-1 flex-col justify-center">
               <div
                 data-testid="studio-board-wrap"
-                className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]"
+                className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]"
               >
                 <EvalBar
                   score={activeEval}
@@ -1824,7 +1827,7 @@ export default function StudioPage() {
                 </div>
               </div>
 
-              <div className="mx-auto mt-2 flex w-full max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]">
+              <div className="mx-auto mt-2 flex w-full max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
@@ -1892,7 +1895,7 @@ export default function StudioPage() {
                 </div>
               )}
 
-              <div className="mx-auto w-full max-w-[540px] pl-7 sm:pl-8 xl:max-w-[clamp(360px,calc(100dvh-248px),554px)]">
+              <div className="mx-auto w-full max-w-[540px] pl-7 sm:pl-8 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]">
                 <BoardDock
                   canBack={currentPly > 0}
                   canForward={currentPly < timeline.length - 1}
@@ -1998,83 +2001,86 @@ export default function StudioPage() {
 
             {tab === "moves" && (
               <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-                <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <h2 className="truncate text-sm font-bold text-[#F8FAFC]">
-                        {meta.title}
-                      </h2>
-                      {sourceKind === "study" && (
-                        <span className="shrink-0 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300 ring-1 ring-violet-400/35">
-                          Study
-                        </span>
-                      )}
-                      {sourceKind === "lichess" && (
-                        <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
-                          Lichess
-                        </span>
-                      )}
-                      {sourceKind === "otb" && (
-                        <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                          OTB
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <h2
+                      data-testid="studio-scoresheet-title"
+                      className="min-w-0 truncate text-sm font-bold text-[#F8FAFC]"
+                    >
+                      {meta.title}
+                    </h2>
+                    {sourceKind === "study" && (
+                      <span className="shrink-0 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300 ring-1 ring-violet-400/35">
+                        Study
+                      </span>
+                    )}
+                    {sourceKind === "lichess" && (
+                      <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35">
+                        Lichess
+                      </span>
+                    )}
+                    {sourceKind === "otb" && (
+                      <span className="shrink-0 rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
+                        OTB
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-[11px] text-[#94A3B8]">
                       {meta.white} vs. {meta.black}
                       {meta.eco ? ` · ${meta.eco}` : ""}
                       {meta.result && meta.result !== "*"
                         ? ` · ${meta.result}`
                         : ""}
                     </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    <button
-                      id="studio-reset-btn"
-                      type="button"
-                      onClick={() => {
-                        setTimeline([{ fen: DEFAULT_POSITION }]);
-                        setCurrentPly(0);
-                        setMeta(DEFAULT_META);
-                        setSourceKind("scratchpad");
-                        setClearShapesToken((t) => t + 1);
-                      }}
-                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
-                    >
-                      Reset
-                    </button>
-                    <span
-                      className="inline-flex"
-                      title={
-                        sourceKind === "study"
-                          ? "Already saved in a Study"
-                          : hasMoves
-                            ? "Create a new Study or add this analysis as a chapter in an existing Study"
-                            : "Play at least one move or load a PGN before saving to a Study"
-                      }
-                    >
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
-                        id="studio-save-study-btn"
+                        id="studio-reset-btn"
                         type="button"
-                        disabled={!canSaveToStudy}
-                        onClick={openStudyModal}
-                        className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:bg-[#334155] disabled:text-[#94A3B8]"
+                        onClick={() => {
+                          setTimeline([{ fen: DEFAULT_POSITION }]);
+                          setCurrentPly(0);
+                          setMeta(DEFAULT_META);
+                          setSourceKind("scratchpad");
+                          setClearShapesToken((t) => t + 1);
+                        }}
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
                       >
-                        Save to Study
+                        Reset
                       </button>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyToClipboard(
-                          buildPgnFromTimeline(timeline, meta),
-                          "PGN",
-                        )
-                      }
-                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
-                    >
-                      Copy PGN
-                    </button>
+                      <span
+                        className="inline-flex shrink-0"
+                        title={
+                          sourceKind === "study"
+                            ? "Already saved in a Study"
+                            : hasMoves
+                              ? "Create a new Study or add this analysis as a chapter in an existing Study"
+                              : "Play at least one move or load a PGN before saving to a Study"
+                        }
+                      >
+                        <button
+                          id="studio-save-study-btn"
+                          type="button"
+                          disabled={!canSaveToStudy}
+                          onClick={openStudyModal}
+                          className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:bg-[#334155] disabled:text-[#94A3B8]"
+                        >
+                          Save to Study
+                        </button>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyToClipboard(
+                            buildPgnFromTimeline(timeline, meta),
+                            "PGN",
+                          )
+                        }
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:bg-[#334155]"
+                      >
+                        Copy PGN
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2383,7 +2389,7 @@ export default function StudioPage() {
           </section>
 
           {/* Column 3: AI Coach Explanation + Stockfish 19 Top Lines + Opening */}
-          <aside className="flex min-h-0 min-w-0 flex-col gap-2.5 lg:col-span-12 xl:col-span-1 xl:h-full xl:overflow-y-auto">
+          <aside className="scrollbar-none flex min-h-0 min-w-0 flex-col gap-2 lg:col-span-12 xl:col-span-1 xl:h-full xl:overflow-y-auto">
             {/* Mobile/Tablet 3-Tab Inspector Switcher */}
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">
               {(
@@ -2410,11 +2416,11 @@ export default function StudioPage() {
 
             {/* Card 1: AI Coach Explanation */}
             <div
-              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs ${
                 mobileInspectorTab === "coach" ? "block" : "hidden xl:block"
               }`}
             >
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   AI Coach Explanation
                 </h2>
@@ -2427,7 +2433,7 @@ export default function StudioPage() {
 
               {activeCoachClassification.cpLoss !== null &&
                 activeCoachClassification.cpLoss >= 50 && (
-                  <p className="mb-1.5 font-mono text-[11px] font-semibold text-[#F87171]">
+                  <p className="mb-1 font-mono text-[11px] font-semibold text-[#F87171]">
                     Eval swing: −{(activeCoachClassification.cpLoss / 100).toFixed(1)} pawns
                   </p>
                 )}
@@ -2436,12 +2442,12 @@ export default function StudioPage() {
                 {activeCoachClassification.explanation}
               </p>
 
-              <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={currentPly <= 0}
                   onClick={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  className="rounded-xl bg-[#F59E0B] px-2.5 py-2 text-[11px] font-bold uppercase tracking-wide text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="rounded-xl bg-[#F59E0B] px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Retry Position
                 </button>
@@ -2451,7 +2457,7 @@ export default function StudioPage() {
                     setEngineEnabled(true);
                     setShowBestArrow((v) => !v);
                   }}
-                  className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                  className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     showBestArrow && engineEnabled
                       ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
                       : "border-[#475569] bg-[#0F172A] text-[#E2E8F0] hover:border-[#F59E0B]"
@@ -2465,7 +2471,7 @@ export default function StudioPage() {
             {/* Card 2: Stockfish 19 — Top Lines */}
             <div
               data-testid="stockfish-engine-panel"
-              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs ${
                 mobileInspectorTab === "lines" ? "block" : "hidden xl:block"
               }`}
             >
@@ -2495,7 +2501,7 @@ export default function StudioPage() {
                 </span>
               </div>
 
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {timeline.length > 1 && (
                   <button
                     type="button"
@@ -2539,11 +2545,11 @@ export default function StudioPage() {
               </div>
 
               {sfError ? (
-                <p className="mt-2.5 text-[11px] text-[#F87171]">{sfError}</p>
+                <p className="mt-2 text-[11px] text-[#F87171]">{sfError}</p>
               ) : engineEnabled && activeSfResult && activeSfResult.lines.length > 0 ? (
                 <div
                   data-testid="studio-top-lines-scroll"
-                  className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto pr-0.5"
+                  className="mt-2 max-h-36 space-y-1 overflow-y-auto pr-0.5"
                 >
                   {activeSfResult.lines.map((line) => (
                     <button
@@ -2573,11 +2579,11 @@ export default function StudioPage() {
                   ))}
                 </div>
               ) : engineEnabled ? (
-                <p className="mt-2.5 text-[11px] text-[#94A3B8]">
+                <p className="mt-2 text-[11px] text-[#94A3B8]">
                   Analyzing locally on your device (works offline)…
                 </p>
               ) : (
-                <p className="mt-2.5 text-[11px] text-[#94A3B8]">
+                <p className="mt-2 text-[11px] text-[#94A3B8]">
                   Engine paused. Toggle On to inspect Top Lines.
                 </p>
               )}
@@ -2585,7 +2591,7 @@ export default function StudioPage() {
 
             {/* Card 3: Opening Context */}
             <div
-              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs ${
+              className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs ${
                 mobileInspectorTab === "opening" ? "block" : "hidden xl:block"
               }`}
             >
@@ -2607,7 +2613,7 @@ export default function StudioPage() {
               <p className="mt-0.5 text-[11px] leading-snug text-[#94A3B8]">
                 Compare this line against your canonical Study and Master Mainline tree.
               </p>
-              <div className="mt-2.5 flex flex-col gap-1.5">
+              <div className="mt-2 flex flex-col gap-1">
                 <Link
                   href="/openings"
                   className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]"
@@ -2615,6 +2621,7 @@ export default function StudioPage() {
                   <span>Explore Opening →</span>
                 </Link>
                 <Link
+                  data-testid="studio-open-studies-link"
                   href="/studies"
                   className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]"
                 >

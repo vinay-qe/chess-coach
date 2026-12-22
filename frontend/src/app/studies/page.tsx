@@ -1428,7 +1428,10 @@ export default function StudiesPage() {
               <span className="hidden h-5 w-px shrink-0 bg-[#334155] xl:block" />
 
               {/* Inline Horizontally Scrollable Chapter Pills */}
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0">
+              <div
+                data-testid="studies-chapter-strip"
+                className="scrollbar-none flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
+              >
                 {currentStudy.chapters.map((ch, idx) => {
                   const active = idx === selectedChapterIdx;
                   const stats =
@@ -1442,7 +1445,7 @@ export default function StudiesPage() {
                       type="button"
                       title={`${idx + 1}. ${ch.name}`}
                       onClick={() => selectStudyAndChapter(currentStudy, idx)}
-                      className={`inline-flex max-w-[155px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                      className={`inline-flex max-w-[165px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
                         active
                           ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
                           : "bg-[#0F172A]/80 text-[#E2E8F0] ring-1 ring-[#334155] hover:bg-[#334155]"
@@ -1637,10 +1640,13 @@ export default function StudiesPage() {
               }`}
             >
               {/* Left: Board Stage */}
-              <section className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-7 xl:h-full xl:overflow-y-auto">
+              <section
+                data-testid="studies-board-section"
+                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-7 xl:h-full xl:overflow-hidden"
+              >
                 <div className="flex flex-1 flex-col justify-center">
                   {/* Top Mode & Sides Bar */}
-                  <div className="mx-auto mb-2.5 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-348px),510px)]">
+                  <div className="mx-auto mb-2.5 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
                     <div
                       role="tablist"
                       aria-label="Study training mode"
@@ -1721,7 +1727,7 @@ export default function StudiesPage() {
 
                   {/* Visual Drill Progress Meter */}
                   {mode === "drill" && (
-                    <div className="mx-auto mb-2.5 w-full max-w-[560px] xl:max-w-[clamp(320px,calc(100dvh-348px),510px)]">
+                    <div className="mx-auto mb-2.5 w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
                       <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#94A3B8]">
                         <span>
                           Move {drillStep} of {Math.max(0, drillLineIds.length - 1)}
@@ -1740,7 +1746,7 @@ export default function StudiesPage() {
                   {/* Framed 8x8 Chessground */}
                   <div
                     data-testid="studies-board-wrap"
-                    className="relative mx-auto w-full max-w-[560px] xl:max-w-[clamp(320px,calc(100dvh-348px),510px)]"
+                    className="relative mx-auto w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]"
                   >
                     <ChessgroundBoard
                       fen={activeFen}
@@ -1801,7 +1807,7 @@ export default function StudiesPage() {
                   </div>
 
                   {/* Bottom Controls: Geometric Dock in Learn Mode / Coaching Drill Actions in Drill Mode */}
-                  <div className="mx-auto w-full max-w-[560px] xl:max-w-[clamp(320px,calc(100dvh-348px),510px)]">
+                  <div className="mx-auto w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
                     {mode === "learn" ? (
                       <BoardDock
                         canBack={Boolean(currentNode?.parent_id)}
@@ -1834,7 +1840,7 @@ export default function StudiesPage() {
                         onSelectTheme={setBoardTheme}
                       />
                     ) : (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0F172A]/90 px-3 py-2">
+                      <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-3 py-2">
                         <div className="flex items-center gap-2">
                           <button
                             id="drill-hint-btn"

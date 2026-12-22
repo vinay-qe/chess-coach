@@ -36,12 +36,15 @@ export function BoardDock({
   onSelectTheme,
 }: BoardDockProps) {
   const navBtn =
-    "inline-flex h-9 w-10 items-center justify-center text-[#E2E8F0] transition-colors hover:bg-[#334155] hover:text-[#FBBF24] active:bg-[#475569] disabled:pointer-events-none disabled:opacity-30";
+    "inline-flex h-8 w-9 items-center justify-center text-[#E2E8F0] transition-colors hover:bg-[#334155] hover:text-[#FBBF24] active:bg-[#475569] disabled:pointer-events-none disabled:opacity-30";
   const iconBtn =
-    "inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC] disabled:pointer-events-none disabled:opacity-30";
+    "inline-flex h-8 w-8 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC] disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5">
+    <div
+      data-testid="board-dock"
+      className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-3 py-2"
+    >
       {/* Segmented Transport Controls */}
       <div className="inline-flex items-center divide-x divide-[#334155] overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]">
         <button
@@ -119,7 +122,7 @@ export function BoardDock({
           type="button"
           onClick={onClearArrows}
           title="Clear drawn arrows (right-drag on board to draw)"
-          className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+          className="whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
         >
           Clear arrows
         </button>
@@ -130,7 +133,7 @@ export function BoardDock({
             type="button"
             onClick={onCopyFen}
             title="Copy current FEN position"
-            className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+            className="whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
           >
             FEN
           </button>
