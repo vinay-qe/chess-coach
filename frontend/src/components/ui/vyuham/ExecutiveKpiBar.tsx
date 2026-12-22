@@ -141,7 +141,7 @@ export function ExecutiveKpiBar({
               Edit OTB
             </button>
           )}
-          <StatusPill tone="gold" className="whitespace-nowrap">
+          <StatusPill tone="gold" className="whitespace-nowrap sm:hidden">
             {tierLabel}
           </StatusPill>
         </div>
