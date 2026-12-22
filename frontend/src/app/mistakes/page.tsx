@@ -35,9 +35,17 @@ import {
 } from "@/lib/training/hub";
 
 type MistakeSourceFilter = "all" | "online" | "study";
-type QueueTab = "due" | "all";
+type QueueTab = "due" | "all" | "solved";
 
 const PAGE_SIZE = 8;
+
+function getMistakeTag(item: MistakePuzzleItem): string | null {
+  return item.cognitiveCause ?? null;
+}
+
+function formatMistakeTag(tag: string): string {
+  return tag.replaceAll("_", " ");
+}
 
 function formatSourceBadge(item: MistakePuzzleItem): {
   label: string;
@@ -58,6 +66,7 @@ export default function MistakeQueuePage() {
   const [verifyingDeviations, setVerifyingDeviations] = useState(false);
   const [verifyStatus, setVerifyStatus] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<MistakeSourceFilter>("all");
+  const [cognitiveTag, setCognitiveTag] = useState<string | null>(null);
   const [queueTab, setQueueTab] = useState<QueueTab>("due");
   const [page, setPage] = useState(1);
   const [hydrating, setHydrating] = useState(true);
@@ -87,12 +96,58 @@ export default function MistakeQueuePage() {
     [allItems, sourceFilter],
   );
 
-  const dueItems = useMemo(
-    () => sourceScoped.filter((m) => !m.solved),
-    [sourceScoped],
+  const tagOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          allItems
+            .map(getMistakeTag)
+            .filter((tag): tag is string => tag !== null),
+        ),
+      ).sort((a, b) => a.localeCompare(b)),
+    [allItems],
   );
 
-  const items = queueTab === "due" ? dueItems : sourceScoped;
+  const taggedItems = useMemo(
+    () =>
+      cognitiveTag
+        ? sourceScoped.filter((item) => getMistakeTag(item) === cognitiveTag)
+        : sourceScoped,
+    [cognitiveTag, sourceScoped],
+  );
+  const dueItems = useMemo(
+    () => taggedItems.filter((m) => !m.solved),
+    [taggedItems],
+  );
+  const solvedItems = useMemo(
+    () => taggedItems.filter((m) => m.solved),
+    [taggedItems],
+  );
+  const items =
+    queueTab === "due"
+      ? dueItems
+      : queueTab === "solved"
+        ? solvedItems
+        : taggedItems;
+
+  const tacticalProfile = useMemo(() => {
+    const countTags = (getTag: (item: MistakePuzzleItem) => string | null) => {
+      const counts = new Map<string, number>();
+      for (const item of allItems) {
+        const tag = getTag(item);
+        if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+      return [...counts.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 2);
+    };
+
+    return {
+      motifs: countTags((item) => item.tacticalMotif ?? null),
+      cognitiveCauses: countTags((item) => item.cognitiveCause ?? null),
+      blunders: allItems.filter((item) => item.severity === "blunder").length,
+    };
+  }, [allItems]);
 
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -320,13 +375,17 @@ export default function MistakeQueuePage() {
   }, [current, impactGatedOnly, onlyMine]);
 
   function jumpToNextUnsolved() {
-    if (!current || sourceScoped.length === 0) return;
-    const idx = sourceScoped.findIndex((m) => m.id === current.id);
+    if (!current || taggedItems.length === 0) return;
+    const idx = taggedItems.findIndex((m) => m.id === current.id);
     const next =
-      sourceScoped.find((m, i) => i > idx && !m.solved) ??
-      sourceScoped.find((m) => !m.solved && m.id !== current.id) ??
-      sourceScoped[(idx + 1) % sourceScoped.length];
-    if (next) selectItem(next);
+      taggedItems.find((m, i) => i > idx && !m.solved) ??
+      taggedItems.find((m) => !m.solved && m.id !== current.id) ??
+      taggedItems[(idx + 1) % taggedItems.length];
+    if (next) {
+      selectItem(next);
+      setQueueTab("due");
+      setPage(1);
+    }
   }
 
   return (
@@ -354,19 +413,40 @@ export default function MistakeQueuePage() {
                 ? "Syncing your games & studies…"
                 : allItems.length > 0 && sourceFilter !== "all"
                   ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
+                  : allItems.length > 0 && cognitiveTag
+                    ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
+                    : allItems.length > 0 && queueTab === "solved"
+                      ? "No solved mistakes in this queue yet"
                   : "No mistakes queued yet"}
             </h1>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
               {hydrating
                 ? "Loading your persisted Supabase studies and Lichess games for this profile."
-                : allItems.length > 0 && sourceFilter !== "all"
-                  ? "Try switching back to All sources or import an annotated Study."
+                : allItems.length > 0
+                  ? "Adjust the selected category or cognitive tag, or switch queue tabs to find another mistake."
                   : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              {allItems.length > 0 && sourceFilter !== "all" && (
-                <SlateButton onClick={() => setSourceFilter("all")}>
-                  Show All ({allItems.length})
+              {allItems.length > 0 && (sourceFilter !== "all" || cognitiveTag) && (
+                <SlateButton
+                  onClick={() => {
+                    setSourceFilter("all");
+                    setCognitiveTag(null);
+                    setQueueTab("due");
+                    setPage(1);
+                  }}
+                >
+                  Clear Filters
+                </SlateButton>
+              )}
+              {allItems.length > 0 && queueTab !== "due" && (
+                <SlateButton
+                  onClick={() => {
+                    setQueueTab("due");
+                    setPage(1);
+                  }}
+                >
+                  Show Due ({dueItems.length})
                 </SlateButton>
               )}
               <Link
@@ -380,7 +460,7 @@ export default function MistakeQueuePage() {
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-12 xl:gap-5">
             {/* Column 1: Board & Action Controls */}
-            <div className="space-y-4 lg:col-span-6 xl:col-span-5">
+            <div className="min-w-0 space-y-4 lg:col-span-4">
               <VyuhamCard className="p-3.5 sm:p-5">
                 <div className="mx-auto w-full max-w-[500px]">
                   <ChessgroundBoard
@@ -426,7 +506,7 @@ export default function MistakeQueuePage() {
             </div>
 
             {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp */}
-            <div className="space-y-4 lg:col-span-6 xl:col-span-4">
+            <div className="min-w-0 space-y-4 lg:col-span-4">
               {/* Active Error Summary Card */}
               <VyuhamCard className="p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -565,11 +645,12 @@ export default function MistakeQueuePage() {
             </div>
 
             {/* Column 3: Queue Controller & Paginated List */}
-            <VyuhamCard className="space-y-3.5 p-4 sm:p-5 lg:col-span-12 xl:col-span-3">
+            <div className="min-w-0 space-y-4 lg:col-span-4">
+              <VyuhamCard className="space-y-3.5 p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h1 className="text-base font-bold text-[#F8FAFC]">
-                    My Mistake Queue
+                    Queue Controller
                   </h1>
                   <p className="mt-0.5 text-[11px] text-[#94A3B8]">
                     Real blunders &amp; impact-gated deviations (≥100 cp).
@@ -582,11 +663,18 @@ export default function MistakeQueuePage() {
                       resetSolvedMistakes();
                       const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
                       setAllItems(fresh);
-                      const filtered =
+                      const sourceFiltered =
                         sourceFilter === "all"
                           ? fresh
                           : fresh.filter((m) => m.sourceType === sourceFilter);
+                      const filtered = cognitiveTag
+                        ? sourceFiltered.filter(
+                            (item) => getMistakeTag(item) === cognitiveTag,
+                          )
+                        : sourceFiltered;
                       if (filtered[0]) selectItem(filtered[0]);
+                      setQueueTab("due");
+                      setPage(1);
                     }}
                   >
                     Reset
@@ -627,51 +715,143 @@ export default function MistakeQueuePage() {
                 </p>
               )}
 
-              {/* Due Today vs All Mistakes Tab Switcher */}
+              {/* Due Today, All Mistakes, and Solved tabs */}
               <SegmentedControl
-                className="grid w-full grid-cols-2"
+                className="grid w-full grid-cols-3"
                 accent="slate"
                 options={[
                   { id: "due", label: "Due Today", count: dueItems.length },
                   {
                     id: "all",
-                    label: "All",
-                    count: sourceScoped.length,
+                    label: "All Mistakes",
+                    count: taggedItems.length,
                   },
+                  { id: "solved", label: "Solved", count: solvedItems.length },
                 ]}
                 value={queueTab}
                 onChange={(next) => {
+                  const nextItems =
+                    next === "due"
+                      ? dueItems
+                      : next === "solved"
+                        ? solvedItems
+                        : taggedItems;
+                  if (nextItems[0]) selectItem(nextItems[0]);
                   setQueueTab(next);
                   setPage(1);
                 }}
               />
 
-              {/* Source & Player Filter Chips */}
+              {/* Category and cognitive tag filters */}
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: "all", label: `All (${allItems.length})` },
-                      { id: "study", label: `Studies (${studyCount})` },
-                      { id: "online", label: `Online (${onlineCount})` },
-                    ] as const
-                  ).map((f) => (
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    Category
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: `All Games (${allItems.length})` },
+                        { id: "study", label: `Study / OTB (${studyCount})` },
+                        { id: "online", label: `Online (${onlineCount})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          const nextSource =
+                            f.id === "all"
+                              ? allItems
+                              : allItems.filter(
+                                  (item) => item.sourceType === f.id,
+                                );
+                          const nextTagged = cognitiveTag
+                            ? nextSource.filter(
+                                (item) => getMistakeTag(item) === cognitiveTag,
+                              )
+                            : nextSource;
+                          const nextVisible =
+                            queueTab === "due"
+                              ? nextTagged.filter((item) => !item.solved)
+                              : queueTab === "solved"
+                                ? nextTagged.filter((item) => item.solved)
+                                : nextTagged;
+                          if (nextVisible[0]) selectItem(nextVisible[0]);
+                          setSourceFilter(f.id);
+                          setPage(1);
+                        }}
+                        className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          sourceFilter === f.id
+                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                            : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    Cognitive Tag
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                      key={f.id}
                       type="button"
                       onClick={() => {
-                        setSourceFilter(f.id);
+                        const nextVisible =
+                          queueTab === "due"
+                            ? sourceScoped.filter((item) => !item.solved)
+                            : queueTab === "solved"
+                              ? sourceScoped.filter((item) => item.solved)
+                              : sourceScoped;
+                        if (nextVisible[0]) selectItem(nextVisible[0]);
+                        setCognitiveTag(null);
                         setPage(1);
                       }}
                       className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        sourceFilter === f.id
+                        cognitiveTag === null
                           ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
                           : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
-                      {f.label}
+                      All Tags
                     </button>
-                  ))}
+                    {tagOptions.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          const nextTagged = sourceScoped.filter(
+                            (item) => getMistakeTag(item) === tag,
+                          );
+                          const nextVisible =
+                            queueTab === "due"
+                              ? nextTagged.filter((item) => !item.solved)
+                              : queueTab === "solved"
+                                ? nextTagged.filter((item) => item.solved)
+                                : nextTagged;
+                          if (nextVisible[0]) selectItem(nextVisible[0]);
+                          setCognitiveTag(tag);
+                          setPage(1);
+                        }}
+                        className={`min-h-[30px] rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
+                          cognitiveTag === tag
+                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                            : "border-[#334155] bg-[#0F172A]/70 text-[#94A3B8] hover:text-[#F8FAFC]"
+                        }`}
+                      >
+                        {formatMistakeTag(tag)}
+                      </button>
+                    ))}
+                    {tagOptions.length === 0 && (
+                      <span className="text-[11px] text-[#64748B]">
+                        No tagged mistakes yet
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <SegmentedControl
@@ -688,14 +868,27 @@ export default function MistakeQueuePage() {
                 />
               </div>
 
+              </VyuhamCard>
+              <VyuhamCard className="space-y-3.5 p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-[#F8FAFC]">
+                    Queue List
+                  </h2>
+                  <span className="text-[10px] text-[#94A3B8]">
+                    {items.length} {queueTab === "solved" ? "solved" : "mistakes"}
+                  </span>
+                </div>
+
               {/* Paginated Mistake List */}
               {pagedItems.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-8 text-center">
                   <p className="text-xs font-bold text-emerald-300">
-                    ✓ All due mistakes cleared!
+                    {queueTab === "solved"
+                      ? "No solved mistakes in this selection"
+                      : "✓ All due mistakes cleared!"}
                   </p>
                   <p className="mt-1 text-[11px] text-[#94A3B8]">
-                    Switch to <strong>All</strong> to review solved positions or reset progress.
+                    Switch queue tabs or adjust the category and cognitive tag filters.
                   </p>
                 </div>
               ) : (
@@ -763,6 +956,73 @@ export default function MistakeQueuePage() {
                 Next Unsolved →
               </GoldButton>
             </VyuhamCard>
+            <VyuhamCard className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Tactical Deficit Profile
+                </h2>
+                <span className="text-[10px] text-[#94A3B8]">
+                  {allItems.length} queued
+                </span>
+              </div>
+              <div className="mt-3 space-y-3 text-[11px]">
+                <div>
+                  <p className="mb-1 font-semibold text-[#CBD5E1]">
+                    Most common tactical motif
+                  </p>
+                  {tacticalProfile.motifs.length > 0 ? (
+                    tacticalProfile.motifs.map(([motif, count]) => (
+                      <div
+                        key={motif}
+                        className="mb-1.5 flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate capitalize text-[#94A3B8]">
+                          {formatMistakeTag(motif)}
+                        </span>
+                        <span className="shrink-0 font-mono text-[#FBBF24]">
+                          {count}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-[#64748B]">
+                      No motif data available yet.
+                    </p>
+                  )}
+                </div>
+                <div className="border-t border-[#334155] pt-2.5">
+                  <p className="mb-1 font-semibold text-[#CBD5E1]">
+                    Most common cognitive trigger
+                  </p>
+                  {tacticalProfile.cognitiveCauses.length > 0 ? (
+                    tacticalProfile.cognitiveCauses.map(([cause, count]) => (
+                      <div
+                        key={cause}
+                        className="mb-1.5 flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate capitalize text-[#94A3B8]">
+                          {formatMistakeTag(cause)}
+                        </span>
+                        <span className="shrink-0 font-mono text-[#FBBF24]">
+                          {count}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-[#64748B]">
+                      No cognitive tags available yet.
+                    </p>
+                  )}
+                </div>
+                <p className="border-t border-[#334155] pt-2.5 text-[#94A3B8]">
+                  Blunders in queue:{" "}
+                  <span className="font-semibold text-rose-300">
+                    {tacticalProfile.blunders}
+                  </span>
+                </p>
+              </div>
+            </VyuhamCard>
+            </div>
           </div>
         )}
       </main>
