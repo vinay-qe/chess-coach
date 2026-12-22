@@ -34,6 +34,7 @@ import {
   isPromotionMove,
   toDests,
 } from "@/lib/chess/workbench";
+import { formatStudioCoachExplanation } from "@/lib/chess/coachExplanation";
 import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
@@ -294,6 +295,7 @@ interface GameMeta {
   result: string;
   date: string;
   eco: string;
+  openingName: string;
 }
 
 interface ValidateApiResponse {
@@ -309,6 +311,7 @@ const DEFAULT_META: GameMeta = {
   result: "*",
   date: "",
   eco: "",
+  openingName: "",
 };
 
 const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: string }[] = [
@@ -327,6 +330,7 @@ function buildPgnFromTimeline(timeline: PlySnapshot[], meta: GameMeta): string {
   if (meta.result) chess.setHeader("Result", meta.result);
   if (meta.date) chess.setHeader("Date", meta.date);
   if (meta.eco) chess.setHeader("ECO", meta.eco);
+  if (meta.openingName) chess.setHeader("Opening", meta.openingName);
   if (initialFen !== DEFAULT_POSITION) {
     chess.setHeader("SetUp", "1");
     chess.setHeader("FEN", initialFen);
@@ -464,6 +468,7 @@ function parseTextToTimeline(rawText: string): {
       result: headers.Result || "*",
       date: headers.Date && !headers.Date.includes("?") ? headers.Date : "",
       eco: headers.ECO || "",
+      openingName: headers.Opening || "",
     },
   };
 }
@@ -1342,29 +1347,45 @@ export default function StudioPage() {
                   : null,
       comment: activeSnap.comment ?? null,
     });
-    const richText =
-      activeSnap.comment ||
-      (activeSnap.quality
-        ? describeMoveForCoach({
-            prevFen: prevSnap?.fen,
-            afterFen: activeSnap.fen,
-            playedSan: activeSnap.san,
-            quality: activeSnap.quality,
-            cpLoss: activeSnap.cpLoss,
-            bestMoveSan: prevSf?.lines[0]?.pvSan[0],
-            bestLineSan: prevSf?.lines[0]?.pvSan,
-            refutationLineSan: afterSf?.lines[0]?.pvSan,
-            afterEval: activeSnap.evalScore,
-          })
-        : classified.explanation);
+    const bestMove = prevSf?.lines[0]?.pvSan[0];
+    const pv = prevSf?.lines[0]?.pvSan.slice(0, 3) ?? [];
+    const cpLoss = activeSnap.cpLoss ?? classified.cpLoss;
+    const richText = formatStudioCoachExplanation({
+      sideToMove: isWhite ? "white" : "black",
+      playedMove: activeSnap.san ?? "",
+      bestMove,
+      evalSwingPawns: cpLoss === null ? null : cpLoss / 100,
+      pv,
+      eco: meta.eco,
+      openingName: meta.openingName,
+      quality: activeSnap.quality ?? classified.label.toLowerCase(),
+      coachNote:
+        activeSnap.comment ??
+        describeMoveForCoach({
+          prevFen: prevSnap?.fen,
+          afterFen: activeSnap.fen,
+          playedSan: activeSnap.san,
+          quality: activeSnap.quality,
+          cpLoss,
+          refutationLineSan: afterSf?.lines[0]?.pvSan.slice(0, 1),
+          afterEval: activeSnap.evalScore,
+        }),
+    });
     return {
       badgeLabel: `${classified.glyph} ${classified.label}`,
       badgeClass: classified.badgeClass,
       glyph: classified.glyph,
-      cpLoss: activeSnap.cpLoss ?? classified.cpLoss,
+      cpLoss,
       explanation: richText,
     };
-  }, [currentPly, currentSnap, enrichedTimeline, sfEvalMap]);
+  }, [
+    currentPly,
+    currentSnap,
+    enrichedTimeline,
+    meta.eco,
+    meta.openingName,
+    sfEvalMap,
+  ]);
 
   return (
     <AppShell

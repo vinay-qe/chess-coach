@@ -160,16 +160,16 @@ export function PaginationBar({
 }) {
   if (totalPages <= 1) return null;
   return (
-    <div className="flex items-center justify-between gap-3 pt-2 text-xs text-[#94A3B8]">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-2 text-xs text-[#94A3B8]">
       <span className="tabular-nums">
         Page {page} of {totalPages}
       </span>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(Math.max(1, page - 1))}
-          className="min-h-[36px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
+          className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
         >
           ‹ Prev
         </button>
@@ -194,7 +194,7 @@ export function PaginationBar({
           type="button"
           disabled={page >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          className="min-h-[36px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
+          className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Next ›
         </button>

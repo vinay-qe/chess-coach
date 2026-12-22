@@ -19,6 +19,7 @@ import {
   VyuhamCard,
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
+import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import { createClient } from "@/lib/supabase/client";
 import { syncUserCloudState } from "@/lib/training/cloudSync";
@@ -501,14 +502,18 @@ export default function MistakeQueuePage() {
                   </p>
                 ) : (
                   <p>
-                    <strong className="text-[#F8FAFC]">
-                      {current.sideToMove === "white" ? "White" : "Black"} to move:
-                    </strong>{" "}
-                    In {current.sourceGame}, playing{" "}
-                    <span className="font-mono font-bold text-[#F87171]">
-                      {formatFigurineSan(current.playedSan)}
-                    </span>{" "}
-                    gave away the advantage. Find the strongest continuation on the board.
+                    {formatMistakeDiagnosis({
+                      sideToMove: current.sideToMove,
+                      playedMove: formatFigurineSan(current.playedSan),
+                      sourceGame: current.sourceGame,
+                      evalTransition: current.evalBeforeAfter,
+                      topContinuation:
+                        current.topLinesSan?.[0] ??
+                        current.bestSan.replace(/^\d+\.\.\.\s*|^\d+\.\s*/, ""),
+                      motif: current.tacticalMotif
+                        ? current.tacticalMotif.replaceAll("_", " ")
+                        : current.cognitiveCause,
+                    })}
                   </p>
                 )}
 

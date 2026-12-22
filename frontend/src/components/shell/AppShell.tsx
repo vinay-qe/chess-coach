@@ -866,7 +866,7 @@ export function AppShell({
                 </span>
               ) : lichessHandle ? (
                 <div
-                  className={`flex items-center rounded-full border text-xs transition-colors ${
+                  className={`flex items-center whitespace-nowrap rounded-full border text-xs transition-colors ${
                     isDark
                       ? "border-[#334155] bg-[#1E293B] hover:border-[#475569]"
                       : "border-slate-200 bg-slate-50/90 hover:border-indigo-300"
@@ -879,7 +879,7 @@ export function AppShell({
                       setHandleEditorOpen((v) => !v);
                     }}
                     title="Change connected chess accounts"
-                    className="flex items-center gap-1.5 rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:gap-2 sm:pl-3 sm:pr-2"
                   >
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -893,7 +893,14 @@ export function AppShell({
                       }`}
                     />
                     <span
-                      className={`max-w-[5.5rem] truncate font-semibold sm:max-w-[8.5rem] ${
+                      className={`shrink-0 text-[10px] font-medium ${
+                        isDark ? "text-[#94A3B8]" : "text-slate-500"
+                      }`}
+                    >
+                      Synced:
+                    </span>
+                    <span
+                      className={`max-w-[5.5rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[8.5rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >
