@@ -61,6 +61,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <link rel="agent-manifest" href="/agent-manifest.json" />
+      </head>
       <body className="min-h-full flex flex-col">
         {children}
         <RegisterSW />

@@ -1,0 +1,15 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "vyuham_coach",
+      "front_man": "coach_front_man",
+      "aliases": [
+        "vyuham_coach",
+        "coach_front_man"
+      ],
+      "url": "/vyuham_coach.network.json"
+    }
+  ],
+  "imports": []
+}

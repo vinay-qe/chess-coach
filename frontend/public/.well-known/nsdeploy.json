@@ -1,0 +1,16 @@
+{
+  "protocol": "nsdeploy/v1",
+  "profile": "worldwide-agentic-web-mvp-0.3",
+  "brand": "Vyuham Chess Coach",
+  "manifest": "/agent-manifest.json",
+  "networks": [
+    {
+      "name": "vyuham_coach",
+      "front_man": "coach_front_man",
+      "url": "/vyuham_coach.network.json"
+    }
+  ],
+  "links": "/links.json",
+  "runtime": "/runtime/runtime.js",
+  "direct_byok": true
+}

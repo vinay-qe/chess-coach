@@ -1,0 +1,94 @@
+{
+  "spec_version": "0.3",
+  "profile": "worldwide-agentic-web-mvp-0.3",
+  "brand": "Vyuham Chess Coach",
+  "networks": [
+    {
+      "name": "vyuham_coach",
+      "front_man": "coach_front_man",
+      "hocon": "./vyuham_coach.network.json",
+      "description": "Browser-native chess coaching assistant uniting local position evaluation, mistake-to-puzzle review, gated opening mastery, and opponent scouting.",
+      "tags": [
+        "agentified-website",
+        "chess",
+        "coaching",
+        "stockfish-wasm",
+        "sm2"
+      ],
+      "sample_queries": [
+        "Evaluate the current board position and explain the top lines.",
+        "What mistakes should I review next without spoiling the best move?",
+        "Show my repertoire gate status and record a drill result.",
+        "Scout an opponent profile and prepare a targeted tournament warm-up."
+      ]
+    }
+  ],
+  "llm_router": {
+    "provider": "mozilla-otari",
+    "base_url": "https://api.otari.ai/api/v1",
+    "eu_base_url": "https://eu.api.otari.ai/api/v1",
+    "default_model": "alibaba/qwen3.8-flash",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local Vyuham Chess agents and page-local coaching actions only. No cross-origin peer calls without explicit visitor consent."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "vyuham_coach",
+    "front_man": "coach_front_man",
+    "available": false,
+    "reason": "Browser-native static agent bundle; runs locally in the visitor's browser with direct BYOK."
+  },
+  "theme": {
+    "primary": "#F59E0B",
+    "background": "#0F172A",
+    "surface": "#1E293B"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "vyuham_coach",
+        "front_man": "coach_front_man",
+        "aliases": [
+          "vyuham_coach",
+          "coach_front_man"
+        ],
+        "url": "vyuham_coach"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "runtime": {
+    "entrypoint": "./runtime/runtime.js",
+    "module": true
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "website_evaluate_fen",
+      "website_get_mistake_queue",
+      "website_get_repertoire_line",
+      "website_scout_profile",
+      "website_load_study_fen",
+      "website_record_drill_result"
+    ]
+  }
+}
