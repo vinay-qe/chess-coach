@@ -33,6 +33,19 @@ import {
 } from "@/lib/chess/blunderTaxonomy";
 import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
 import {
+  AttackersDefendersOverlay,
+  buildVisionAutoShapes,
+} from "@/components/board/AttackersDefendersOverlay";
+import {
+  ThreatLabDrill,
+  type ThreatLabStep,
+} from "@/components/training/ThreatLabDrill";
+import {
+  analyzeBoardVision,
+  computeBlunderPrevented,
+  recordThreatLabSession,
+} from "@/lib/chess/threatLab";
+import {
   isAcceptedMistakeMove,
   resolveBestMove,
 } from "@/lib/chess/mistakeMove";
@@ -115,6 +128,17 @@ function MistakeQueueContent() {
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deficitOpen, setDeficitOpen] = useState(false);
+  const [avdOverlayOn, setAvdOverlayOn] = useState(false);
+  const [labModeOverride, setLabModeOverride] = useState<"quick" | "threat-lab" | undefined>(undefined);
+  const [threatLabStep, setThreatLabStep] = useState<ThreatLabStep>(1);
+  const [firstInstinct, setFirstInstinct] = useState<{ uci: string; san: string } | null>(null);
+  const [highlightedThreatSqs, setHighlightedThreatSqs] = useState<Key[]>([]);
+  const [lastComparison, setLastComparison] = useState<{
+    itemId: string;
+    firstInstinctSan: string;
+    finalSan: string;
+    blunderPrevented: boolean;
+  } | null>(null);
   const [syncToken, setSyncToken] = useState(0);
   const [theme] = useBoardTheme();
 
@@ -154,6 +178,9 @@ function MistakeQueueContent() {
     const rawSide = searchParams.get("side");
     const side: "white" | "black" | null =
       rawSide === "white" || rawSide === "black" ? rawSide : null;
+    const rawMode = searchParams.get("mode");
+    const mode: "quick" | "threat-lab" =
+      rawMode === "threat-lab" ? "threat-lab" : "quick";
     return {
       id: searchParams.get("id"),
       source,
@@ -161,8 +188,11 @@ function MistakeQueueContent() {
       severityTier,
       hope,
       side,
+      mode,
     };
   }, [searchParams]);
+
+  const labMode = labModeOverride ?? urlParams.mode;
 
   const requestedId = urlParams.id;
   const sourceFilter = sourceFilterOverride ?? urlParams.source;
@@ -192,6 +222,9 @@ function MistakeQueueContent() {
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
     setHintStep(0);
+    setThreatLabStep(1);
+    setFirstInstinct(null);
+    setHighlightedThreatSqs([]);
     if (item.solved) {
       const best = resolveBestMove(item);
       setInteraction({
@@ -457,6 +490,14 @@ function MistakeQueueContent() {
       ? [resolvedBest.from, resolvedBest.to]
       : undefined;
 
+  const boardVision = useMemo(
+    () => (boardFen ? analyzeBoardVision(boardFen) : null),
+    [boardFen],
+  );
+
+  const threatLabLocked =
+    labMode === "threat-lab" && threatLabStep < 6 && status !== "solved";
+
   const derived = useMemo(() => {
     if (!boardFen) {
       return {
@@ -470,13 +511,22 @@ function MistakeQueueContent() {
     return {
       turnColor,
       inCheck: chess.inCheck(),
-      dests: status === "solved" ? new Map<Key, Key[]>() : toDests(chess),
+      dests:
+        status === "solved" || threatLabLocked
+          ? new Map<Key, Key[]>()
+          : toDests(chess),
     };
-  }, [boardFen, status]);
+  }, [boardFen, status, threatLabLocked]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
     if (!current) return [];
     const shapes: DrawShape[] = [];
+    if (avdOverlayOn && boardVision) {
+      shapes.push(...buildVisionAutoShapes(boardVision));
+    }
+    for (const sq of highlightedThreatSqs) {
+      shapes.push({ orig: sq, brush: "yellow" });
+    }
     if (status === "solved") {
       if (resolvedBest) {
         shapes.push({
@@ -510,13 +560,39 @@ function MistakeQueueContent() {
       });
     }
     return shapes;
-  }, [current, hintStep, resolvedBest, status]);
+  }, [avdOverlayOn, boardVision, current, highlightedThreatSqs, hintStep, resolvedBest, status]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
-      if (!current) return;
+      if (!current || threatLabLocked) return;
       const accepted = isAcceptedMistakeMove(current, orig, dest);
       if (accepted) {
+        if (labMode === "threat-lab" && firstInstinct) {
+          const finalUci = `${orig}${dest}`;
+          const finalSan = accepted.san || `${orig}${dest}`;
+          const outcome = computeBlunderPrevented({
+            firstInstinctUci: firstInstinct.uci,
+            finalUci,
+            playedBlunderUci: current.playedUci,
+            acceptedUci: current.acceptedUci,
+          });
+          setLastComparison({
+            itemId: current.id,
+            firstInstinctSan: firstInstinct.san,
+            finalSan,
+            blunderPrevented: outcome.blunderPrevented,
+          });
+          recordThreatLabSession({
+            itemId: current.id,
+            firstInstinctUci: firstInstinct.uci,
+            firstInstinctSan: firstInstinct.san,
+            finalUci,
+            finalSan,
+            firstInstinctWasError: outcome.firstInstinctWasError,
+            blunderPrevented: outcome.blunderPrevented,
+            recordedAt: new Date().toISOString(),
+          });
+        }
         setInteraction({
           itemId: current.id,
           boardFen: accepted.afterFen,
@@ -537,7 +613,7 @@ function MistakeQueueContent() {
       });
       setSyncToken((t) => t + 1);
     },
-    [boardFen, current],
+    [boardFen, current, firstInstinct, labMode, threatLabLocked],
   );
 
   const revealSolution = useCallback(() => {
@@ -682,25 +758,58 @@ function MistakeQueueContent() {
               <VyuhamCard className="p-3.5 sm:p-4">
                 <div
                   data-testid="mistakes-board-wrap"
-                  className="mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]"
+                  className="mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
                 >
-                  <ChessgroundBoard
-                    fen={boardFen ?? current.fen}
-                    orientation={current.sideToMove}
-                    turnColor={derived.turnColor}
-                    dests={derived.dests}
-                    lastMove={solutionLastMove}
-                    inCheck={derived.inCheck}
-                    theme={theme}
-                    autoShapes={autoShapes}
-                    syncToken={syncToken}
-                    onMove={handleMove}
-                  />
+                  <div className="relative">
+                    <ChessgroundBoard
+                      fen={boardFen ?? current.fen}
+                      orientation={current.sideToMove}
+                      turnColor={derived.turnColor}
+                      dests={derived.dests}
+                      lastMove={solutionLastMove}
+                      inCheck={derived.inCheck}
+                      theme={theme}
+                      autoShapes={autoShapes}
+                      syncToken={syncToken}
+                      onMove={handleMove}
+                    />
+                    {avdOverlayOn && boardVision && (
+                      <AttackersDefendersOverlay
+                        vision={boardVision}
+                        orientation={current.sideToMove}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Attackers vs. Defenders Board Vision Toggle */}
+                <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                  <button
+                    id="avd-overlay-toggle"
+                    type="button"
+                    aria-pressed={avdOverlayOn}
+                    onClick={() => setAvdOverlayOn((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                      avdOverlayOn
+                        ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                        : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                    <span>Attackers vs. Defenders</span>
+                  </button>
+                  {avdOverlayOn && (
+                    <div className="flex items-center gap-1.5 text-[9px] font-semibold">
+                      <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>
+                      <span className="rounded bg-rose-600 px-1 py-px text-white">PIN</span>
+                      <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Board Action Buttons */}
                 {status === "solved" ? (
-                  <div className="mx-auto mt-3 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]">
+                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
                     <GoldButton
                       data-testid="board-next-unsolved-btn"
                       onClick={jumpToNextUnsolved}
@@ -716,6 +825,9 @@ function MistakeQueueContent() {
                           solutionLastMove: undefined,
                         });
                         setHintStep(0);
+                        setThreatLabStep(1);
+                        setFirstInstinct(null);
+                        setHighlightedThreatSqs([]);
                         setSyncToken((t) => t + 1);
                       }}
                     >
@@ -723,7 +835,7 @@ function MistakeQueueContent() {
                     </SlateButton>
                   </div>
                 ) : (
-                  <div className="mx-auto mt-3 grid w-full max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3 xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]">
+                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
                     <GoldButton onClick={revealSolution}>
                       Show Solution
                     </GoldButton>
@@ -743,6 +855,9 @@ function MistakeQueueContent() {
                           solutionLastMove: undefined,
                         });
                         setHintStep(0);
+                        setThreatLabStep(1);
+                        setFirstInstinct(null);
+                        setHighlightedThreatSqs([]);
                         setSyncToken((t) => t + 1);
                       }}
                     >
@@ -914,39 +1029,100 @@ function MistakeQueueContent() {
                   )}
               </div>
 
-              {/* 1:3 Adaptive Motif Ramp */}
-              <VyuhamCard className="p-3.5 sm:p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                    1:3 Adaptive Motif Progress
-                  </h3>
-                  <span className="font-mono text-[10px] text-[#94A3B8]">
-                    {status === "solved" ? "1 / 4 Complete" : "Step 1 Active"}
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
-                  <div
-                    className={`rounded-lg border px-1.5 py-1.5 ${
-                      status === "solved"
-                        ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-                        : "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                    }`}
-                  >
-                    1. Exact
+              {/* Drill Mode Switcher: Quick Solve vs Threat Lab (6-Step Anti-Hope Loop) */}
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  data-testid="mode-quick-solve-btn"
+                  aria-pressed={labMode === "quick"}
+                  onClick={() => {
+                    setLabModeOverride("quick");
+                    setHighlightedThreatSqs([]);
+                  }}
+                  className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    labMode === "quick"
+                      ? "bg-[#334155] text-[#F8FAFC]"
+                      : "text-[#CBD5E1] hover:text-[#F8FAFC]"
+                  }`}
+                >
+                  Quick Solve
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-threat-lab-btn"
+                  aria-pressed={labMode === "threat-lab"}
+                  onClick={() => {
+                    setLabModeOverride("threat-lab");
+                    setThreatLabStep(1);
+                    setFirstInstinct(null);
+                    setHighlightedThreatSqs([]);
+                  }}
+                  className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    labMode === "threat-lab"
+                      ? "bg-[#F59E0B] font-bold text-[#0F172A]"
+                      : "text-[#FBBF24] hover:bg-[#1E293B]"
+                  }`}
+                >
+                  Threat Lab (6-Step)
+                </button>
+              </div>
+
+              {labMode === "threat-lab" && boardVision ? (
+                <ThreatLabDrill
+                  key={current.id}
+                  item={current}
+                  vision={boardVision}
+                  status={status}
+                  step={threatLabStep}
+                  onStepChange={setThreatLabStep}
+                  firstInstinctUci={firstInstinct?.uci ?? null}
+                  onFirstInstinctChange={(uci, san) =>
+                    setFirstInstinct({ uci, san })
+                  }
+                  onHighlightSquares={(sqs) =>
+                    setHighlightedThreatSqs(sqs as Key[])
+                  }
+                  lastComparison={
+                    lastComparison && lastComparison.itemId === current.id
+                      ? lastComparison
+                      : null
+                  }
+                />
+              ) : (
+                /* 1:3 Adaptive Motif Ramp */
+                <VyuhamCard className="p-3.5 sm:p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                      1:3 Adaptive Motif Progress
+                    </h3>
+                    <span className="font-mono text-[10px] text-[#94A3B8]">
+                      {status === "solved" ? "1 / 4 Complete" : "Step 1 Active"}
+                    </span>
                   </div>
-                  {[2, 3, 4].map((slot) => (
+                  <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
                     <div
-                      key={slot}
-                      className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-1.5 text-[#94A3B8]"
+                      className={`rounded-lg border px-1.5 py-1.5 ${
+                        status === "solved"
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+                          : "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                      }`}
                     >
-                      {slot}. Motif
+                      1. Exact
                     </div>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-[11px] text-[#94A3B8]">
-                  Solve the exact position first, then reinforce the pattern across upcoming variations in your queue.
-                </p>
-              </VyuhamCard>
+                    {[2, 3, 4].map((slot) => (
+                      <div
+                        key={slot}
+                        className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-1.5 text-[#94A3B8]"
+                      >
+                        {slot}. Motif
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+                    Solve the exact position first, then reinforce the pattern across upcoming variations in your queue.
+                  </p>
+                </VyuhamCard>
+              )}
 
               {/* Collapsible Tactical Deficit Profile (computed across ALL items) */}
               <VyuhamCard className="p-3.5 sm:p-4">

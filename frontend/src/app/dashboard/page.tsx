@@ -14,6 +14,11 @@ import {
 } from "@/components/ui/vyuham/BlunderDnaCard";
 import { buildBlunderDnaReport } from "@/lib/chess/blunderTaxonomy";
 import {
+  THREAT_LAB_EVENT,
+  loadThreatLabStats,
+  type ThreatLabStats,
+} from "@/lib/chess/threatLab";
+import {
   COUNTRY_OPTIONS,
   detectCountryCode,
   getFederationMetaForCountry,
@@ -147,6 +152,13 @@ export default function DashboardPage() {
         openings: [] as OpeningMasteryNode[],
         otbGames: [] as SavedWorkbenchGame[],
         watchlist: [] as ScoutWatchlistEntry[],
+        threatLabStats: {
+          totalSessions: 0,
+          blundersPrevented: 0,
+          changedMindCount: 0,
+          preventionRatePct: 0,
+          recentEntries: [],
+        } as ThreatLabStats,
       };
     }
     return {
@@ -157,11 +169,13 @@ export default function DashboardPage() {
       openings: loadOpeningMastery(),
       otbGames: loadSavedWorkbenchGames(),
       watchlist: cachedDashboardWatchlist ?? [],
+      threatLabStats: loadThreatLabStats(),
     };
   }, [isClient, refreshTick]);
 
   const syncData = localSnapshot.syncData;
   const syncHealth = localSnapshot.syncHealth;
+  const threatLabStats = localSnapshot.threatLabStats;
   const otb = otbOverride ?? localSnapshot.otb;
   const mistakes = localSnapshot.mistakes;
   const openings = localSnapshot.openings;
@@ -236,6 +250,7 @@ export default function DashboardPage() {
     window.addEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
     window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
     window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
+    window.addEventListener(THREAT_LAB_EVENT, onExternalUpdate);
     return () => {
       active = false;
       window.clearTimeout(nowTimer);
@@ -243,6 +258,7 @@ export default function DashboardPage() {
       window.removeEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
       window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
       window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
+      window.removeEventListener(THREAT_LAB_EVENT, onExternalUpdate);
     };
   }, []);
 
@@ -1346,14 +1362,51 @@ export default function DashboardPage() {
           </VyuhamCard>
         </div>
 
-        {/* (3b) Blunder DNA Widget (Task 1.5) */}
-        <div className={mobileTab === "insights" ? "block" : "hidden md:block"}>
+        {/* (3b) Blunder DNA Widget (Task 1.5) + Threat Lab Telemetry (Task 1.6) */}
+        <div
+          className={`space-y-3 ${
+            mobileTab === "insights" ? "block" : "hidden md:block"
+          }`}
+        >
           <BlunderDnaCard
             report={blunderDna}
             filters={dnaFilters}
             onFiltersChange={setDnaFilters}
             syncStale={syncStale}
           />
+          <div
+            data-testid="dashboard-threat-lab-strip"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs text-[#F8FAFC]"
+          >
+            <div className="min-w-0">
+              <p className="font-bold text-[#F8FAFC]">
+                Threat Lab · 6-Step Anti-Hope Loop
+              </p>
+              <p className="mt-0.5 text-[#CBD5E1]">
+                {threatLabStats.totalSessions > 0 ? (
+                  <>
+                    <span className="font-mono font-bold tabular-nums text-[#FBBF24]">
+                      {threatLabStats.blundersPrevented}
+                    </span>{" "}
+                    /{" "}
+                    <span className="font-mono tabular-nums">
+                      {threatLabStats.totalSessions}
+                    </span>{" "}
+                    blunder{threatLabStats.blundersPrevented === 1 ? "" : "s"} prevented via post-scan check ({threatLabStats.preventionRatePct}%)
+                  </>
+                ) : (
+                  "Lock your first instinct, run the 10-second safety check, and prevent hope-chess blunders."
+                )}
+              </p>
+            </div>
+            <Link
+              href="/mistakes?mode=threat-lab"
+              data-testid="open-threat-lab-link"
+              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] whitespace-nowrap transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F8FAFC]"
+            >
+              Open Threat Lab →
+            </Link>
+          </div>
         </div>
 
         {/* (4) Recent Games + Executive Actions & Offline Readiness */}
