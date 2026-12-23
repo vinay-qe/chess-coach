@@ -19,6 +19,7 @@ import {
   getMistakeQueue,
   loadCachedLichessSync,
   runLiveLichessSync,
+  saveSyncHealth,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
@@ -395,7 +396,13 @@ export function AppShell({
               }
             } catch (err) {
               if (active) {
-                setSyncError(err instanceof Error ? err.message : "Sync failed");
+                const msg = err instanceof Error ? err.message : "Sync failed";
+                setSyncError(msg);
+                saveSyncHealth({
+                  status: "error",
+                  message: msg,
+                  updatedAt: new Date().toISOString(),
+                });
               }
             } finally {
               if (active) setSyncing(false);
@@ -440,6 +447,10 @@ export function AppShell({
       setIsOnlineOverride(false);
       setBackendStateOverride({ kind: "offline" });
       setSyncError(null);
+      saveSyncHealth({
+        status: "offline",
+        updatedAt: new Date().toISOString(),
+      });
       setLocalTick((t) => t + 1);
     }
 
@@ -498,7 +509,13 @@ export function AppShell({
       setSyncDataOverride(fresh);
       refreshMistakeBadge();
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : "Could not sync Lichess handle");
+      const msg = err instanceof Error ? err.message : "Could not sync Lichess handle";
+      setSyncError(msg);
+      saveSyncHealth({
+        status: "error",
+        message: msg,
+        updatedAt: new Date().toISOString(),
+      });
     } finally {
       setSyncing(false);
     }
@@ -519,7 +536,13 @@ export function AppShell({
       setSyncDataOverride(fresh);
       refreshMistakeBadge();
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : "Sync error");
+      const msg = err instanceof Error ? err.message : "Sync error";
+      setSyncError(msg);
+      saveSyncHealth({
+        status: "error",
+        message: msg,
+        updatedAt: new Date().toISOString(),
+      });
     } finally {
       setSyncing(false);
     }

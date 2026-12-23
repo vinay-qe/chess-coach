@@ -8,7 +8,10 @@ import { createClient } from "@/lib/supabase/client";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { ExecutiveKpiBar } from "@/components/ui/vyuham/ExecutiveKpiBar";
-import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
+import {
+  BlunderDnaCard,
+  type ResolvedBlunderDnaFilters,
+} from "@/components/ui/vyuham/BlunderDnaCard";
 import { buildBlunderDnaReport } from "@/lib/chess/blunderTaxonomy";
 import {
   COUNTRY_OPTIONS,
@@ -35,17 +38,20 @@ import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   SYNC_EVENT,
+  SYNC_STATUS_EVENT,
   computeDynamicErrorRate,
   getMistakeQueue,
   loadCachedLichessSync,
   loadOpeningMastery,
   loadOtbConfig,
+  loadSyncHealth,
   saveOtbConfig,
   setStudioHandoff,
   type LichessSyncPayload,
   type MistakePuzzleItem,
   type OpeningMasteryNode,
   type OtbRatingConfig,
+  type SyncHealthState,
   type SyncedLichessGame,
 } from "@/lib/training/hub";
 import { persistOtbConfigToCloud } from "@/lib/training/cloudSync";
@@ -84,6 +90,11 @@ export default function DashboardPage() {
   const isClient = useIsClient();
   const router = useRouter();
   const [scope, setScope] = useState<DataScope>("all");
+  const [dnaFilters, setDnaFilters] = useState<ResolvedBlunderDnaFilters>({
+    window: "last10",
+    side: "both",
+    timeControl: "all",
+  });
   const [mobileTab, setMobileTab] = useState<MobileSubTab>("focus");
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -107,6 +118,7 @@ export default function DashboardPage() {
   const [watchlistOverride, setWatchlist] = useState<ScoutWatchlistEntry[] | null>(
     null,
   );
+  const [referenceNowMs, setReferenceNowMs] = useState<number>(0);
 
   const detectedCountry = useMemo(() => {
     if (!isClient) return "INTL";
@@ -125,6 +137,7 @@ export default function DashboardPage() {
     if (!isClient) {
       return {
         syncData: null as LichessSyncPayload | null,
+        syncHealth: null as SyncHealthState | null,
         otb: {
           federation: "FIDE" as OtbFederation,
           rating: null,
@@ -138,6 +151,7 @@ export default function DashboardPage() {
     }
     return {
       syncData: loadCachedLichessSync(),
+      syncHealth: loadSyncHealth(),
       otb: loadOtbConfig(),
       mistakes: getMistakeQueue(),
       openings: loadOpeningMastery(),
@@ -147,6 +161,7 @@ export default function DashboardPage() {
   }, [isClient, refreshTick]);
 
   const syncData = localSnapshot.syncData;
+  const syncHealth = localSnapshot.syncHealth;
   const otb = otbOverride ?? localSnapshot.otb;
   const mistakes = localSnapshot.mistakes;
   const openings = localSnapshot.openings;
@@ -213,12 +228,19 @@ export default function DashboardPage() {
       setRefreshTick((t) => t + 1);
     }
 
+    const nowTimer = window.setTimeout(() => {
+      if (active) setReferenceNowMs(Date.now());
+    }, 0);
+
     window.addEventListener(SYNC_EVENT, onExternalUpdate);
+    window.addEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
     window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
     window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
     return () => {
       active = false;
+      window.clearTimeout(nowTimer);
       window.removeEventListener(SYNC_EVENT, onExternalUpdate);
+      window.removeEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
       window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
       window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
     };
@@ -653,8 +675,20 @@ export default function DashboardPage() {
     [syncData, mistakes],
   );
   const blunderDna = useMemo(
-    () => buildBlunderDnaReport(scopedMistakes, syncData?.recent_games),
-    [scopedMistakes, syncData],
+    () =>
+      buildBlunderDnaReport(mistakes, syncData?.recent_games, {
+        ...dnaFilters,
+        nowMs: referenceNowMs || undefined,
+      }),
+    [mistakes, syncData, dnaFilters, referenceNowMs],
+  );
+  const syncStale = useMemo(
+    () => ({
+      isStale: syncHealth?.status === "error",
+      reason: syncHealth?.message ?? "Last Lichess sync failed",
+      lastSyncedAt: syncData?.synced_at ?? null,
+    }),
+    [syncHealth, syncData],
   );
 
   function downloadFile(content: string, filename: string, mime: string) {
@@ -1049,15 +1083,17 @@ export default function DashboardPage() {
                   <li className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Primary Tactical Blind Spot:</strong>{" "}
-                      {radarData.riskHeadline}
+                      <strong className="text-[#F8FAFC]">Top Root-Cause Family:</strong>{" "}
+                      {blunderDna.topFamilies[0]
+                        ? `${blunderDna.topFamilies[0].label} · ${blunderDna.topFamilies[0].rootCauseTag}`
+                        : "Sync games to isolate recurring root causes"}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span>
-                      <strong className="text-[#F8FAFC]">Late-Game Error Concentration:</strong>{" "}
-                      {phaseMetrics.lateBlunderShare}% of mistakes occur after move 22
+                      <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
+                      {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
                       {chessDiagnostics.blunderRate !== null
                         ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game)`
                         : ""}
@@ -1312,7 +1348,12 @@ export default function DashboardPage() {
 
         {/* (3b) Blunder DNA Widget (Task 1.5) */}
         <div className={mobileTab === "insights" ? "block" : "hidden md:block"}>
-          <BlunderDnaCard report={blunderDna} />
+          <BlunderDnaCard
+            report={blunderDna}
+            filters={dnaFilters}
+            onFiltersChange={setDnaFilters}
+            syncStale={syncStale}
+          />
         </div>
 
         {/* (4) Recent Games + Executive Actions & Offline Readiness */}

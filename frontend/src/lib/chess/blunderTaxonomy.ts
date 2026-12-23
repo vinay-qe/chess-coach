@@ -27,6 +27,34 @@ export type DecisionCalibration =
   | "over_calculating"
   | "calibrated";
 
+export type GamePhase = "opening" | "middlegame" | "endgame";
+
+export type BlunderDnaWindow = "last5" | "last10" | "last30d" | "otb" | "all";
+export type BlunderDnaSide = "both" | "white" | "black";
+export type BlunderDnaControl = "all" | "otb_classical_rapid" | "online_blitz";
+export type BlunderDnaConfidence = "empty" | "low" | "calibrated";
+
+export type CalibrationBadgeKind =
+  | "Forcing Discipline"
+  | "Quiet Pace"
+  | "Calibrated"
+  | "No Clock Data"
+  | "Low Sample";
+
+export interface BlunderDnaFilters {
+  window?: BlunderDnaWindow;
+  side?: BlunderDnaSide;
+  timeControl?: BlunderDnaControl;
+  nowMs?: number;
+}
+
+export interface MicroFixAction {
+  label: string;
+  href: string;
+  secondaryLabel?: string;
+  secondaryHref?: string;
+}
+
 export const MISTAKE_FAMILY_LABELS: Record<MistakeFamily, string> = {
   hanging_material: "Hanging Material",
   one_move_tactical: "1-Move Tactical Blind Spot",
@@ -39,10 +67,37 @@ export const MISTAKE_FAMILY_LABELS: Record<MistakeFamily, string> = {
   psychological: "Psychological / Tilt",
 };
 
+export const ROOT_CAUSE_TAGS: Record<MistakeFamily, string> = {
+  hanging_material: "Hanging Piece",
+  one_move_tactical: "Tactical Vision",
+  calculation_collapse: "Calculation Depth",
+  missed_opponent_threat: "Threat Awareness",
+  king_safety: "King Safety",
+  opening_time_loss: "Opening Tempo",
+  endgame_technique: "Endgame Technique",
+  time_trouble: "Time Pressure",
+  psychological: "Tilt / Reset",
+};
+
+export const GAME_PHASE_LABELS: Record<GamePhase, string> = {
+  opening: "Opening",
+  middlegame: "Middlegame",
+  endgame: "Endgame",
+};
+
 export const HOPE_CHESS_LABELS: Record<HopeChessSubtype, string> = {
   hope_chess_trap_based: "Trap-Based Hope Chess",
   hope_chess_overpressing: "Overpressing Hope Chess",
 };
+
+export const BLUNDER_DNA_TOOLTIPS = {
+  trapBased:
+    "Trap-Based Hope Chess: forcing trick or sacrifice in an equal or worse position (< +1.0) that drops ≥160 cp in a volatile spot once refuted.",
+  overpressing:
+    "Overpressing Hope Chess: forcing unsound complications while already better (≥ +1.0) that loses ≥150 cp instead of consolidating cleanly.",
+  decisionCalibration:
+    "Decision Calibration compares move clock time against position volatility and Top Lines spread: fast slips (≤6s) in sharp spots flag Forcing Discipline; long thinks (≥45s) in quiet spots flag Quiet Pace.",
+} as const;
 
 export const SEVERITY_TIER_ORDER: SeverityTier[] = [
   "small_slip",
@@ -133,19 +188,25 @@ const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 export interface BlunderClassificationResult {
   mistakeFamily: MistakeFamily;
   familyLabel: string;
+  rootCauseTag: string;
+  gamePhase: GamePhase;
   hopeChessSubtype: HopeChessSubtype | null;
   severityTier: SeverityTier;
   decisionCalibration: DecisionCalibration;
   positionVolatility: number;
   cpLoss: number;
+  hasClockData: boolean;
   microFix: string;
 }
 
 export interface BlunderFamilyCount {
   family: MistakeFamily;
   label: string;
+  rootCauseTag: string;
   count: number;
   sharePct: number;
+  dominantSeverity: SeverityTier;
+  phases: Array<{ phase: GamePhase; label: string; count: number }>;
   microFix: string;
 }
 
@@ -153,13 +214,20 @@ export interface BlunderDnaReport {
   sampleSize: number;
   lossesSampled: number;
   scopeLabel: string;
+  confidence: BlunderDnaConfidence;
+  isLowSample: boolean;
+  hasClockData: boolean;
+  windowApplied: BlunderDnaWindow;
+  sideApplied: BlunderDnaSide;
+  timeControlApplied: BlunderDnaControl;
   topFamilies: BlunderFamilyCount[];
   severityLadder: Record<SeverityTier, number>;
   hopeChessCounts: Record<HopeChessSubtype, number>;
   calibrationCounts: Record<DecisionCalibration, number>;
-  calibrationBadge: "Forcing Discipline" | "Quiet Pace" | "Calibrated";
+  calibrationBadge: CalibrationBadgeKind;
   calibrationNote: string;
   primaryMicroFix: string;
+  primaryAction: MicroFixAction;
 }
 
 export function classifySeverityTier(
@@ -172,20 +240,25 @@ export function classifySeverityTier(
   return "small_slip";
 }
 
+function severityRank(tier: SeverityTier): number {
+  return SEVERITY_TIER_ORDER.indexOf(tier);
+}
+
 function parseSingleEvalToCp(raw: string): {
   cp: number | null;
   isMate: boolean;
 } {
   const token = raw.trim().replace(/[()]/g, "");
   if (!token) return { cp: null, isMate: false };
-  const mateMatch = token.match(/^([+-]?)#?M(-?\d+)$/i) ?? token.match(/^([+-]?)#(\d+)$/);
+  const mateMatch =
+    token.match(/^([+-]?)#?M(-?\d+)$/i) ?? token.match(/^([+-]?)#(\d+)$/);
   if (mateMatch) {
     const sign = mateMatch[1] === "-" ? -1 : 1;
     return { cp: sign * 900, isMate: true };
   }
   const num = Number.parseFloat(token);
   if (!Number.isFinite(num)) return { cp: null, isMate: false };
-  // Heuristic: values with decimal or abs <= 25 are pawn units (e.g. "+1.4" -> 140 cp)
+  // Heuristic: values with abs <= 25 are pawn units (e.g. "+1.4" -> 140 cp)
   const cp = Math.abs(num) <= 25 ? Math.round(num * 100) : Math.round(num);
   return { cp, isMate: false };
 }
@@ -340,7 +413,9 @@ function computeVolatility(board: Chess): number {
   return Math.round(Math.min(100, score));
 }
 
-function defaultCpLossForSeverity(severity: MistakePuzzleItem["severity"]): number {
+function defaultCpLossForSeverity(
+  severity: MistakePuzzleItem["severity"],
+): number {
   if (severity === "blunder") return 260;
   if (severity === "mistake") return 145;
   return 65;
@@ -350,19 +425,29 @@ function parseUciMove(
   board: Chess,
   playedUci: string,
   playedSan: string,
-): { from: Square; to: Square; isForcing: boolean; movedPiece: PieceSymbol | null; san: string } | null {
+): {
+  from: Square;
+  to: Square;
+  isForcing: boolean;
+  movedPiece: PieceSymbol | null;
+  san: string;
+} | null {
   try {
     const clone = new Chess(board.fen());
     if (playedUci && playedUci.length >= 4) {
       const from = playedUci.slice(0, 2) as Square;
       const to = playedUci.slice(2, 4) as Square;
-      const promo = playedUci.length >= 5 ? (playedUci[4] as PieceSymbol) : undefined;
+      const promo =
+        playedUci.length >= 5 ? (playedUci[4] as PieceSymbol) : undefined;
       const moved = clone.move({ from, to, promotion: promo });
       if (moved) {
         return {
           from: moved.from,
           to: moved.to,
-          isForcing: Boolean(moved.captured) || moved.san.includes("+") || moved.san.includes("#"),
+          isForcing:
+            Boolean(moved.captured) ||
+            moved.san.includes("+") ||
+            moved.san.includes("#"),
           movedPiece: moved.piece,
           san: moved.san,
         };
@@ -374,7 +459,10 @@ function parseUciMove(
         return {
           from: moved.from,
           to: moved.to,
-          isForcing: Boolean(moved.captured) || moved.san.includes("+") || moved.san.includes("#"),
+          isForcing:
+            Boolean(moved.captured) ||
+            moved.san.includes("+") ||
+            moved.san.includes("#"),
           movedPiece: moved.piece,
           san: moved.san,
         };
@@ -394,7 +482,14 @@ function detectHopeChessSubtype(args: {
   volatility: number;
   isForcingPlayed: boolean;
 }): HopeChessSubtype | null {
-  const { cognitiveCause, motif, evalBeforeCp, cpLoss, volatility, isForcingPlayed } = args;
+  const {
+    cognitiveCause,
+    motif,
+    evalBeforeCp,
+    cpLoss,
+    volatility,
+    isForcingPlayed,
+  } = args;
   if (motif === "hope_chess_overpressing") return "hope_chess_overpressing";
   if (
     motif === "hope_chess_trap_based" ||
@@ -412,7 +507,12 @@ function detectHopeChessSubtype(args: {
     }
     return "hope_chess_trap_based";
   }
-  if (evalBeforeCp !== null && evalBeforeCp >= 100 && cpLoss >= 150 && isForcingPlayed) {
+  if (
+    evalBeforeCp !== null &&
+    evalBeforeCp >= 100 &&
+    cpLoss >= 150 &&
+    isForcingPlayed
+  ) {
     return "hope_chess_overpressing";
   }
   if (
@@ -429,7 +529,8 @@ function detectHopeChessSubtype(args: {
 
 /**
  * Classifies a MistakePuzzleItem into the 9-family root-cause taxonomy,
- * optional Hope Chess sub-type, 4-tier severity ladder, and decision calibration.
+ * Game Phase (Opening / Middlegame / Endgame), optional Hope Chess sub-type,
+ * consistent 4-tier severity ladder, and decision calibration.
  * Never exposes item.bestSan in any returned text.
  */
 export function classifyMistakeItem(
@@ -443,10 +544,14 @@ export function classifyMistakeItem(
         ? parsedEval.cpLoss
         : defaultCpLossForSeverity(item.severity);
 
-  const severityTier = classifySeverityTier(cpLoss, parsedEval.mateSwing);
   const motif = (item.tacticalMotif ?? "").trim().toLowerCase();
   const cognitive = (item.cognitiveCause ?? "").trim().toLowerCase();
   const explanation = (item.coachExplanation ?? "").trim().toLowerCase();
+  const hasClockData = Boolean(
+    item.hasClockData ||
+      (typeof item.clockRemainingSec === "number" &&
+        Number.isFinite(item.clockRemainingSec)),
+  );
 
   let board: Chess | null = null;
   let boardAfter: Chess | null = null;
@@ -467,13 +572,24 @@ export function classifyMistakeItem(
     movedInfo = parseUciMove(board, item.playedUci, item.playedSan);
     if (movedInfo) {
       boardAfter = new Chess(board.fen());
-      boardAfter.move({ from: movedInfo.from, to: movedInfo.to, promotion: item.playedUci[4] as PieceSymbol | undefined });
+      boardAfter.move({
+        from: movedInfo.from,
+        to: movedInfo.to,
+        promotion: item.playedUci[4] as PieceSymbol | undefined,
+      });
       kingAttackersAfter = kingRingAttackers(boardAfter, movedColor);
     }
   } catch {
     board = null;
     boardAfter = null;
   }
+
+  const gamePhase: GamePhase =
+    material <= 14 || explanation.includes("endgame")
+      ? "endgame"
+      : ply <= 20
+        ? "opening"
+        : "middlegame";
 
   const hopeChessSubtype = detectHopeChessSubtype({
     cognitiveCause: cognitive,
@@ -512,7 +628,9 @@ export function classifyMistakeItem(
       cpLoss >= 120 &&
       (() => {
         const kSq = findKingSquare(board, board.turn());
-        return kSq !== null && FILES.indexOf(kSq[0] as (typeof FILES)[number]) >= 5;
+        return (
+          kSq !== null && FILES.indexOf(kSq[0] as (typeof FILES)[number]) >= 5
+        );
       })())
   ) {
     family = "king_safety";
@@ -546,6 +664,18 @@ export function classifyMistakeItem(
     family = "calculation_collapse";
   }
 
+  // Keep 4-tier severity ladder aligned with root-cause family semantics.
+  let severityTier = classifySeverityTier(cpLoss, parsedEval.mateSwing);
+  if (
+    family === "hanging_material" &&
+    (cpLoss >= 180 || item.severity === "blunder") &&
+    severityRank(severityTier) < severityRank("clear_blunder")
+  ) {
+    severityTier = "clear_blunder";
+  } else if (family === "king_safety" && parsedEval.mateSwing) {
+    severityTier = "decisive_collapse";
+  }
+
   let decisionCalibration: DecisionCalibration = "calibrated";
   if (family === "time_trouble" || (volatility >= 55 && cpLoss >= 150)) {
     decisionCalibration = "over_trusted_intuition";
@@ -560,16 +690,22 @@ export function classifyMistakeItem(
   return {
     mistakeFamily: family,
     familyLabel: MISTAKE_FAMILY_LABELS[family],
+    rootCauseTag: ROOT_CAUSE_TAGS[family],
+    gamePhase,
     hopeChessSubtype,
     severityTier,
     decisionCalibration,
     positionVolatility: volatility,
     cpLoss,
+    hasClockData,
     microFix,
   };
 }
 
-function gameMatchesMistake(game: SyncedLichessGame, item: MistakePuzzleItem): boolean {
+function gameMatchesMistake(
+  game: SyncedLichessGame,
+  item: MistakePuzzleItem,
+): boolean {
   const hay = `${item.id} ${item.sourceGame}`.toLowerCase();
   if (game.id && hay.includes(game.id.toLowerCase())) return true;
   if (game.opponent_name && hay.includes(game.opponent_name.toLowerCase())) {
@@ -578,50 +714,192 @@ function gameMatchesMistake(game: SyncedLichessGame, item: MistakePuzzleItem): b
   return false;
 }
 
+export function buildMistakesDrillHref(params: {
+  family?: MistakeFamily;
+  severityTier?: SeverityTier;
+  hope?: HopeChessSubtype;
+  side?: BlunderDnaSide;
+  window?: BlunderDnaWindow;
+}): string {
+  const sp = new URLSearchParams();
+  if (params.family) sp.set("family", params.family);
+  if (params.severityTier) sp.set("severityTier", params.severityTier);
+  if (params.hope) sp.set("hope", params.hope);
+  if (params.side && params.side !== "both") sp.set("side", params.side);
+  if (params.window === "otb") sp.set("source", "study");
+  const qs = sp.toString();
+  return qs ? `/mistakes?${qs}` : "/mistakes";
+}
+
+function buildPrimaryAction(args: {
+  topFamily?: BlunderFamilyCount;
+  hopeChessCounts: Record<HopeChessSubtype, number>;
+  side: BlunderDnaSide;
+  window: BlunderDnaWindow;
+}): MicroFixAction {
+  const { topFamily, hopeChessCounts, side, window } = args;
+  if (!topFamily) {
+    return {
+      label: "Open Mistake Queue →",
+      href: "/mistakes",
+      secondaryLabel: "Open in Studies",
+      secondaryHref: "/studies",
+    };
+  }
+
+  const trapCount = hopeChessCounts.hope_chess_trap_based;
+  const overpressCount = hopeChessCounts.hope_chess_overpressing;
+  if (trapCount >= topFamily.count && trapCount > 0) {
+    return {
+      label: "Drill Trap Checks →",
+      href: buildMistakesDrillHref({
+        hope: "hope_chess_trap_based",
+        side,
+        window,
+      }),
+      secondaryLabel: "Open in Studies",
+      secondaryHref: "/studies",
+    };
+  }
+  if (overpressCount >= topFamily.count && overpressCount > 0) {
+    return {
+      label: "Practice Simplification →",
+      href: buildMistakesDrillHref({
+        hope: "hope_chess_overpressing",
+        side,
+        window,
+      }),
+    };
+  }
+
+  const labelByFamily: Record<MistakeFamily, string> = {
+    hanging_material: "Drill Hanging Pieces →",
+    one_move_tactical: "Drill 1-Move Tactics →",
+    calculation_collapse: "Drill Calculation Depth →",
+    missed_opponent_threat: "Practice Threat Scans →",
+    king_safety: "Drill King Safety →",
+    opening_time_loss: "Drill Opening Tempo →",
+    endgame_technique: "Drill Endgames →",
+    time_trouble: "Drill Time-Pressure Set →",
+    psychological: "Open Reset Queue →",
+  };
+
+  return {
+    label: labelByFamily[topFamily.family],
+    href: buildMistakesDrillHref({ family: topFamily.family, side, window }),
+    ...(topFamily.family === "opening_time_loss" || window === "otb"
+      ? { secondaryLabel: "Open in Studies", secondaryHref: "/studies" }
+      : {}),
+  };
+}
+
 /**
- * Builds the aggregated Blunder DNA report, prioritizing items linked to the
- * player's last 10 serious losses when recent synced games are available.
+ * Builds the aggregated Blunder DNA report with configurable sample window,
+ * color side filter, time-control filter, sample-size confidence guardrails,
+ * clock-aware calibration copy, multi-dimensional tags, and actionable CTA.
  */
 export function buildBlunderDnaReport(
   items: MistakePuzzleItem[],
   recentGames?: SyncedLichessGame[],
+  filters?: BlunderDnaFilters,
 ): BlunderDnaReport {
-  const recentLosses = (recentGames ?? [])
-    .filter((g) => g.result_for_user === "loss")
-    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
-    .slice(0, 10);
+  const windowApplied: BlunderDnaWindow = filters?.window ?? "last10";
+  const sideApplied: BlunderDnaSide = filters?.side ?? "both";
+  const timeControlApplied: BlunderDnaControl = filters?.timeControl ?? "all";
 
-  let scopedItems: MistakePuzzleItem[] = items;
-  let lossesSampled = 0;
-  let scopeLabel = "Recent Queue Pattern";
-
-  if (recentLosses.length > 0 && items.length > 0) {
-    const matched = items.filter((item) =>
-      recentLosses.some((loss) => gameMatchesMistake(loss, item)),
-    );
-    if (matched.length > 0) {
-      scopedItems = matched;
-      lossesSampled = recentLosses.filter((loss) =>
-        matched.some((item) => gameMatchesMistake(loss, item)),
-      ).length;
-      scopeLabel = `Last ${Math.max(1, lossesSampled)} Serious ${lossesSampled === 1 ? "Loss" : "Losses"}`;
-    } else {
-      const serious = items.filter((m) => m.severity !== "inaccuracy");
-      scopedItems = (serious.length > 0 ? serious : items).slice(0, 30);
-      lossesSampled = Math.min(10, recentLosses.length);
-      scopeLabel = "Last 10 Serious Losses";
+  // 1. Apply side & time-control filters first so club/classical games aren't drowned by blitz.
+  const baseFiltered = items.filter((item) => {
+    if (sideApplied !== "both" && item.sideToMove !== sideApplied) return false;
+    if (timeControlApplied === "otb_classical_rapid") {
+      if (item.sourceType === "study") return true;
+      const spd = (item.sourceDetail ?? "").toLowerCase();
+      return spd === "classical" || spd === "rapid" || spd === "correspondence";
     }
-  } else if (items.length > 0) {
-    const serious = items.filter((m) => m.severity !== "inaccuracy");
-    scopedItems = (serious.length > 0 ? serious : items).slice(0, 30);
-    scopeLabel =
-      serious.length > 0 ? "Last 10 Serious Losses" : "Recent Queue Pattern";
+    if (timeControlApplied === "online_blitz") {
+      if (item.sourceType !== "online") return false;
+      const spd = (item.sourceDetail ?? "").toLowerCase();
+      return spd === "blitz" || spd === "bullet" || spd === "ultrabullet";
+    }
+    return true;
+  });
+
+  // 2. Apply sample window.
+  let scopedItems: MistakePuzzleItem[] = baseFiltered;
+  let lossesSampled = 0;
+  let scopeLabel = "Last 10 Losses";
+
+  if (windowApplied === "otb") {
+    scopedItems = baseFiltered.filter((m) => m.sourceType === "study");
+    scopeLabel = "OTB & Club Studies";
+  } else if (windowApplied === "all") {
+    scopedItems = baseFiltered;
+    scopeLabel = "All Games";
+  } else if (windowApplied === "last30d") {
+    const nowMs = filters?.nowMs ?? Date.now();
+    const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+    const timestamped = baseFiltered.filter(
+      (m) => typeof m.playedAt === "number" && Number.isFinite(m.playedAt),
+    );
+    if (timestamped.length > 0) {
+      scopedItems = timestamped.filter((m) => (m.playedAt ?? 0) >= cutoff);
+    } else {
+      const recent30 = (recentGames ?? []).filter(
+        (g) => (g.created_at || 0) >= cutoff,
+      );
+      scopedItems =
+        recent30.length > 0
+          ? baseFiltered.filter((item) =>
+              recent30.some((g) => gameMatchesMistake(g, item)),
+            )
+          : baseFiltered;
+    }
+    scopeLabel = "Last 30 Days";
+  } else {
+    const maxLosses = windowApplied === "last5" ? 5 : 10;
+    const maxFallbackItems = windowApplied === "last5" ? 15 : 30;
+    scopeLabel = windowApplied === "last5" ? "Last 5 Losses" : "Last 10 Losses";
+
+    const recentLosses = (recentGames ?? [])
+      .filter((g) => g.result_for_user === "loss")
+      .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+      .slice(0, maxLosses);
+
+    if (recentLosses.length > 0 && baseFiltered.length > 0) {
+      const matched = baseFiltered.filter((item) =>
+        recentLosses.some((loss) => gameMatchesMistake(loss, item)),
+      );
+      if (matched.length > 0) {
+        scopedItems = matched;
+        lossesSampled = recentLosses.filter((loss) =>
+          matched.some((item) => gameMatchesMistake(loss, item)),
+        ).length;
+      } else {
+        const serious = baseFiltered.filter((m) => m.severity !== "inaccuracy");
+        scopedItems = (serious.length > 0 ? serious : baseFiltered).slice(
+          0,
+          maxFallbackItems,
+        );
+        lossesSampled = Math.min(maxLosses, recentLosses.length);
+      }
+    } else if (baseFiltered.length > 0) {
+      const serious = baseFiltered.filter((m) => m.severity !== "inaccuracy");
+      scopedItems = (serious.length > 0 ? serious : baseFiltered).slice(
+        0,
+        maxFallbackItems,
+      );
+    }
   }
 
   const classifications = scopedItems.map(classifyMistakeItem);
   const sampleSize = classifications.length;
+  const confidence: BlunderDnaConfidence =
+    sampleSize === 0 ? "empty" : sampleSize < 5 ? "low" : "calibrated";
+  const isLowSample = confidence === "low";
+  const hasClockData = classifications.some((c) => c.hasClockData);
 
   const familyCounts = new Map<MistakeFamily, number>();
+  const familyPhases = new Map<MistakeFamily, Map<GamePhase, number>>();
+  const familyMaxSeverity = new Map<MistakeFamily, SeverityTier>();
   const severityLadder: Record<SeverityTier, number> = {
     small_slip: 0,
     strategic_mistake: 0,
@@ -640,6 +918,18 @@ export function buildBlunderDnaReport(
 
   for (const c of classifications) {
     familyCounts.set(c.mistakeFamily, (familyCounts.get(c.mistakeFamily) ?? 0) + 1);
+    let pMap = familyPhases.get(c.mistakeFamily);
+    if (!pMap) {
+      pMap = new Map<GamePhase, number>();
+      familyPhases.set(c.mistakeFamily, pMap);
+    }
+    pMap.set(c.gamePhase, (pMap.get(c.gamePhase) ?? 0) + 1);
+
+    const prevSev = familyMaxSeverity.get(c.mistakeFamily);
+    if (!prevSev || severityRank(c.severityTier) > severityRank(prevSev)) {
+      familyMaxSeverity.set(c.mistakeFamily, c.severityTier);
+    }
+
     severityLadder[c.severityTier] += 1;
     if (c.hopeChessSubtype) {
       hopeChessCounts[c.hopeChessSubtype] += 1;
@@ -650,20 +940,54 @@ export function buildBlunderDnaReport(
   const topFamilies: BlunderFamilyCount[] = Array.from(familyCounts.entries())
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 3)
-    .map(([family, count]) => ({
-      family,
-      label: MISTAKE_FAMILY_LABELS[family],
-      count,
-      sharePct: sampleSize > 0 ? Math.round((count / sampleSize) * 100) : 0,
-      microFix: MICRO_FIX_PRESCRIPTIONS[family],
-    }));
+    .map(([family, count]) => {
+      const pMap = familyPhases.get(family) ?? new Map<GamePhase, number>();
+      const phases = Array.from(pMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([phase, pCount]) => ({
+          phase,
+          label: GAME_PHASE_LABELS[phase],
+          count: pCount,
+        }));
+      return {
+        family,
+        label: MISTAKE_FAMILY_LABELS[family],
+        rootCauseTag: ROOT_CAUSE_TAGS[family],
+        count,
+        sharePct: sampleSize > 0 ? Math.round((count / sampleSize) * 100) : 0,
+        dominantSeverity: familyMaxSeverity.get(family) ?? "strategic_mistake",
+        phases,
+        microFix: MICRO_FIX_PRESCRIPTIONS[family],
+      };
+    });
 
-  let calibrationBadge: BlunderDnaReport["calibrationBadge"] = "Calibrated";
-  let calibrationNote =
-    "Move pace aligns well with position volatility across your recent serious mistakes.";
+  const trapCount = hopeChessCounts.hope_chess_trap_based;
+  const overpressCount = hopeChessCounts.hope_chess_overpressing;
 
-  if (
-    calibrationCounts.over_trusted_intuition > calibrationCounts.over_calculating &&
+  let calibrationBadge: CalibrationBadgeKind = "Calibrated";
+  let calibrationNote = "";
+
+  if (sampleSize === 0) {
+    calibrationBadge = "No Clock Data";
+    calibrationNote =
+      "No mistakes in this filter window — widen the window or sync recent games to calibrate.";
+  } else if (!hasClockData) {
+    calibrationBadge = "No Clock Data";
+    if (trapCount > 0 || overpressCount > 0) {
+      const parts: string[] = [];
+      if (trapCount > 0) parts.push(`${trapCount} trap-based`);
+      if (overpressCount > 0) parts.push(`${overpressCount} overpressing`);
+      calibrationNote = `Clock data unavailable. ${parts.join(" and ")} Hope Chess move${trapCount + overpressCount === 1 ? "" : "s"} flagged — check the opponent's calmest reply before forcing play.`;
+    } else {
+      calibrationNote =
+        "Clock data unavailable in this sample — sync games with move timestamps to evaluate intuition vs. calculation pace.";
+    }
+  } else if (isLowSample) {
+    calibrationBadge = "Low Sample";
+    calibrationNote = `Low sample (n=${sampleSize}) — pace calibration stabilizes once 5+ mistakes with clock data are logged.`;
+  } else if (
+    calibrationCounts.over_trusted_intuition >
+      calibrationCounts.over_calculating &&
     calibrationCounts.over_trusted_intuition > 0
   ) {
     calibrationBadge = "Forcing Discipline";
@@ -673,16 +997,40 @@ export function buildBlunderDnaReport(
     calibrationBadge = "Quiet Pace";
     calibrationNote =
       "Quiet positions consumed extra energy — save deep calculation budget for forcing moments.";
+  } else if (trapCount > 0 || overpressCount > 0) {
+    calibrationBadge = "Forcing Discipline";
+    calibrationNote = `Clock pace is steady, though ${trapCount + overpressCount} Hope Chess moment${trapCount + overpressCount === 1 ? "" : "s"} appeared — verify defensive refutations first.`;
+  } else {
+    calibrationBadge = "Calibrated";
+    calibrationNote =
+      "Move pace aligns well with position volatility across this calibrated sample.";
   }
 
   const primaryMicroFix =
-    topFamilies[0]?.microFix ??
-    "Import or sync recent games to build your personalized Blunder DNA prescription.";
+    trapCount >= (topFamilies[0]?.count ?? 0) && trapCount > 0
+      ? MICRO_FIX_PRESCRIPTIONS.hope_chess_trap_based
+      : overpressCount >= (topFamilies[0]?.count ?? 0) && overpressCount > 0
+        ? MICRO_FIX_PRESCRIPTIONS.hope_chess_overpressing
+        : (topFamilies[0]?.microFix ??
+          "Import or sync recent games to build your personalized Blunder DNA prescription.");
+
+  const primaryAction = buildPrimaryAction({
+    topFamily: topFamilies[0],
+    hopeChessCounts,
+    side: sideApplied,
+    window: windowApplied,
+  });
 
   return {
     sampleSize,
     lossesSampled,
     scopeLabel,
+    confidence,
+    isLowSample,
+    hasClockData,
+    windowApplied,
+    sideApplied,
+    timeControlApplied,
     topFamilies,
     severityLadder,
     hopeChessCounts,
@@ -690,5 +1038,6 @@ export function buildBlunderDnaReport(
     calibrationBadge,
     calibrationNote,
     primaryMicroFix,
+    primaryAction,
   };
 }

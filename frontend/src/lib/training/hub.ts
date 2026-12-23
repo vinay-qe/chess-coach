@@ -141,6 +141,10 @@ export interface MistakePuzzleItem {
   engineVerified?: boolean;
   impactReason?: DeviationImpactReason | string;
   topLinesSan?: string[];
+  /** Timestamp & clock metadata for Blunder DNA windowing and pace calibration */
+  playedAt?: number | null;
+  hasClockData?: boolean;
+  clockRemainingSec?: number | null;
 }
 
 export interface CachedDeviationEval {
@@ -262,10 +266,57 @@ const EXPLORER_MAINLINE_CACHE_KEY = "vyuham_explorer_mainlines_v1";
 const CONFIGURED_OPENINGS_KEY = "vyuham_configured_openings_v1";
 const DEVIATION_EVAL_CACHE_KEY = "vyuham_deviation_eval_cache_v1";
 const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
+const SYNC_STATUS_KEY = "aichess_sync_status_v1";
 
 export const SYNC_EVENT = "aichess:sync-updated";
+export const SYNC_STATUS_EVENT = "aichess:sync-status-updated";
 export const MISTAKES_EVENT = "aichess:mistakes-updated";
 export const OPENINGS_EVENT = "aichess:openings-updated";
+
+export interface SyncHealthState {
+  status: "ok" | "error" | "offline";
+  message?: string | null;
+  updatedAt: string;
+}
+
+export function loadSyncHealth(): SyncHealthState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SYNC_STATUS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SyncHealthState> | null;
+    if (
+      !parsed ||
+      (parsed.status !== "ok" &&
+        parsed.status !== "error" &&
+        parsed.status !== "offline")
+    ) {
+      return null;
+    }
+    return {
+      status: parsed.status,
+      message: typeof parsed.message === "string" ? parsed.message : null,
+      updatedAt:
+        typeof parsed.updatedAt === "string"
+          ? parsed.updatedAt
+          : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSyncHealth(next: SyncHealthState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SYNC_STATUS_KEY, JSON.stringify(next));
+    window.dispatchEvent(
+      new CustomEvent(SYNC_STATUS_EVENT, { detail: next }),
+    );
+  } catch {
+    // ignore storage quota
+  }
+}
 
 export function loadConfiguredOpeningKeys(): string[] {
   if (typeof window === "undefined") return [];
@@ -458,6 +509,7 @@ export async function runLiveLichessSync(
   }
 
   if (typeof window !== "undefined") {
+    saveSyncHealth({ status: "ok", updatedAt: payload.synced_at });
     window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: payload }));
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
@@ -579,6 +631,38 @@ function detectUserSideInChapter(
   return chOrientation;
 }
 
+function parseClkSecondsFromComment(comment?: string | null): number | null {
+  if (!comment) return null;
+  const match = comment.match(/\[%clk\s+(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\]/i);
+  if (!match) return null;
+  const hrs = match[1] ? Number.parseInt(match[1], 10) : 0;
+  const mins = Number.parseInt(match[2], 10);
+  const secs = Number.parseFloat(match[3]);
+  if (!Number.isFinite(hrs) || !Number.isFinite(mins) || !Number.isFinite(secs)) {
+    return null;
+  }
+  return Math.max(0, Math.round(hrs * 3600 + mins * 60 + secs));
+}
+
+function parsePgnDateMs(pgn?: string | null, fallbackIso?: string): number | null {
+  if (pgn) {
+    const match = pgn.match(/\[(?:UTC)?Date\s+"(\d{4})\.(\d{2})\.(\d{2})"\]/i);
+    if (match) {
+      const y = Number.parseInt(match[1], 10);
+      const m = Number.parseInt(match[2], 10);
+      const d = Number.parseInt(match[3], 10);
+      if (y >= 1970 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return Date.UTC(y, m - 1, d);
+      }
+    }
+  }
+  if (fallbackIso) {
+    const parsed = Date.parse(fallbackIso);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 /**
  * Dynamically extracts Mistake-to-Puzzle items from the user's imported studies
  * (any move annotated with ??, ?, ?!, or coach/engine mistake commentary).
@@ -605,6 +689,7 @@ export function getMistakeQueue(options?: {
         ch.orientation,
         handleTokens,
       );
+      const chapterPlayedAt = parsePgnDateMs(ch.pgn, study.imported_at);
 
       for (const node of Object.values(ch.nodes)) {
         if (!node.parent_id || !node.san || !node.uci) continue;
@@ -673,6 +758,7 @@ export function getMistakeQueue(options?: {
           parent.eval_text && node.eval_text
             ? `${parent.eval_text} → ${node.eval_text}`
             : (node.eval_text ?? "");
+        const clockRemainingSec = parseClkSecondsFromComment(node.comment);
 
         const id = `mistake-${study.local_id}-${ch.index}-${node.id}`;
         items.push({
@@ -693,6 +779,9 @@ export function getMistakeQueue(options?: {
             node.comment ?? `Play ${bestSanList[0]} instead of ${node.san}.`,
           evalBeforeAfter: evalShift,
           solved: solved.has(id),
+          playedAt: chapterPlayedAt,
+          hasClockData: clockRemainingSec !== null,
+          clockRemainingSec,
         });
       }
     }
@@ -725,6 +814,7 @@ export function getMistakeQueue(options?: {
         const comment = commentByFen.get(fenAfter) ?? "";
         const evalMatch = comment.match(/\[%eval\s+(#?[+-]?\d+(?:\.\d+)?)\]/);
         const curEval = evalMatch ? evalMatch[1] : "";
+        const clockRemainingSec = parseClkSecondsFromComment(comment);
 
         if (!onlyMine || sideToMove === g.user_color) {
           const lower = comment.toLowerCase();
@@ -783,6 +873,9 @@ export function getMistakeQueue(options?: {
                           ? `${prevEval} → ${curEval}`
                           : curEval,
                       solved: solved.has(id),
+                      playedAt: g.created_at || parsePgnDateMs(g.pgn),
+                      hasClockData: clockRemainingSec !== null,
+                      clockRemainingSec,
                     });
                   }
                 }

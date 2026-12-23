@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -21,9 +22,14 @@ import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
 import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
 import {
   HOPE_CHESS_LABELS,
+  MISTAKE_FAMILY_LABELS,
   SEVERITY_TIER_META,
   buildBlunderDnaReport,
   classifyMistakeItem,
+  type BlunderClassificationResult,
+  type HopeChessSubtype,
+  type MistakeFamily,
+  type SeverityTier,
 } from "@/lib/chess/blunderTaxonomy";
 import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
 import {
@@ -71,14 +77,27 @@ function formatSourceBadge(item: MistakePuzzleItem): {
 }
 
 export default function MistakeQueuePage() {
+  return (
+    <Suspense fallback={null}>
+      <MistakeQueueContent />
+    </Suspense>
+  );
+}
+
+function MistakeQueueContent() {
   const isClient = useIsClient();
+  const searchParams = useSearchParams();
   const [onlyMine, setOnlyMine] = useState(true);
   const [impactGatedOnly, setImpactGatedOnly] = useState(true);
   const [verifyingDeviations, setVerifyingDeviations] = useState(false);
   const [verifyStatus, setVerifyStatus] = useState<string | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<MistakeSourceFilter>("all");
+  const [sourceFilterOverride, setSourceFilter] = useState<MistakeSourceFilter | undefined>(undefined);
+  const [familyFilterOverride, setFamilyFilter] = useState<MistakeFamily | null | undefined>(undefined);
+  const [severityTierFilterOverride, setSeverityTierFilter] = useState<SeverityTier | null | undefined>(undefined);
+  const [hopeFilterOverride, setHopeFilter] = useState<HopeChessSubtype | null | undefined>(undefined);
+  const [sideFilterOverride, setSideFilter] = useState<"white" | "black" | null | undefined>(undefined);
   const [cognitiveTag, setCognitiveTag] = useState<string | null>(null);
-  const [queueTab, setQueueTab] = useState<QueueTab>("due");
+  const [queueTabOverride, setQueueTab] = useState<QueueTab | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [hydrating, setHydrating] = useState(true);
   const [isOnlineOverride, setIsOnlineOverride] = useState<boolean | undefined>(
@@ -112,10 +131,63 @@ export default function MistakeQueuePage() {
     return getMistakeQueue({ onlyMine, impactGatedOnly });
   }, [isClient, onlyMine, impactGatedOnly, refreshTick]);
 
-  const requestedId = useMemo(() => {
-    if (!isClient) return null;
-    return new URLSearchParams(window.location.search).get("id");
-  }, [isClient]);
+  const urlParams = useMemo(() => {
+    const rawSrc = searchParams.get("source");
+    const source: MistakeSourceFilter =
+      rawSrc === "study" || rawSrc === "online" ? rawSrc : "all";
+    const rawFam = searchParams.get("family");
+    const family: MistakeFamily | null =
+      rawFam && rawFam in MISTAKE_FAMILY_LABELS
+        ? (rawFam as MistakeFamily)
+        : null;
+    const rawSev = searchParams.get("severityTier");
+    const severityTier: SeverityTier | null =
+      rawSev && rawSev in SEVERITY_TIER_META
+        ? (rawSev as SeverityTier)
+        : null;
+    const rawHope = searchParams.get("hope");
+    const hope: HopeChessSubtype | null =
+      rawHope === "hope_chess_trap_based" ||
+      rawHope === "hope_chess_overpressing"
+        ? rawHope
+        : null;
+    const rawSide = searchParams.get("side");
+    const side: "white" | "black" | null =
+      rawSide === "white" || rawSide === "black" ? rawSide : null;
+    return {
+      id: searchParams.get("id"),
+      source,
+      family,
+      severityTier,
+      hope,
+      side,
+    };
+  }, [searchParams]);
+
+  const requestedId = urlParams.id;
+  const sourceFilter = sourceFilterOverride ?? urlParams.source;
+  const familyFilter =
+    familyFilterOverride !== undefined ? familyFilterOverride : urlParams.family;
+  const severityTierFilter =
+    severityTierFilterOverride !== undefined
+      ? severityTierFilterOverride
+      : urlParams.severityTier;
+  const hopeFilter =
+    hopeFilterOverride !== undefined ? hopeFilterOverride : urlParams.hope;
+  const sideFilter =
+    sideFilterOverride !== undefined ? sideFilterOverride : urlParams.side;
+
+  const hasDrillSlice = Boolean(
+    familyFilter || severityTierFilter || hopeFilter || sideFilter,
+  );
+
+  const classificationsById = useMemo(() => {
+    const map = new Map<string, BlunderClassificationResult>();
+    for (const item of allItems) {
+      map.set(item.id, classifyMistakeItem(item));
+    }
+    return map;
+  }, [allItems]);
 
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
@@ -141,10 +213,27 @@ export default function MistakeQueuePage() {
 
   const sourceScoped = useMemo(
     () =>
-      sourceFilter === "all"
-        ? allItems
-        : allItems.filter((m) => m.sourceType === sourceFilter),
-    [allItems, sourceFilter],
+      allItems.filter((m) => {
+        if (sourceFilter !== "all" && m.sourceType !== sourceFilter) return false;
+        if (sideFilter && m.sideToMove !== sideFilter) return false;
+        if (familyFilter || severityTierFilter || hopeFilter) {
+          const cls = classificationsById.get(m.id);
+          if (!cls) return false;
+          if (familyFilter && cls.mistakeFamily !== familyFilter) return false;
+          if (severityTierFilter && cls.severityTier !== severityTierFilter) return false;
+          if (hopeFilter && cls.hopeChessSubtype !== hopeFilter) return false;
+        }
+        return true;
+      }),
+    [
+      allItems,
+      classificationsById,
+      familyFilter,
+      hopeFilter,
+      severityTierFilter,
+      sideFilter,
+      sourceFilter,
+    ],
   );
 
   const tagOptions = useMemo(
@@ -174,6 +263,11 @@ export default function MistakeQueuePage() {
     () => taggedItems.filter((m) => m.solved),
     [taggedItems],
   );
+  const queueTab: QueueTab =
+    queueTabOverride ??
+    (hasDrillSlice && dueItems.length === 0 && taggedItems.length > 0
+      ? "all"
+      : "due");
   const items =
     queueTab === "due"
       ? dueItems
@@ -524,32 +618,39 @@ export default function MistakeQueuePage() {
         ) : !current ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
-              {allItems.length > 0 && sourceFilter !== "all"
-                ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
-                : allItems.length > 0 && cognitiveTag
-                  ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
-                  : allItems.length > 0 && queueTab === "solved"
-                    ? "No solved mistakes in this queue yet"
-                    : "No mistakes queued yet"}
+              {allItems.length > 0 && hasDrillSlice
+                ? "No mistakes match this Blunder DNA slice"
+                : allItems.length > 0 && sourceFilter !== "all"
+                  ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
+                  : allItems.length > 0 && cognitiveTag
+                    ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
+                    : allItems.length > 0 && queueTab === "solved"
+                      ? "No solved mistakes in this queue yet"
+                      : "No mistakes queued yet"}
             </h1>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
               {allItems.length > 0
-                ? "Adjust the selected category or cognitive tag, or switch queue tabs to find another mistake."
+                ? "Adjust the selected category, Blunder DNA slice, or cognitive tag, or switch queue tabs to find another mistake."
                 : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              {allItems.length > 0 && (sourceFilter !== "all" || cognitiveTag) && (
-                <SlateButton
-                  onClick={() => {
-                    setSourceFilter("all");
-                    setCognitiveTag(null);
-                    setQueueTab("due");
-                    setPage(1);
-                  }}
-                >
-                  Clear Filters
-                </SlateButton>
-              )}
+              {allItems.length > 0 &&
+                (sourceFilter !== "all" || cognitiveTag || hasDrillSlice) && (
+                  <SlateButton
+                    onClick={() => {
+                      setSourceFilter("all");
+                      setFamilyFilter(null);
+                      setSeverityTierFilter(null);
+                      setHopeFilter(null);
+                      setSideFilter(null);
+                      setCognitiveTag(null);
+                      setQueueTab("due");
+                      setPage(1);
+                    }}
+                  >
+                    Clear Filters
+                  </SlateButton>
+                )}
               {allItems.length > 0 && queueTab !== "due" && (
                 <SlateButton
                   onClick={() => {
@@ -1021,6 +1122,67 @@ export default function MistakeQueuePage() {
                     setPage(1);
                   }}
                 />
+
+                {/* Active Blunder DNA drill-down slice chips */}
+                {hasDrillSlice && (
+                  <div
+                    data-testid="active-drill-slice"
+                    className="flex flex-wrap items-center gap-1 text-[10px]"
+                  >
+                    {familyFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFamilyFilter(null);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+                      >
+                        <span>{MISTAKE_FAMILY_LABELS[familyFilter]}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    )}
+                    {severityTierFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeverityTierFilter(null);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+                      >
+                        <span>{SEVERITY_TIER_META[severityTierFilter].label}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    )}
+                    {hopeFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHopeFilter(null);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-orange-500/45 bg-orange-500/15 px-2 py-0.5 font-semibold text-orange-300 hover:bg-orange-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+                      >
+                        <span>{HOPE_CHESS_LABELS[hopeFilter]}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    )}
+                    {sideFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSideFilter(null);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#475569] bg-[#0F172A] px-2 py-0.5 font-semibold capitalize text-[#CBD5E1] hover:border-[#F59E0B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+                      >
+                        <span>{sideFilter}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Quick 1-click Top Lines verification strip when collapsed */}
                 {unverifiedDeviations.length > 0 && !filtersOpen && (
