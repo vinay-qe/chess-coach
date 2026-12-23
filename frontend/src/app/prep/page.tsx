@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api/client";
+import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   GoldButton,
@@ -111,7 +112,19 @@ function formatAge(iso: string): string {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
+const EMPTY_WATCHLIST: ScoutWatchlistEntry[] = [];
+let cachedPrepWatchlist: ScoutWatchlistEntry[] | null = null;
+
+function readCachedPrepWatchlist(): ScoutWatchlistEntry[] | null {
+  return cachedPrepWatchlist;
+}
+
+function writeCachedPrepWatchlist(entries: ScoutWatchlistEntry[]): void {
+  cachedPrepWatchlist = entries;
+}
+
 export default function OpponentPrepPage() {
+  const isClient = useIsClient();
   const [mode, setMode] = useState<ScoutMode>("directory");
   const [queryInput, setQueryInput] = useState("");
   const [pgnOpponentName, setPgnOpponentName] = useState("");
@@ -125,12 +138,49 @@ export default function OpponentPrepPage() {
   const [error, setError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] =
     useState<OpponentLookupResponse | null>(null);
-  const [report, setReport] = useState<OpponentScoutResponse | null>(null);
-  const [watchlist, setWatchlist] = useState<ScoutWatchlistEntry[]>([]);
+  const [reportOverride, setReport] = useState<OpponentScoutResponse | null | undefined>(
+    undefined,
+  );
+  const [watchlistOverride, setWatchlist] = useState<ScoutWatchlistEntry[] | null>(
+    null,
+  );
+  const [watchlistReadyOverride, setWatchlistReady] = useState(false);
   const [watchlistPage, setWatchlistPage] = useState(1);
-  const [searchDrawerOpen, setSearchDrawerOpen] = useState(true);
-  const [isOnline, setIsOnline] = useState(true);
+  const [searchDrawerOpenOverride, setSearchDrawerOpenRaw] = useState<boolean | undefined>(
+    undefined,
+  );
+  const [isOnlineOverride, setIsOnline] = useState<boolean | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
+
+  const cachedWatchlist = useMemo(
+    () => (isClient ? readCachedPrepWatchlist() : null),
+    [isClient],
+  );
+  const watchlist = watchlistOverride ?? cachedWatchlist ?? EMPTY_WATCHLIST;
+  const watchlistReady = watchlistReadyOverride || cachedWatchlist !== null;
+  const report =
+    reportOverride !== undefined
+      ? reportOverride
+      : cachedWatchlist && cachedWatchlist.length > 0 && cachedWatchlist[0].payload
+        ? (cachedWatchlist[0].payload as OpponentScoutResponse)
+        : null;
+  const searchDrawerOpen =
+    searchDrawerOpenOverride !== undefined
+      ? searchDrawerOpenOverride
+      : watchlistReady && watchlist.length === 0;
+  const isOnline =
+    isOnlineOverride !== undefined
+      ? isOnlineOverride
+      : isClient && typeof navigator !== "undefined"
+        ? navigator.onLine
+        : true;
+
+  function setSearchDrawerOpen(next: boolean | ((prev: boolean) => boolean)) {
+    setSearchDrawerOpenRaw((prev) => {
+      const current = prev !== undefined ? prev : watchlistReady && watchlist.length === 0;
+      return typeof next === "function" ? next(current) : next;
+    });
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -140,20 +190,24 @@ export default function OpponentPrepPage() {
   }
 
   useEffect(() => {
-    void getAllScoutWatchlistEntries().then((entries) => {
-      setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
-      setWatchlist(entries);
-      if (entries.length > 0 && entries[0].payload) {
-        setReport(entries[0].payload as OpponentScoutResponse);
-        setSearchDrawerOpen(false);
-      }
-    });
+    let active = true;
+    void getAllScoutWatchlistEntries()
+      .then((entries) => {
+        writeCachedPrepWatchlist(entries);
+        if (!active) return;
+        setWatchlist(entries);
+        setWatchlistReady(true);
+      })
+      .catch(() => {
+        if (active) setWatchlistReady(true);
+      });
 
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
+      active = false;
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -430,6 +484,7 @@ export default function OpponentPrepPage() {
     };
     await putScoutWatchlistEntry(entry);
     const updated = await getAllScoutWatchlistEntries();
+    writeCachedPrepWatchlist(updated);
     setWatchlist(updated);
     showToast(`Pinned ${report.username} to Offline Watchlist`);
   }
@@ -437,6 +492,7 @@ export default function OpponentPrepPage() {
   async function removeFromWatchlist(id: string, name: string) {
     await deleteScoutWatchlistEntry(id);
     const updated = await getAllScoutWatchlistEntries();
+    writeCachedPrepWatchlist(updated);
     setWatchlist(updated);
     showToast(`Removed ${name} from Watchlist`);
   }
@@ -506,6 +562,14 @@ export default function OpponentPrepPage() {
               <strong className="text-[#F8FAFC]">Available Offline:</strong> Pinned Offline Watchlist dossiers, cached Opening Warm-Up drills, manual OTB SAN/PGN recording, and Stockfish 19 WASM.{" "}
               <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh FIDE/CFC lookups and live Lichess/Chess.com scouting.
             </p>
+          </div>
+        )}
+
+        {/* Loading Skeleton while Watchlist hydrates */}
+        {(!isClient || !watchlistReady) && !report && (
+          <div data-testid="prep-loading-skeleton" className="space-y-4" aria-busy="true">
+            <div className="h-36 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60" />
+            <div className="h-48 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/50" />
           </div>
         )}
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
+import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { ExecutiveKpiBar } from "@/components/ui/vyuham/ExecutiveKpiBar";
 import {
@@ -69,17 +70,16 @@ function formatShortDate(epochMs: number): string {
   }
 }
 
+let cachedDashboardWatchlist: ScoutWatchlistEntry[] | null = null;
+
 export default function DashboardPage() {
+  const isClient = useIsClient();
   const router = useRouter();
   const [scope, setScope] = useState<DataScope>("all");
   const [mobileTab, setMobileTab] = useState<MobileSubTab>("focus");
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
-  const [otb, setOtb] = useState<OtbRatingConfig>({
-    federation: "CFC",
-    rating: null,
-    targetRating: null,
-  });
+  const [otbOverride, setOtb] = useState<OtbRatingConfig | null>(null);
   const [editingOtb, setEditingOtb] = useState(false);
   const [otbDraftFed, setOtbDraftFed] = useState<"CFC" | "FIDE">("CFC");
   const [otbDraftId, setOtbDraftId] = useState("");
@@ -93,10 +93,42 @@ export default function DashboardPage() {
   const [otbNameMismatch, setOtbNameMismatch] = useState(false);
   const [otbOwnershipConfirmed, setOtbOwnershipConfirmed] = useState(false);
 
-  const [mistakes, setMistakes] = useState<MistakePuzzleItem[]>([]);
-  const [openings, setOpenings] = useState<OpeningMasteryNode[]>([]);
-  const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
-  const [watchlist, setWatchlist] = useState<ScoutWatchlistEntry[]>([]);
+  const [watchlistOverride, setWatchlist] = useState<ScoutWatchlistEntry[] | null>(
+    null,
+  );
+
+  const localSnapshot = useMemo(() => {
+    void refreshTick;
+    if (!isClient) {
+      return {
+        syncData: null as LichessSyncPayload | null,
+        otb: {
+          federation: "CFC" as const,
+          rating: null,
+          targetRating: null,
+        } as OtbRatingConfig,
+        mistakes: [] as MistakePuzzleItem[],
+        openings: [] as OpeningMasteryNode[],
+        otbGames: [] as SavedWorkbenchGame[],
+        watchlist: [] as ScoutWatchlistEntry[],
+      };
+    }
+    return {
+      syncData: loadCachedLichessSync(),
+      otb: loadOtbConfig(),
+      mistakes: getMistakeQueue(),
+      openings: loadOpeningMastery(),
+      otbGames: loadSavedWorkbenchGames(),
+      watchlist: cachedDashboardWatchlist ?? [],
+    };
+  }, [isClient, refreshTick]);
+
+  const syncData = localSnapshot.syncData;
+  const otb = otbOverride ?? localSnapshot.otb;
+  const mistakes = localSnapshot.mistakes;
+  const openings = localSnapshot.openings;
+  const otbGames = localSnapshot.otbGames;
+  const watchlist = watchlistOverride ?? localSnapshot.watchlist;
 
   function checkNameMismatch(profileName: string, fetchedName: string): boolean {
     const cleanProfile = profileName.trim().toLowerCase();
@@ -112,28 +144,10 @@ export default function DashboardPage() {
   useEffect(() => {
     let active = true;
 
-    function loadAll() {
-      const cached = loadCachedLichessSync();
-      setSyncData(cached);
-      const cfg = loadOtbConfig();
-      setOtb(cfg);
-      setOtbDraftFed(cfg.federation);
-      setOtbDraftId(cfg.playerId ?? "");
-      setOtbDraftName(cfg.playerName ?? "");
-      setOtbVerifiedName(cfg.playerId && cfg.playerName ? cfg.playerName : null);
-      setOtbDraftRating(cfg.rating !== null ? String(cfg.rating) : "");
-      setOtbDraftTarget(
-        cfg.targetRating !== null ? String(cfg.targetRating) : "",
-      );
-      setMistakes(getMistakeQueue());
-      setOpenings(loadOpeningMastery());
-      setOtbGames(loadSavedWorkbenchGames());
-      void getAllScoutWatchlistEntries().then((entries) => {
-        if (active) setWatchlist(entries);
-      });
-    }
-
-    const timer = window.setTimeout(loadAll, 0);
+    void getAllScoutWatchlistEntries().then((entries) => {
+      cachedDashboardWatchlist = entries;
+      if (active) setWatchlist(entries);
+    });
 
     if (typeof navigator === "undefined" || navigator.onLine) {
       try {
@@ -154,31 +168,19 @@ export default function DashboardPage() {
       }
     }
 
-    function onSync(e: Event) {
-      const detail = (e as CustomEvent<LichessSyncPayload>).detail;
-      setSyncData(detail ?? loadCachedLichessSync());
-      setMistakes(getMistakeQueue());
-      setOpenings(loadOpeningMastery());
-    }
-    function onMistakes() {
-      setMistakes(getMistakeQueue());
-    }
-    function onOpenings() {
-      const cfg = loadOtbConfig();
-      setOtb(cfg);
-      setOpenings(loadOpeningMastery());
-      setOtbGames(loadSavedWorkbenchGames());
+    function onExternalUpdate() {
+      setOtb(null);
+      setRefreshTick((t) => t + 1);
     }
 
-    window.addEventListener(SYNC_EVENT, onSync);
-    window.addEventListener(MISTAKES_EVENT, onMistakes);
-    window.addEventListener(OPENINGS_EVENT, onOpenings);
+    window.addEventListener(SYNC_EVENT, onExternalUpdate);
+    window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
+    window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
     return () => {
       active = false;
-      window.clearTimeout(timer);
-      window.removeEventListener(SYNC_EVENT, onSync);
-      window.removeEventListener(MISTAKES_EVENT, onMistakes);
-      window.removeEventListener(OPENINGS_EVENT, onOpenings);
+      window.removeEventListener(SYNC_EVENT, onExternalUpdate);
+      window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
+      window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
     };
   }, []);
 
@@ -658,7 +660,21 @@ export default function DashboardPage() {
           blunderRateLabel={blunderRateLabel}
           flaggedMovesCount={unresolvedMistakes.length}
           tierLabel="Pro Tier"
-          onEditOtb={() => setEditingOtb((v) => !v)}
+          onEditOtb={() => {
+            if (!editingOtb) {
+              setOtbDraftFed(otb.federation);
+              setOtbDraftId(otb.playerId ?? "");
+              setOtbDraftName(otb.playerName ?? "");
+              setOtbVerifiedName(
+                otb.playerId && otb.playerName ? otb.playerName : null,
+              );
+              setOtbDraftRating(otb.rating !== null ? String(otb.rating) : "");
+              setOtbDraftTarget(
+                otb.targetRating !== null ? String(otb.targetRating) : "",
+              );
+            }
+            setEditingOtb((v) => !v);
+          }}
         />
 
         {/* Inline OTB Federation Lookup Drawer */}
@@ -1189,7 +1205,16 @@ export default function DashboardPage() {
               </Link>
             </div>
 
-            {recentRows.length === 0 ? (
+            {!isClient && recentRows.length === 0 ? (
+              <div data-testid="dashboard-games-skeleton" className="space-y-2.5 py-2" aria-busy="true">
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-11 animate-pulse rounded-xl bg-[#0F172A]/70"
+                  />
+                ))}
+              </div>
+            ) : recentRows.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/50 py-6 text-center text-xs text-[#94A3B8]">
                 No games in this scope yet. Connect Lichess above or use{" "}
                 <strong className="text-[#F8FAFC]">+ Import / Scan OTB</strong>.

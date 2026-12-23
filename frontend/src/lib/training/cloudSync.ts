@@ -150,6 +150,21 @@ export async function persistStudyToCloud(st: StoredStudy): Promise<void> {
   }
 }
 
+const CLOUD_SYNC_TTL_MS = 60_000;
+let lastCloudSyncAt = 0;
+let lastCloudSyncUserId: string | null = null;
+let lastCloudSyncResult: {
+  otbHydrated: boolean;
+  studiesHydrated: boolean;
+  studiesCount: number;
+} | null = null;
+
+export function resetCloudSyncCooldown(): void {
+  lastCloudSyncAt = 0;
+  lastCloudSyncUserId = null;
+  lastCloudSyncResult = null;
+}
+
 let inFlightSync: Promise<{
   otbHydrated: boolean;
   studiesHydrated: boolean;
@@ -161,15 +176,34 @@ let inFlightSync: Promise<{
  * Deduplicates concurrent calls across AppShell, Studies, and Mistakes so cold mobile
  * sessions await a single deterministic hydration pass without race conditions.
  */
-export async function syncUserCloudState(user: User): Promise<{
+export async function syncUserCloudState(
+  user: User,
+  options?: { force?: boolean },
+): Promise<{
   otbHydrated: boolean;
   studiesHydrated: boolean;
   studiesCount: number;
 }> {
+  if (
+    !options?.force &&
+    lastCloudSyncUserId === user.id &&
+    lastCloudSyncResult &&
+    loadStoredStudies().length > 0 &&
+    Date.now() - lastCloudSyncAt < CLOUD_SYNC_TTL_MS
+  ) {
+    return lastCloudSyncResult;
+  }
   if (inFlightSync) return inFlightSync;
-  inFlightSync = runSyncUserCloudState(user).finally(() => {
-    inFlightSync = null;
-  });
+  inFlightSync = runSyncUserCloudState(user)
+    .then((res) => {
+      lastCloudSyncAt = Date.now();
+      lastCloudSyncUserId = user.id;
+      lastCloudSyncResult = res;
+      return res;
+    })
+    .finally(() => {
+      inFlightSync = null;
+    });
   return inFlightSync;
 }
 

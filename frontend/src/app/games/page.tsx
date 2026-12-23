@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   PaginationBar,
@@ -75,60 +76,64 @@ function extractPgnHeader(pgn: string, header: string): string {
 }
 
 export default function GamesAndScoresheetsPage() {
+  const isClient = useIsClient();
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKind>("all");
   const [speedFilter, setSpeedFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
-  const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
-  const [studies, setStudies] = useState<StoredStudy[]>([]);
-  const [otbGames, setOtbGames] = useState<SavedWorkbenchGame[]>([]);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [cloudHydrationDone, setCloudHydrationDone] = useState(false);
+
+  const localSnapshot = useMemo(() => {
+    void refreshTick;
+    if (!isClient) {
+      return {
+        syncData: null as LichessSyncPayload | null,
+        studies: [] as StoredStudy[],
+        otbGames: [] as SavedWorkbenchGame[],
+      };
+    }
+    return {
+      syncData: loadCachedLichessSync(),
+      studies: loadStoredStudies(),
+      otbGames: loadSavedWorkbenchGames(),
+    };
+  }, [isClient, refreshTick]);
+
+  const { syncData, studies, otbGames } = localSnapshot;
 
   useEffect(() => {
     let active = true;
-    const timer = window.setTimeout(() => {
-      if (!active) return;
-      setSyncData(loadCachedLichessSync());
-      setStudies(loadStoredStudies());
-      setOtbGames(loadSavedWorkbenchGames());
-    }, 0);
 
     async function hydrateCloud() {
-      const online = typeof navigator === "undefined" ? true : navigator.onLine;
-      if (!online) return;
       try {
+        const online = typeof navigator === "undefined" ? true : navigator.onLine;
+        if (!online) return;
         const {
           data: { user },
         } = await createClient().auth.getUser();
         if (!user || !active) return;
         await syncUserCloudState(user);
-        if (!active) return;
-        setSyncData(loadCachedLichessSync());
-        setStudies(loadStoredStudies());
-        setOtbGames(loadSavedWorkbenchGames());
+        if (active) setRefreshTick((t) => t + 1);
       } catch {
         // offline or missing auth — keep local cache
+      } finally {
+        if (active) setCloudHydrationDone(true);
       }
     }
     void hydrateCloud();
 
-    function onSync(e: Event) {
-      const detail = (e as CustomEvent<LichessSyncPayload>).detail;
-      setSyncData(detail ?? loadCachedLichessSync());
-      setStudies(loadStoredStudies());
+    function onExternalUpdate() {
+      setRefreshTick((t) => t + 1);
     }
-    function onGamesUpdated() {
-      setOtbGames(loadSavedWorkbenchGames());
-      setStudies(loadStoredStudies());
-    }
-    window.addEventListener(SYNC_EVENT, onSync);
-    window.addEventListener(OPENINGS_EVENT, onGamesUpdated);
-    window.addEventListener(MISTAKES_EVENT, onGamesUpdated);
+    window.addEventListener(SYNC_EVENT, onExternalUpdate);
+    window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
+    window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
     return () => {
       active = false;
-      window.clearTimeout(timer);
-      window.removeEventListener(SYNC_EVENT, onSync);
-      window.removeEventListener(OPENINGS_EVENT, onGamesUpdated);
-      window.removeEventListener(MISTAKES_EVENT, onGamesUpdated);
+      window.removeEventListener(SYNC_EVENT, onExternalUpdate);
+      window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
+      window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
     };
   }, []);
 
@@ -231,8 +236,8 @@ export default function GamesAndScoresheetsPage() {
 
   function deleteOtbGame(id: string) {
     const next = otbGames.filter((g) => g.id !== id);
-    setOtbGames(next);
     persistSavedWorkbenchGames(next);
+    setRefreshTick((t) => t + 1);
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
   }
 
@@ -410,7 +415,16 @@ export default function GamesAndScoresheetsPage() {
         <VyuhamCard className="p-4 sm:p-5">
           {/* Mobile Match Cards (Zero Horizontal Overflow — TC-UX-04) */}
           <div className="space-y-2.5 md:hidden">
-            {pagedRows.length === 0 ? (
+            {pagedRows.length === 0 && (!isClient || (!cloudHydrationDone && unifiedRows.length === 0)) ? (
+              <div data-testid="games-loading-skeleton-mobile" className="space-y-2.5" aria-busy="true">
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-24 animate-pulse rounded-2xl border border-[#334155]/60 bg-[#0F172A]/70"
+                  />
+                ))}
+              </div>
+            ) : pagedRows.length === 0 ? (
               <p className="py-8 text-center text-xs text-[#94A3B8]">
                 No matching games found. Click{" "}
                 <strong className="text-[#F8FAFC]">Sync Games</strong> in the top bar, import a study, or record an OTB scoresheet.
@@ -739,7 +753,19 @@ export default function GamesAndScoresheetsPage() {
                   );
                 })}
 
-                {pagedRows.length === 0 && (
+                {pagedRows.length === 0 && (!isClient || (!cloudHydrationDone && unifiedRows.length === 0)) && (
+                  <>
+                    {[0, 1, 2, 3].map((idx) => (
+                      <tr key={`skel-${idx}`} aria-busy="true">
+                        <td colSpan={6} className="py-3">
+                          <div className="h-7 animate-pulse rounded-lg bg-[#0F172A]/70" />
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                )}
+
+                {pagedRows.length === 0 && isClient && (cloudHydrationDone || unifiedRows.length > 0) && (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-[#94A3B8]">
                       No matching games found. Click{" "}

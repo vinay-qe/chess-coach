@@ -10,6 +10,7 @@ import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
+import { useIsClient } from "@/lib/clientHydration";
 import { BoardDock } from "@/components/board/BoardDock";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -70,19 +71,27 @@ const PROMOTION_CHOICES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: s
 ];
 
 export default function StudiesPage() {
+  const isClient = useIsClient();
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [ownHandle, setOwnHandle] = useState("");
+  const [cloudHydrationDone, setCloudHydrationDone] = useState(false);
+  const [ownHandleOverride, setOwnHandle] = useState<string | undefined>(undefined);
   const [coachHandle, setCoachHandle] = useState("");
 
-  const [studies, setStudies] = useState<StoredStudy[]>([]);
-  const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
-  const [selectedChapterIdx, setSelectedChapterIdx] = useState(0);
+  const [studiesOverride, setStudies] = useState<StoredStudy[] | null>(null);
+  const [selectedStudyIdOverride, setSelectedStudyId] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [selectedChapterIdxOverride, setSelectedChapterIdx] = useState<number | undefined>(
+    undefined,
+  );
   const [activeNodeId, setActiveNodeId] = useState("root");
 
-  const [importerOpen, setImporterOpen] = useState(true);
+  const [importerOpenOverride, setImporterOpenRaw] = useState<boolean | null>(null);
   const [importTab, setImportTab] = useState<ImportTab>("user");
-  const [queryUsername, setQueryUsername] = useState("");
+  const [queryUsernameOverride, setQueryUsernameRaw] = useState<string | undefined>(
+    undefined,
+  );
   const [relation, setRelation] = useState<"own" | "coach">("own");
   const [lichessToken, setLichessToken] = useState("");
   const [showTokenField, setShowTokenField] = useState(false);
@@ -111,15 +120,123 @@ export default function StudiesPage() {
   const [hintSquare, setHintSquare] = useState<Key | null>(null);
   const [syncToken, setSyncToken] = useState(0);
   const [clearShapesToken, setClearShapesToken] = useState(0);
-  const [orientation, setOrientation] = useState<Color>("white");
+  const [orientationOverride, setOrientationRaw] = useState<Color | undefined>(
+    undefined,
+  );
   const [boardTheme, setBoardTheme] = useBoardTheme();
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
     dest: Key;
   } | null>(null);
-  const [drillStatsMap, setDrillStatsMap] = useState<
-    Record<string, ChapterDrillStats>
-  >({});
+  const [drillStatsOverride, setDrillStatsMap] = useState<
+    Record<string, ChapterDrillStats> | null
+  >(null);
+
+  const initialClientSnapshot = useMemo(() => {
+    if (!isClient) {
+      return {
+        studies: [] as StoredStudy[],
+        drillStatsMap: {} as Record<string, ChapterDrillStats>,
+        ownHandle: "",
+        selectedStudyId: null as string | null,
+        selectedChapterIdx: 0,
+        orientation: "white" as Color,
+      };
+    }
+    const localStudies = loadStoredStudies();
+    const localStats = loadDrillStatsMap();
+    const cachedSync = loadCachedLichessSync();
+    let selectedStudyId: string | null = null;
+    let selectedChapterIdx = 0;
+    let orientation: Color = "white";
+    if (localStudies.length > 0) {
+      const params = new URLSearchParams(window.location.search);
+      const reqStudy = params.get("study");
+      const reqChapter = params.get("chapter");
+      const targetStudy =
+        (reqStudy
+          ? localStudies.find(
+              (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
+            )
+          : null) ?? localStudies[0];
+      const reqChapterIdx =
+        reqChapter !== null
+          ? targetStudy.chapters.findIndex((c) => String(c.index) === reqChapter)
+          : -1;
+      selectedChapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
+      selectedStudyId = targetStudy.local_id;
+      orientation =
+        targetStudy.chapters[selectedChapterIdx]?.orientation === "black"
+          ? "black"
+          : "white";
+    }
+    return {
+      studies: localStudies,
+      drillStatsMap: localStats,
+      ownHandle: cachedSync?.username ?? "",
+      selectedStudyId,
+      selectedChapterIdx,
+      orientation,
+    };
+  }, [isClient]);
+
+  const studies = studiesOverride ?? initialClientSnapshot.studies;
+  const drillStatsMap = drillStatsOverride ?? initialClientSnapshot.drillStatsMap;
+  const ownHandle =
+    ownHandleOverride !== undefined
+      ? ownHandleOverride
+      : initialClientSnapshot.ownHandle;
+  const queryUsername =
+    queryUsernameOverride !== undefined
+      ? queryUsernameOverride
+      : ownHandle;
+  const selectedStudyId =
+    selectedStudyIdOverride !== undefined
+      ? selectedStudyIdOverride
+      : initialClientSnapshot.selectedStudyId;
+  const selectedChapterIdx =
+    selectedChapterIdxOverride !== undefined
+      ? selectedChapterIdxOverride
+      : initialClientSnapshot.selectedChapterIdx;
+  const orientation =
+    orientationOverride !== undefined
+      ? orientationOverride
+      : initialClientSnapshot.orientation;
+  const importerOpen =
+    importerOpenOverride !== null
+      ? importerOpenOverride
+      : isClient && cloudHydrationDone && studies.length === 0;
+
+  const setImporterOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setImporterOpenRaw((prev) => {
+        const current =
+          prev !== null ? prev : isClient && cloudHydrationDone && studies.length === 0;
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [cloudHydrationDone, isClient, studies.length],
+  );
+
+  const setOrientation = useCallback(
+    (next: Color | ((prev: Color) => Color)) => {
+      setOrientationRaw((prev) => {
+        const current = prev ?? initialClientSnapshot.orientation;
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [initialClientSnapshot.orientation],
+  );
+
+  const setQueryUsername = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setQueryUsernameRaw((prev) => {
+        const current = prev ?? ownHandle;
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [ownHandle],
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [postImportNotice, setPostImportNotice] = useState<{
     studyName: string;
@@ -193,121 +310,88 @@ export default function StudiesPage() {
     let active = true;
 
     async function init() {
-      const localStudies = loadStoredStudies();
-      const localStats = loadDrillStatsMap();
-      const cachedSync = loadCachedLichessSync();
-
-      if (active) {
-        setStudies(localStudies);
-        setDrillStatsMap(localStats);
-        if (cachedSync?.username) {
-          setOwnHandle(cachedSync.username);
-          setQueryUsername(cachedSync.username);
-        }
-        if (localStudies.length > 0) {
-          const params = new URLSearchParams(window.location.search);
-          const reqStudy = params.get("study");
-          const reqChapter = params.get("chapter");
-          const targetStudy =
-            (reqStudy
-              ? localStudies.find(
-                  (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
-                )
-              : null) ?? localStudies[0];
-          const reqChapterIdx =
-            reqChapter !== null
-              ? targetStudy.chapters.findIndex(
-                  (c) => String(c.index) === reqChapter,
-                )
-              : -1;
-          const chapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
-          setSelectedStudyId(targetStudy.local_id);
-          setSelectedChapterIdx(chapterIdx);
-          setActiveNodeId("root");
-          setOrientation(
-            targetStudy.chapters[chapterIdx]?.orientation === "black"
-              ? "black"
-              : "white",
-          );
-          setImporterOpen(false);
-        }
-      }
-
-      let supabase: ReturnType<typeof createClient>;
       try {
-        supabase = createClient();
-      } catch {
-        return;
-      }
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!active || !user) return;
+        const localStudies = loadStoredStudies();
+        const cachedSync = loadCachedLichessSync();
 
-      setUserId(user.id);
-      const md = user.user_metadata ?? {};
-      let lichess =
-        typeof md.lichess_username === "string"
-          ? md.lichess_username.trim()
-          : "";
-      const coach =
-        typeof md.coach_lichess_username === "string"
-          ? md.coach_lichess_username.trim()
-          : "";
-
-      if (!lichess) {
-        const { data: profileRow } = await supabase
-          .from("profiles")
-          .select("lichess_handles")
-          .eq("user_id", user.id)
-          .maybeSingle();
-        if (
-          Array.isArray(profileRow?.lichess_handles) &&
-          typeof profileRow.lichess_handles[0] === "string"
-        ) {
-          lichess = profileRow.lichess_handles[0].trim();
+        let supabase: ReturnType<typeof createClient>;
+        try {
+          supabase = createClient();
+        } catch {
+          return;
         }
-      }
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!active || !user) return;
 
-      await syncUserCloudState(user);
-      if (!active) return;
+        setUserId(user.id);
+        const md = user.user_metadata ?? {};
+        let lichess =
+          typeof md.lichess_username === "string"
+            ? md.lichess_username.trim()
+            : "";
+        const coach =
+          typeof md.coach_lichess_username === "string"
+            ? md.coach_lichess_username.trim()
+            : "";
 
-      const hydratedStudies = loadStoredStudies();
-      if (hydratedStudies.length > 0) {
-        setStudies(hydratedStudies);
-        if (localStudies.length === 0) {
-          const params = new URLSearchParams(window.location.search);
-          const reqStudy = params.get("study");
-          const reqChapter = params.get("chapter");
-          const targetStudy =
-            (reqStudy
-              ? hydratedStudies.find(
-                  (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
-                )
-              : null) ?? hydratedStudies[0];
-          const reqChapterIdx =
-            reqChapter !== null
-              ? targetStudy.chapters.findIndex(
-                  (c) => String(c.index) === reqChapter,
-                )
-              : -1;
-          const chapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
-          setSelectedStudyId(targetStudy.local_id);
-          setSelectedChapterIdx(chapterIdx);
-          setActiveNodeId("root");
-          setOrientation(
-            targetStudy.chapters[chapterIdx]?.orientation === "black"
-              ? "black"
-              : "white",
-          );
-          setImporterOpen(false);
+        if (!lichess) {
+          const { data: profileRow } = await supabase
+            .from("profiles")
+            .select("lichess_handles")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          if (
+            Array.isArray(profileRow?.lichess_handles) &&
+            typeof profileRow.lichess_handles[0] === "string"
+          ) {
+            lichess = profileRow.lichess_handles[0].trim();
+          }
         }
-      }
 
-      const resolvedOwn = lichess || cachedSync?.username || "";
-      setOwnHandle(resolvedOwn);
-      setQueryUsername((prev) => prev || resolvedOwn);
-      setCoachHandle(coach);
+        await syncUserCloudState(user);
+        if (!active) return;
+
+        const hydratedStudies = loadStoredStudies();
+        if (hydratedStudies.length > 0) {
+          setStudies(hydratedStudies);
+          if (localStudies.length === 0) {
+            const params = new URLSearchParams(window.location.search);
+            const reqStudy = params.get("study");
+            const reqChapter = params.get("chapter");
+            const targetStudy =
+              (reqStudy
+                ? hydratedStudies.find(
+                    (s) => s.local_id === reqStudy || s.lichess_study_id === reqStudy,
+                  )
+                : null) ?? hydratedStudies[0];
+            const reqChapterIdx =
+              reqChapter !== null
+                ? targetStudy.chapters.findIndex(
+                    (c) => String(c.index) === reqChapter,
+                  )
+                : -1;
+            const chapterIdx = reqChapterIdx >= 0 ? reqChapterIdx : 0;
+            setSelectedStudyId(targetStudy.local_id);
+            setSelectedChapterIdx(chapterIdx);
+            setActiveNodeId("root");
+            setOrientationRaw(
+              targetStudy.chapters[chapterIdx]?.orientation === "black"
+                ? "black"
+                : "white",
+            );
+            setImporterOpenRaw(false);
+          }
+        }
+
+        const resolvedOwn = lichess || cachedSync?.username || "";
+        setOwnHandle(resolvedOwn);
+        setQueryUsernameRaw((prev) => prev ?? resolvedOwn);
+        setCoachHandle(coach);
+      } finally {
+        if (active) setCloudHydrationDone(true);
+      }
     }
 
     function refreshStudiesFromStorage() {
@@ -323,7 +407,7 @@ export default function StudiesPage() {
       const uname = detail?.username?.trim() || loadCachedLichessSync()?.username || "";
       if (uname) {
         setOwnHandle(uname);
-        setQueryUsername((prev) => prev || uname);
+        setQueryUsernameRaw((prev) => prev ?? uname);
       }
       refreshStudiesFromStorage();
     }
@@ -426,7 +510,7 @@ export default function StudiesPage() {
       setPendingPromotion(null);
       setClearShapesToken((t) => t + 1);
       if (ch) {
-        setOrientation(ch.orientation === "black" ? "black" : "white");
+        setOrientationRaw(ch.orientation === "black" ? "black" : "white");
       }
     },
     [],
@@ -472,7 +556,7 @@ export default function StudiesPage() {
       window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
       window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
       selectStudyAndChapter(stored, 0);
-      setImporterOpen(false);
+      setImporterOpenRaw(false);
       setPostImportNotice({
         studyName: imported.name,
         chapterCount: nonBlankChapters.length,
@@ -803,7 +887,7 @@ export default function StudiesPage() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeNodeId, currentChapter, currentNode, mode]);
+  }, [activeNodeId, currentChapter, currentNode, mode, setOrientation]);
 
   const activeFen = currentNode?.fen ?? DEFAULT_POSITION;
 
@@ -1403,8 +1487,28 @@ export default function StudiesPage() {
           </div>
         )}
 
-        {/* Empty State */}
-        {!currentStudy || !currentChapter ? (
+        {/* Loading Skeleton / Empty State */}
+        {(!currentStudy || !currentChapter) && (!isClient || (!cloudHydrationDone && studies.length === 0)) ? (
+          <div
+            data-testid="studies-loading-skeleton"
+            className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-180px)] xl:items-stretch"
+            aria-busy="true"
+          >
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-7 xl:h-full">
+              <div className="aspect-square w-full max-w-[500px] animate-pulse rounded-2xl bg-[#0F172A]/75" />
+            </div>
+            <div className="space-y-3 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-5 xl:h-full">
+              <div className="h-7 w-2/3 animate-pulse rounded-lg bg-[#0F172A]/80" />
+              <div className="h-9 animate-pulse rounded-xl bg-[#0F172A]/70" />
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-8 animate-pulse rounded-lg bg-[#0F172A]/60"
+                />
+              ))}
+            </div>
+          </div>
+        ) : !currentStudy || !currentChapter ? (
           <section className="rounded-3xl bg-[#1E293B] px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04),0_16px_36px_-16px_rgba(15,23,42,0.08)] ring-1 ring-stone-200/80">
             <h2 className="text-lg font-bold text-[#F8FAFC]">
               Build or import your Chess Studies

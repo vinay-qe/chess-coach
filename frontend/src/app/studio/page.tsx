@@ -6,6 +6,7 @@ import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
+import { useIsClient } from "@/lib/clientHydration";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { computeMoveAccuracy } from "@/lib/chess/gameAccuracy";
@@ -47,7 +48,9 @@ import {
   OPENINGS_EVENT,
   STUDIO_HANDOFF_EVENT,
   SYNC_EVENT,
+  clearStudioHandoff,
   consumeStudioHandoff,
+  peekStudioHandoff,
   type StudioSourceKind,
 } from "@/lib/training/hub";
 
@@ -477,7 +480,10 @@ interface ScoresheetBackup {
   sourceKind: StudioSourceKind;
 }
 
+const EMPTY_TIMELINE: PlySnapshot[] = [{ fen: DEFAULT_POSITION }];
+
 export default function StudioPage() {
+  const isClient = useIsClient();
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
     useState<MobileInspectorTab>("coach");
@@ -486,19 +492,82 @@ export default function StudioPage() {
   const [directLoadDrawerOpen, setDirectLoadDrawerOpen] = useState(false);
   const [savedScoresheetBackup, setSavedScoresheetBackup] =
     useState<ScoresheetBackup | null>(null);
-  const [timeline, setTimeline] = useState<PlySnapshot[]>([
-    { fen: DEFAULT_POSITION },
-  ]);
+  const [timelineOverride, setTimelineRaw] = useState<PlySnapshot[] | null>(null);
   const [currentPly, setCurrentPly] = useState(0);
-  const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
-  const [sourceKind, setSourceKind] = useState<StudioSourceKind>("scratchpad");
-  const [orientation, setOrientation] = useState<Color>("white");
+  const [metaOverride, setMeta] = useState<GameMeta | null>(null);
+  const [sourceKindOverride, setSourceKind] = useState<StudioSourceKind | null>(null);
+  const [orientationOverride, setOrientationRaw] = useState<Color | null>(null);
   const [boardTheme, setBoardTheme] = useBoardTheme();
   const [clearShapesToken, setClearShapesToken] = useState(0);
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
     dest: Key;
   } | null>(null);
+
+  const initialHandoff = useMemo(() => {
+    if (!isClient) return null;
+    const handoff = peekStudioHandoff();
+    if (!handoff?.pgn) return null;
+    try {
+      const parsed = parseTextToTimeline(handoff.pgn);
+      const resolvedWhite = !isPlaceholderName(parsed.meta.white)
+        ? parsed.meta.white
+        : !isPlaceholderName(handoff.white)
+          ? handoff.white!.trim()
+          : "White";
+      const resolvedBlack = !isPlaceholderName(parsed.meta.black)
+        ? parsed.meta.black
+        : !isPlaceholderName(handoff.black)
+          ? handoff.black!.trim()
+          : "Black";
+      const resolvedResult =
+        parsed.meta.result && parsed.meta.result !== "*"
+          ? parsed.meta.result
+          : handoff.result || "*";
+      const resolvedDate = parsed.meta.date || handoff.date || "";
+      return {
+        timeline: parsed.timeline,
+        meta: {
+          ...parsed.meta,
+          title: handoff.title || parsed.meta.title,
+          white: resolvedWhite,
+          black: resolvedBlack,
+          result: resolvedResult,
+          date: resolvedDate,
+        },
+        sourceKind: (handoff.source ?? "scratchpad") as StudioSourceKind,
+        orientation: handoff.orientation ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }, [isClient]);
+
+  const timeline = timelineOverride ?? initialHandoff?.timeline ?? EMPTY_TIMELINE;
+  const meta = metaOverride ?? initialHandoff?.meta ?? DEFAULT_META;
+  const sourceKind = sourceKindOverride ?? initialHandoff?.sourceKind ?? "scratchpad";
+  const orientation: Color =
+    orientationOverride ?? initialHandoff?.orientation ?? "white";
+
+  const setTimeline = useCallback(
+    (next: PlySnapshot[] | ((prev: PlySnapshot[]) => PlySnapshot[])) => {
+      setTimelineRaw((prev) => {
+        const current = prev ?? initialHandoff?.timeline ?? EMPTY_TIMELINE;
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [initialHandoff],
+  );
+
+  const setOrientation = useCallback(
+    (next: Color | ((prev: Color) => Color)) => {
+      setOrientationRaw((prev) => {
+        const current = prev ?? initialHandoff?.orientation ?? "white";
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [initialHandoff],
+  );
 
   const [importInput, setImportInput] = useState("");
   const [importBusy, setImportBusy] = useState(false);
@@ -520,6 +589,10 @@ export default function StudioPage() {
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (initialHandoff) {
+      clearStudioHandoff();
+    }
+
     function loadHandoffIfPresent() {
       const handoff = consumeStudioHandoff();
       if (handoff?.pgn) {
@@ -540,7 +613,7 @@ export default function StudioPage() {
               ? parsed.meta.result
               : handoff.result || "*";
           const resolvedDate = parsed.meta.date || handoff.date || "";
-          setTimeline(parsed.timeline);
+          setTimelineRaw(parsed.timeline);
           setMeta({
             ...parsed.meta,
             title: handoff.title || parsed.meta.title,
@@ -552,7 +625,7 @@ export default function StudioPage() {
           setSourceKind(handoff.source ?? "scratchpad");
           setCurrentPly(0);
           setTab("moves");
-          if (handoff.orientation) setOrientation(handoff.orientation);
+          if (handoff.orientation) setOrientationRaw(handoff.orientation);
         } catch (err) {
           showToast(
             err instanceof Error ? err.message : "Could not load scoresheet PGN",
@@ -561,13 +634,11 @@ export default function StudioPage() {
       }
     }
 
-    const timer = window.setTimeout(loadHandoffIfPresent, 0);
     window.addEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
     };
-  }, [showToast]);
+  }, [initialHandoff, showToast]);
 
   useEffect(() => {
     const container = scoresheetScrollRef.current;
@@ -616,7 +687,7 @@ export default function StudioPage() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [timeline.length]);
+  }, [setOrientation, timeline.length]);
 
   const currentSnap = timeline[currentPly] ?? timeline[0];
   const [cloudEvalMap, setCloudEvalMap] = useState<
@@ -833,7 +904,7 @@ export default function StudioPage() {
         setPendingPromotion(null);
       }
     },
-    [currentPly, currentSnap.fen],
+    [currentPly, currentSnap.fen, setTimeline],
   );
 
   const handleBoardMove = useCallback(

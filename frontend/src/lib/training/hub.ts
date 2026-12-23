@@ -1245,6 +1245,26 @@ export function setStudioHandoff(payload: StudioHandoffPayload): void {
   }
 }
 
+export function peekStudioHandoff(): StudioHandoffPayload | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(STUDIO_HANDOFF_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as StudioHandoffPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStudioHandoff(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(STUDIO_HANDOFF_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 export function consumeStudioHandoff(): StudioHandoffPayload | null {
   if (typeof window === "undefined") return null;
   try {

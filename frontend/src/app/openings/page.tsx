@@ -8,6 +8,7 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
+import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
@@ -114,16 +115,23 @@ function formatLatencySeconds(ms: number | null): string | null {
 }
 
 export default function OpeningTreePage() {
+  const isClient = useIsClient();
   const [boardTheme] = useBoardTheme();
   const router = useRouter();
-  const [nodes, setNodes] = useState<OpeningMasteryNode[]>([]);
-  const [allCanonicalOptions, setAllCanonicalOptions] = useState<
-    OpeningMasteryNode[]
-  >([]);
-  const [configuredKeys, setConfiguredKeys] = useState<string[]>([]);
+  const [hydrationDone, setHydrationDone] = useState(false);
+
+  const [nodesOverride, setNodes] = useState<OpeningMasteryNode[] | null>(null);
+  const [allCanonicalOptionsOverride, setAllCanonicalOptions] = useState<
+    OpeningMasteryNode[] | null
+  >(null);
+  const [configuredKeysOverride, setConfiguredKeys] = useState<string[] | null>(
+    null,
+  );
   const [focusDrawerOpen, setFocusDrawerOpen] = useState(false);
   const [selectedGate, setSelectedGate] = useState<1 | 2 | 3 | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIdOverride, setSelectedId] = useState<string | null | undefined>(
+    undefined,
+  );
   const [sortMode, setSortMode] = useState<"due" | "gate">("due");
   const [sourceFilter, setSourceFilter] = useState<
     "all" | "study" | "master_mainline" | "warmup"
@@ -132,8 +140,12 @@ export default function OpeningTreePage() {
   const [treeSearch, setTreeSearch] = useState("");
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
-  const [warmupSpec, setWarmupSpec] = useState<WarmupSpec | null>(null);
-  const [warmupError, setWarmupError] = useState<string | null>(null);
+  const [warmupSpecOverride, setWarmupSpec] = useState<WarmupSpec | null | undefined>(
+    undefined,
+  );
+  const [warmupErrorOverride, setWarmupError] = useState<string | null | undefined>(
+    undefined,
+  );
   const [quickWarmupOpen, setQuickWarmupOpen] = useState(false);
   const [draftEco, setDraftEco] = useState("");
   const [draftName, setDraftName] = useState("");
@@ -143,11 +155,72 @@ export default function OpeningTreePage() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Offline / IndexedDB / Cloud sync telemetry
-  const [isOnline, setIsOnline] = useState(true);
+  const [isOnlineOverride, setIsOnline] = useState<boolean | undefined>(undefined);
   const [cachedCount, setCachedCount] = useState(0);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
+
+  const initialClientSnapshot = useMemo(() => {
+    if (!isClient) {
+      return {
+        nodes: [] as OpeningMasteryNode[],
+        allCanonicalOptions: [] as OpeningMasteryNode[],
+        configuredKeys: [] as string[],
+        selectedId: null as string | null,
+        warmupSpec: null as WarmupSpec | null,
+        warmupError: null as string | null,
+        isOnline: true,
+      };
+    }
+    const list = loadOpeningMastery();
+    const allOpts = loadOpeningMastery({ includeUnconfigured: true }).filter(
+      (n) => n.canonicalSource !== "warmup",
+    );
+    const params = new URLSearchParams(window.location.search);
+    const parsedWarmup = parseWarmupQuery(params, list);
+    const reqId = params.get("node");
+    const defaultTarget =
+      list.find((n) => n.id === reqId && !n.locked) ??
+      list.find((n) => !n.locked && n.isDue) ??
+      list.find((n) => !n.locked) ??
+      list[0] ??
+      null;
+    return {
+      nodes: list,
+      allCanonicalOptions: allOpts,
+      configuredKeys: loadConfiguredOpeningKeys(),
+      selectedId:
+        parsedWarmup.kind === "ok" && parsedWarmup.spec.matchedNodeId
+          ? parsedWarmup.spec.matchedNodeId
+          : defaultTarget?.id ?? null,
+      warmupSpec: parsedWarmup.kind === "ok" ? parsedWarmup.spec : null,
+      warmupError: parsedWarmup.kind === "error" ? parsedWarmup.message : null,
+      isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+    };
+  }, [isClient]);
+
+  const nodes = nodesOverride ?? initialClientSnapshot.nodes;
+  const allCanonicalOptions =
+    allCanonicalOptionsOverride ?? initialClientSnapshot.allCanonicalOptions;
+  const configuredKeys =
+    configuredKeysOverride ?? initialClientSnapshot.configuredKeys;
+  const selectedId =
+    selectedIdOverride !== undefined
+      ? selectedIdOverride
+      : initialClientSnapshot.selectedId;
+  const warmupSpec =
+    warmupSpecOverride !== undefined
+      ? warmupSpecOverride
+      : initialClientSnapshot.warmupSpec;
+  const warmupError =
+    warmupErrorOverride !== undefined
+      ? warmupErrorOverride
+      : initialClientSnapshot.warmupError;
+  const isOnline =
+    isOnlineOverride !== undefined
+      ? isOnlineOverride
+      : initialClientSnapshot.isOnline;
 
   useEffect(() => {
     if (!focusDrawerOpen && !quickWarmupOpen) return;
@@ -326,38 +399,32 @@ export default function OpeningTreePage() {
     [activateWarmupSpec, resetDrillCounters, selectOpeningNode],
   );
 
-  // Initial hydration (localStorage + IndexedDB offline cache + Supabase LWW sync)
+  // Background hydration (IndexedDB offline cache + Supabase LWW sync)
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
-      setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
-      const initialList = loadOpeningMastery();
-      const allOpts = loadOpeningMastery({ includeUnconfigured: true }).filter(
-        (n) => n.canonicalSource !== "warmup",
-      );
-      if (!cancelled) {
-        setNodes(initialList);
-        setAllCanonicalOptions(allOpts);
+      const initialCount = loadOpeningMastery().length;
+      try {
+        const hydrated = await hydrateOpeningsFromOfflineAndCloud();
+        if (cancelled) return;
+        setNodes(hydrated.nodes);
+        setAllCanonicalOptions(
+          loadOpeningMastery({ includeUnconfigured: true }).filter(
+            (n) => n.canonicalSource !== "warmup",
+          ),
+        );
         setConfiguredKeys(loadConfiguredOpeningKeys());
-        applySearchParams(initialList, false);
-      }
+        setCachedCount(hydrated.cachedCount);
+        setPendingSyncCount(hydrated.pendingSyncCount);
+        setCloudSynced(hydrated.cloudSynced);
 
-      const hydrated = await hydrateOpeningsFromOfflineAndCloud();
-      if (cancelled) return;
-      setNodes(hydrated.nodes);
-      setAllCanonicalOptions(
-        loadOpeningMastery({ includeUnconfigured: true }).filter(
-          (n) => n.canonicalSource !== "warmup",
-        ),
-      );
-      setCachedCount(hydrated.cachedCount);
-      setPendingSyncCount(hydrated.pendingSyncCount);
-      setCloudSynced(hydrated.cloudSynced);
-
-      // If localStorage was empty on first tick (e.g., offline IndexedDB restore), pick target now
-      if (initialList.length === 0 && hydrated.nodes.length > 0) {
-        applySearchParams(hydrated.nodes, false);
+        // If localStorage was empty on first tick (e.g., offline IndexedDB restore), pick target now
+        if (initialCount === 0 && hydrated.nodes.length > 0) {
+          applySearchParams(hydrated.nodes, false);
+        }
+      } finally {
+        if (!cancelled) setHydrationDone(true);
       }
     }
 
@@ -1200,8 +1267,33 @@ export default function OpeningTreePage() {
           </section>
         )}
 
-        {/* Main Workspace: Empty State OR Repertoire Tree + Interactive Board */}
-        {!activeTarget ? (
+        {/* Main Workspace: Loading Skeleton, Empty State, OR Repertoire Tree + Interactive Board */}
+        {!activeTarget && (!isClient || !hydrationDone) ? (
+          <div
+            data-testid="openings-loading-skeleton"
+            className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:h-[calc(100dvh-110px)] xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4"
+            aria-busy="true"
+          >
+            <div className="space-y-2.5 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-4 xl:h-full">
+              <div className="h-9 animate-pulse rounded-xl bg-[#0F172A]/80" />
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-20 animate-pulse rounded-xl border border-[#334155]/50 bg-[#0F172A]/60"
+                />
+              ))}
+            </div>
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 xl:h-full">
+              <div className="aspect-square w-full max-w-[500px] animate-pulse rounded-2xl bg-[#0F172A]/75" />
+            </div>
+            <div className="space-y-3 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-4 xl:h-full">
+              <div className="h-8 w-2/3 animate-pulse rounded-lg bg-[#0F172A]/80" />
+              <div className="h-24 animate-pulse rounded-xl bg-[#0F172A]/65" />
+              <div className="h-12 animate-pulse rounded-xl bg-[#0F172A]/65" />
+              <div className="h-28 animate-pulse rounded-xl bg-[#0F172A]/60" />
+            </div>
+          </div>
+        ) : !activeTarget ? (
           <section className="rounded-2xl border border-[#334155] bg-[#1E293B] px-6 py-14 text-center shadow-2xs">
             <h2 className="text-lg font-bold text-[#F8FAFC]">
               No canonical opening repertoire lines yet

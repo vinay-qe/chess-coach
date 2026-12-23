@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
+import { useIsClient } from "@/lib/clientHydration";
 import { ImportScanModal } from "@/components/modals/ImportScanModal";
 import { CommandSearchModal } from "@/components/shell/CommandSearchModal";
 import { AgentDrawer } from "@/components/aow/AgentDrawer";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/training/hub";
 import {
   replayPendingCloudMutations,
+  resetCloudSyncCooldown,
   syncUserCloudState,
 } from "@/lib/training/cloudSync";
 import {
@@ -116,6 +118,13 @@ function formatSyncTooltip(iso?: string, handle?: string): string {
   return `${acct} · Last synced ${formatShortSyncAge(iso)} · Offline Ready — Click to manage linked accounts`;
 }
 
+const SHELL_CACHE_TTL_MS = 60_000;
+let cachedBackendState: BackendConnectionState | null = null;
+let cachedBackendCheckedAt = 0;
+let cachedProfileCheckedAt = 0;
+let cachedUserId: string | null = null;
+let cachedChesscomHandle = "";
+
 export function AppShell({
   section,
   breadcrumb,
@@ -124,34 +133,82 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const router = useRouter();
+  const isClient = useIsClient();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState<string | null>(null);
-  const [profileLoaded, setProfileLoaded] = useState(false);
-  const [lichessHandle, setLichessHandle] = useState("");
+  const [localTick, setLocalTick] = useState(0);
+
+  const [userIdOverride, setUserIdOverride] = useState<string | null | undefined>(undefined);
+  const [displayNameOverride, setDisplayNameOverride] = useState<string | undefined>(undefined);
+  const [emailOverride, setEmailOverride] = useState<string | null | undefined>(undefined);
+  const [profileLoadedOverride, setProfileLoadedOverride] = useState<boolean | undefined>(undefined);
+  const [handleOverride, setHandleOverride] = useState<string | undefined>(undefined);
   const [handleEditorOpen, setHandleEditorOpen] = useState(false);
   const [handleDraft, setHandleDraft] = useState("");
   const [chesscomDraft, setChesscomDraft] = useState("");
 
-  const [isOnline, setIsOnline] = useState(true);
-  const [backendState, setBackendState] = useState<BackendConnectionState>({
-    kind: "loading",
-  });
-  const [mistakeCount, setMistakeCount] = useState(0);
-  const [syncData, setSyncData] = useState<LichessSyncPayload | null>(null);
+  const [isOnlineOverride, setIsOnlineOverride] = useState<boolean | undefined>(undefined);
+  const [backendStateOverride, setBackendStateOverride] = useState<BackendConnectionState | undefined>(undefined);
+  const [syncDataOverride, setSyncDataOverride] = useState<LichessSyncPayload | null | undefined>(undefined);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
-  const [queueSummary, setQueueSummary] = useState<{
-    pendingCount: number;
-    state: SyncStateKind;
-  }>({ pendingCount: 0, state: "committed" });
+
+  const initialLocal = useMemo(() => {
+    void localTick;
+    if (!isClient) {
+      return {
+        hasCachedProfile: false,
+        displayName: "",
+        email: null as string | null,
+        lichessHandle: "",
+        syncData: null as LichessSyncPayload | null,
+        mistakeCount: 0,
+        queueSummary: { pendingCount: 0, state: "committed" as SyncStateKind },
+        backendState: null as BackendConnectionState | null,
+        userId: null as string | null,
+        isOnline: true,
+      };
+    }
+    const cachedProfile = loadCachedShellProfile();
+    const cachedSync = loadCachedLichessSync();
+    return {
+      hasCachedProfile: Boolean(cachedProfile),
+      displayName: cachedProfile?.displayName ?? "",
+      email: cachedProfile?.email ?? null,
+      lichessHandle: cachedProfile?.lichessHandle || cachedSync?.username || "",
+      syncData: cachedSync,
+      mistakeCount: getMistakeQueue().filter((m) => !m.solved).length,
+      queueSummary: getSyncQueueSummary(),
+      backendState: cachedBackendState,
+      userId: cachedUserId,
+      isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+    };
+  }, [isClient, localTick]);
+
+  const userId = userIdOverride !== undefined ? userIdOverride : initialLocal.userId;
+  const displayName =
+    displayNameOverride !== undefined ? displayNameOverride : initialLocal.displayName;
+  const email = emailOverride !== undefined ? emailOverride : initialLocal.email;
+  const lichessHandle =
+    handleOverride !== undefined ? handleOverride : initialLocal.lichessHandle;
+  const syncData =
+    syncDataOverride !== undefined ? syncDataOverride : initialLocal.syncData;
+  const mistakeCount = initialLocal.mistakeCount;
+  const queueSummary = initialLocal.queueSummary;
+  const isOnline = isOnlineOverride !== undefined ? isOnlineOverride : initialLocal.isOnline;
+  const profileLoaded =
+    profileLoadedOverride !== undefined
+      ? profileLoadedOverride
+      : isClient && (initialLocal.hasCachedProfile || Boolean(initialLocal.syncData));
+  const backendState: BackendConnectionState =
+    backendStateOverride ??
+    initialLocal.backendState ??
+    (!isOnline ? { kind: "offline" } : { kind: "loading" });
 
   useEffect(() => {
     mountVyuhamSiteActionsBridge({
@@ -191,8 +248,7 @@ export function AppShell({
   }, [profileMenuOpen]);
 
   const refreshMistakeBadge = useCallback(() => {
-    const unresolved = getMistakeQueue().filter((m) => !m.solved).length;
-    setMistakeCount(unresolved);
+    setLocalTick((t) => t + 1);
   }, []);
 
   useEffect(() => {
@@ -201,47 +257,56 @@ export function AppShell({
     async function bootstrap() {
       const onlineNow =
         typeof navigator !== "undefined" ? navigator.onLine : true;
-      setIsOnline(onlineNow);
-      setQueueSummary(getSyncQueueSummary());
-      refreshMistakeBadge();
-
-      const cachedProfile = loadCachedShellProfile();
-      if (cachedProfile && active) {
-        if (cachedProfile.displayName) setDisplayName(cachedProfile.displayName);
-        if (cachedProfile.email) setEmail(cachedProfile.email);
-        if (cachedProfile.lichessHandle) {
-          setLichessHandle((prev) => prev || cachedProfile.lichessHandle);
-        }
-        setProfileLoaded(true);
-      }
-
-      const cached = loadCachedLichessSync();
-      if (cached && active) {
-        setSyncData(cached);
-        setLichessHandle((prev) => prev || cached.username);
-      }
-
       if (!onlineNow) {
         if (active) {
-          setProfileLoaded(true);
-          setBackendState({ kind: "offline" });
+          setIsOnlineOverride(false);
+          setProfileLoadedOverride(true);
+          setBackendStateOverride({ kind: "offline" });
         }
         return;
       }
 
-      apiFetch<{ id: string; email: string | null }>("/me")
-        .then((me) => {
-          if (active) setBackendState({ kind: "ok", ...me });
-        })
-        .catch((e: Error) => {
-          if (active) {
-            setBackendState(
+      const needsMeCheck =
+        !cachedBackendState ||
+        cachedBackendState.kind !== "ok" ||
+        Date.now() - cachedBackendCheckedAt > SHELL_CACHE_TTL_MS;
+
+      if (needsMeCheck) {
+        apiFetch<{ id: string; email: string | null }>("/me")
+          .then((me) => {
+            const next: BackendConnectionState = { kind: "ok", ...me };
+            cachedBackendState = next;
+            cachedBackendCheckedAt = Date.now();
+            if (active) setBackendStateOverride(next);
+          })
+          .catch((e: Error) => {
+            const next: BackendConnectionState =
               typeof navigator !== "undefined" && !navigator.onLine
                 ? { kind: "offline" }
-                : { kind: "error", message: e.message },
-            );
-          }
-        });
+                : { kind: "error", message: e.message };
+            cachedBackendState = next;
+            cachedBackendCheckedAt = Date.now();
+            if (active) setBackendStateOverride(next);
+          });
+      }
+
+      const cachedProfile = loadCachedShellProfile();
+      const cached = loadCachedLichessSync();
+      const needsProfileCheck =
+        !cachedProfileCheckedAt ||
+        Date.now() - cachedProfileCheckedAt > SHELL_CACHE_TTL_MS ||
+        !cachedProfile;
+
+      if (!needsProfileCheck && cachedProfile) {
+        if (cached && cachedProfile.lichessHandle) {
+          const stale =
+            cached.username.toLowerCase() !== cachedProfile.lichessHandle.toLowerCase() ||
+            Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
+          if (!stale) return;
+        } else {
+          return;
+        }
+      }
 
       try {
         const supabase = createClient();
@@ -250,12 +315,14 @@ export function AppShell({
         } = await supabase.auth.getUser();
         if (!active) return;
         if (!user) {
-          setProfileLoaded(true);
+          cachedProfileCheckedAt = Date.now();
+          setProfileLoadedOverride(true);
           return;
         }
 
-        setUserId(user.id);
-        setEmail(user.email ?? null);
+        cachedUserId = user.id;
+        setUserIdOverride(user.id);
+        setEmailOverride(user.email ?? null);
         const md = user.user_metadata ?? {};
         let resolvedName =
           (typeof md.display_name === "string" && md.display_name.trim()) ||
@@ -286,11 +353,13 @@ export function AppShell({
           resolvedChesscom = profileRow.chesscom_handles[0];
         }
 
-        setDisplayName(resolvedName);
-        setLichessHandle(resolvedHandle);
+        cachedChesscomHandle = resolvedChesscom;
+        cachedProfileCheckedAt = Date.now();
+        setDisplayNameOverride(resolvedName);
+        setHandleOverride(resolvedHandle);
         setHandleDraft(resolvedHandle);
         setChesscomDraft(resolvedChesscom);
-        setProfileLoaded(true);
+        setProfileLoadedOverride(true);
         saveCachedShellProfile({
           displayName: resolvedName,
           email: user.email ?? null,
@@ -305,7 +374,7 @@ export function AppShell({
         });
 
         if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
-          setSyncData(cached);
+          setSyncDataOverride(cached);
         } else if (cached && !resolvedHandle) {
           clearCachedLichessSync();
         }
@@ -320,7 +389,7 @@ export function AppShell({
             try {
               const fresh = await runLiveLichessSync(resolvedHandle);
               if (active) {
-                setSyncData(fresh);
+                setSyncDataOverride(fresh);
                 setSyncError(null);
                 refreshMistakeBadge();
               }
@@ -334,7 +403,7 @@ export function AppShell({
           }
         }
       } catch {
-        if (active) setProfileLoaded(true);
+        if (active) setProfileLoadedOverride(true);
       }
     }
 
@@ -342,32 +411,36 @@ export function AppShell({
 
     function onSyncEvent(e: Event) {
       const detail = (e as CustomEvent<LichessSyncPayload>).detail;
-      if (detail) setSyncData(detail);
+      if (detail) setSyncDataOverride(detail);
+      setLocalTick((t) => t + 1);
     }
     function onMistakesEvent() {
       refreshMistakeBadge();
     }
     function onQueueEvent() {
-      setQueueSummary(getSyncQueueSummary());
+      setLocalTick((t) => t + 1);
     }
     function onOnline() {
-      setIsOnline(true);
+      setIsOnlineOverride(true);
       setSyncError(null);
-      setQueueSummary(getSyncQueueSummary());
+      setLocalTick((t) => t + 1);
       void replayPendingCloudMutations().then(() => {
-        if (active) setQueueSummary(getSyncQueueSummary());
+        if (active) setLocalTick((t) => t + 1);
       });
       apiFetch<{ id: string; email: string | null }>("/me")
         .then((me) => {
-          if (active) setBackendState({ kind: "ok", ...me });
+          const next: BackendConnectionState = { kind: "ok", ...me };
+          cachedBackendState = next;
+          cachedBackendCheckedAt = Date.now();
+          if (active) setBackendStateOverride(next);
         })
         .catch(() => {});
     }
     function onOffline() {
-      setIsOnline(false);
-      setBackendState({ kind: "offline" });
+      setIsOnlineOverride(false);
+      setBackendStateOverride({ kind: "offline" });
       setSyncError(null);
-      setQueueSummary(getSyncQueueSummary());
+      setLocalTick((t) => t + 1);
     }
 
     window.addEventListener(SYNC_EVENT, onSyncEvent);
@@ -404,19 +477,25 @@ export function AppShell({
       });
     }
 
-    setLichessHandle(clean);
+    cachedChesscomHandle = cleanChesscom;
+    saveCachedShellProfile({
+      displayName,
+      email,
+      lichessHandle: clean,
+    });
+    setHandleOverride(clean);
     setHandleEditorOpen(false);
 
     if (!clean) {
       clearCachedLichessSync();
-      setSyncData(null);
+      setSyncDataOverride(null);
       return;
     }
 
     setSyncing(true);
     try {
       const fresh = await runLiveLichessSync(clean);
-      setSyncData(fresh);
+      setSyncDataOverride(fresh);
       refreshMistakeBadge();
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : "Could not sync Lichess handle");
@@ -428,6 +507,8 @@ export function AppShell({
   async function handleManualSync() {
     if (!isOnline) return;
     if (!lichessHandle) {
+      setHandleDraft(lichessHandle);
+      setChesscomDraft(cachedChesscomHandle);
       setHandleEditorOpen(true);
       return;
     }
@@ -435,7 +516,7 @@ export function AppShell({
     setSyncError(null);
     try {
       const fresh = await runLiveLichessSync(lichessHandle);
-      setSyncData(fresh);
+      setSyncDataOverride(fresh);
       refreshMistakeBadge();
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : "Sync error");
@@ -445,6 +526,12 @@ export function AppShell({
   }
 
   async function handleSignOut() {
+    cachedBackendState = null;
+    cachedBackendCheckedAt = 0;
+    cachedProfileCheckedAt = 0;
+    cachedUserId = null;
+    cachedChesscomHandle = "";
+    resetCloudSyncCooldown();
     clearCachedShellProfile();
     await createClient().auth.signOut();
     router.replace("/login");
@@ -946,6 +1033,12 @@ export function AppShell({
                   <span className="sm:hidden">Offline</span>
                   <span className="hidden sm:inline">Offline Ready</span>
                 </span>
+              ) : !isClient || (!profileLoaded && !lichessHandle && !syncData) ? (
+                <div
+                  data-testid="shell-sync-skeleton"
+                  className="h-9 w-36 animate-pulse rounded-full border border-[#334155]/60 bg-[#1E293B]/70"
+                  aria-hidden="true"
+                />
               ) : lichessHandle ? (
                 <div
                   className={`flex items-center whitespace-nowrap rounded-full border text-xs transition-colors ${
@@ -1089,43 +1182,51 @@ export function AppShell({
 
               {/* Compact User Avatar / Profile Dropdown Menu (Desktop & Tablet) */}
               <div ref={profileMenuRef} className="relative hidden md:inline-flex">
-                <button
-                  id="profile-menu-btn"
-                  type="button"
-                  onClick={() => {
-                    setHandleEditorOpen(false);
-                    setMobileDrawerOpen(false);
-                    setProfileMenuOpen((v) => !v);
-                  }}
-                  aria-label="Account menu"
-                  aria-haspopup="menu"
-                  aria-expanded={profileMenuOpen}
-                  title={
-                    resolvedUserLabel
-                      ? `${resolvedUserLabel} · Pro Tier`
-                      : "Account menu"
-                  }
-                  className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
-                    isDark
-                      ? "border-[#334155] bg-[#1E293B] text-[#FBBF24] hover:border-[#F59E0B]/60"
-                      : "border-slate-200 bg-slate-100 text-slate-800 hover:border-indigo-300"
-                  }`}
-                >
-                  <span>{initial}</span>
-                  <span
+                {!isClient || (!profileLoaded && !initial) ? (
+                  <div
+                    data-testid="shell-avatar-skeleton"
+                    className="h-9 w-9 shrink-0 animate-pulse rounded-full border border-[#334155]/60 bg-[#1E293B]/70"
                     aria-hidden="true"
-                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ${
-                      isDark ? "ring-[#0F172A]" : "ring-white"
-                    } ${
-                      backendState.kind === "ok"
-                        ? "bg-[#10B981]"
-                        : backendState.kind === "loading" ||
-                            backendState.kind === "offline"
-                          ? "bg-[#F59E0B]"
-                          : "bg-[#EF4444]"
-                    }`}
                   />
-                </button>
+                ) : (
+                  <button
+                    id="profile-menu-btn"
+                    type="button"
+                    onClick={() => {
+                      setHandleEditorOpen(false);
+                      setMobileDrawerOpen(false);
+                      setProfileMenuOpen((v) => !v);
+                    }}
+                    aria-label="Account menu"
+                    aria-haspopup="menu"
+                    aria-expanded={profileMenuOpen}
+                    title={
+                      resolvedUserLabel
+                        ? `${resolvedUserLabel} · Pro Tier`
+                        : "Account menu"
+                    }
+                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                      isDark
+                        ? "border-[#334155] bg-[#1E293B] text-[#FBBF24] hover:border-[#F59E0B]/60"
+                        : "border-slate-200 bg-slate-100 text-slate-800 hover:border-indigo-300"
+                    }`}
+                  >
+                    <span>{initial}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ${
+                        isDark ? "ring-[#0F172A]" : "ring-white"
+                      } ${
+                        backendState.kind === "ok"
+                          ? "bg-[#10B981]"
+                          : backendState.kind === "loading" ||
+                              backendState.kind === "offline"
+                            ? "bg-[#F59E0B]"
+                            : "bg-[#EF4444]"
+                      }`}
+                    />
+                  </button>
+                )}
 
                 {profileMenuOpen && (
                   <div

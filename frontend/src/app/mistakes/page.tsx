@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Chess, DEFAULT_POSITION } from "chess.js";
+import { Chess } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
+import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   GoldButton,
@@ -63,6 +64,7 @@ function formatSourceBadge(item: MistakePuzzleItem): {
 }
 
 export default function MistakeQueuePage() {
+  const isClient = useIsClient();
   const [onlyMine, setOnlyMine] = useState(true);
   const [impactGatedOnly, setImpactGatedOnly] = useState(true);
   const [verifyingDeviations, setVerifyingDeviations] = useState(false);
@@ -72,39 +74,60 @@ export default function MistakeQueuePage() {
   const [queueTab, setQueueTab] = useState<QueueTab>("due");
   const [page, setPage] = useState(1);
   const [hydrating, setHydrating] = useState(true);
-  const [isOnline, setIsOnline] = useState(true);
+  const [isOnlineOverride, setIsOnlineOverride] = useState<boolean | undefined>(
+    undefined,
+  );
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const [allItems, setAllItems] = useState<MistakePuzzleItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const activeIdRef = useRef<string | null>(null);
-  const [boardFen, setBoardFen] = useState<string>(DEFAULT_POSITION);
-  const [status, setStatus] = useState<"prompt" | "miss" | "solved">("prompt");
+  const [interaction, setInteraction] = useState<{
+    itemId: string;
+    boardFen: string;
+    status: "prompt" | "miss" | "solved";
+    solutionLastMove?: [Key, Key];
+  } | null>(null);
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
-  const [solutionLastMove, setSolutionLastMove] = useState<
-    [Key, Key] | undefined
-  >(undefined);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deficitOpen, setDeficitOpen] = useState(false);
   const [syncToken, setSyncToken] = useState(0);
   const [theme] = useBoardTheme();
 
-  useEffect(() => {
-    activeIdRef.current = activeId;
-  }, [activeId]);
+  const isOnline =
+    isOnlineOverride !== undefined
+      ? isOnlineOverride
+      : isClient && typeof navigator !== "undefined"
+        ? navigator.onLine
+        : true;
+
+  const allItems = useMemo(() => {
+    void refreshTick;
+    if (!isClient) return [];
+    return getMistakeQueue({ onlyMine, impactGatedOnly });
+  }, [isClient, onlyMine, impactGatedOnly, refreshTick]);
+
+  const requestedId = useMemo(() => {
+    if (!isClient) return null;
+    return new URLSearchParams(window.location.search).get("id");
+  }, [isClient]);
 
   const selectItem = useCallback((item: MistakePuzzleItem) => {
-    activeIdRef.current = item.id;
     setActiveId(item.id);
     setHintStep(0);
     if (item.solved) {
       const best = resolveBestMove(item);
-      setBoardFen(best ? best.afterFen : item.fen);
-      setSolutionLastMove(best ? [best.from, best.to] : undefined);
-      setStatus("solved");
+      setInteraction({
+        itemId: item.id,
+        boardFen: best ? best.afterFen : item.fen,
+        status: "solved",
+        solutionLastMove: best ? [best.from, best.to] : undefined,
+      });
     } else {
-      setBoardFen(item.fen);
-      setSolutionLastMove(undefined);
-      setStatus("prompt");
+      setInteraction({
+        itemId: item.id,
+        boardFen: item.fen,
+        status: "prompt",
+        solutionLastMove: undefined,
+      });
     }
     setSyncToken((t) => t + 1);
   }, []);
@@ -224,7 +247,7 @@ export default function MistakeQueuePage() {
         if (verdict.flagged) kept += 1;
         else filtered += 1;
       }
-      setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
+      setRefreshTick((t) => t + 1);
       setVerifyStatus(
         `Verified ${batch.length}: ${kept} flagged (≥100 cp), ${filtered} sound creative plans ignored.`,
       );
@@ -234,44 +257,18 @@ export default function MistakeQueuePage() {
       engine?.terminate();
       setVerifyingDeviations(false);
     }
-  }, [impactGatedOnly, onlyMine, unverifiedDeviations, verifyingDeviations]);
+  }, [unverifiedDeviations, verifyingDeviations]);
 
   useEffect(() => {
     let active = true;
 
-    function reload() {
-      const list = getMistakeQueue({ onlyMine, impactGatedOnly });
-      if (!active) return;
-      setAllItems(list);
-      const filtered =
-        sourceFilter === "all"
-          ? list
-          : list.filter((m) => m.sourceType === sourceFilter);
-      if (
-        activeIdRef.current &&
-        filtered.some((m) => m.id === activeIdRef.current)
-      ) {
-        return;
-      }
-      const params = new URLSearchParams(window.location.search);
-      const requestedId = params.get("id");
-      const target =
-        filtered.find((m) => m.id === requestedId) ??
-        filtered.find((m) => !m.solved) ??
-        filtered[0];
-      if (target) {
-        selectItem(target);
-      } else {
-        activeIdRef.current = null;
-        setActiveId(null);
-      }
+    function onExternalUpdate() {
+      if (active) setRefreshTick((t) => t + 1);
     }
 
     async function hydrateCloudAndReload() {
       const onlineNow =
         typeof navigator === "undefined" ? true : navigator.onLine;
-      setIsOnline(onlineNow);
-      reload();
       if (onlineNow) {
         try {
           const {
@@ -279,7 +276,7 @@ export default function MistakeQueuePage() {
           } = await createClient().auth.getUser();
           if (user && active) {
             await syncUserCloudState(user);
-            if (active) reload();
+            if (active) setRefreshTick((t) => t + 1);
           }
         } catch {
           // keep local cache on network/auth failure
@@ -288,35 +285,35 @@ export default function MistakeQueuePage() {
       if (active) setHydrating(false);
     }
 
-    const timer = window.setTimeout(() => {
-      void hydrateCloudAndReload();
-    }, 0);
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
+    void hydrateCloudAndReload();
+    const onOnline = () => setIsOnlineOverride(true);
+    const onOffline = () => setIsOnlineOverride(false);
 
-    window.addEventListener(SYNC_EVENT, reload);
-    window.addEventListener(MISTAKES_EVENT, reload);
-    window.addEventListener(OPENINGS_EVENT, reload);
+    window.addEventListener(SYNC_EVENT, onExternalUpdate);
+    window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
+    window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       active = false;
-      window.clearTimeout(timer);
-      window.removeEventListener(SYNC_EVENT, reload);
-      window.removeEventListener(MISTAKES_EVENT, reload);
-      window.removeEventListener(OPENINGS_EVENT, reload);
+      window.removeEventListener(SYNC_EVENT, onExternalUpdate);
+      window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
+      window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [onlyMine, impactGatedOnly, sourceFilter, selectItem]);
+  }, []);
 
   const current = useMemo(
     () =>
-      sourceScoped.find((m) => m.id === activeId) ??
+      (activeId ? sourceScoped.find((m) => m.id === activeId) : null) ??
+      (requestedId ? sourceScoped.find((m) => m.id === requestedId) : null) ??
+      items.find((m) => !m.solved) ??
       items[0] ??
+      sourceScoped.find((m) => !m.solved) ??
       sourceScoped[0] ??
       null,
-    [activeId, items, sourceScoped],
+    [activeId, items, requestedId, sourceScoped],
   );
 
   const resolvedBest = useMemo(
@@ -324,7 +321,39 @@ export default function MistakeQueuePage() {
     [current],
   );
 
+  const activeInteraction =
+    current && interaction && interaction.itemId === current.id
+      ? interaction
+      : null;
+
+  const boardFen = activeInteraction
+    ? activeInteraction.boardFen
+    : current
+      ? current.solved && resolvedBest
+        ? resolvedBest.afterFen
+        : current.fen
+      : null;
+
+  const status: "prompt" | "miss" | "solved" = activeInteraction
+    ? activeInteraction.status
+    : current?.solved
+      ? "solved"
+      : "prompt";
+
+  const solutionLastMove: [Key, Key] | undefined = activeInteraction
+    ? activeInteraction.solutionLastMove
+    : current?.solved && resolvedBest
+      ? [resolvedBest.from, resolvedBest.to]
+      : undefined;
+
   const derived = useMemo(() => {
+    if (!boardFen) {
+      return {
+        turnColor: "white" as Color,
+        inCheck: false,
+        dests: new Map<Key, Key[]>(),
+      };
+    }
     const chess = new Chess(boardFen);
     const turnColor: Color = chess.turn() === "w" ? "white" : "black";
     return {
@@ -377,33 +406,42 @@ export default function MistakeQueuePage() {
       if (!current) return;
       const accepted = isAcceptedMistakeMove(current, orig, dest);
       if (accepted) {
-        setBoardFen(accepted.afterFen);
-        setSolutionLastMove([accepted.from, accepted.to]);
-        setStatus("solved");
+        setInteraction({
+          itemId: current.id,
+          boardFen: accepted.afterFen,
+          status: "solved",
+          solutionLastMove: [accepted.from, accepted.to],
+        });
         setHintStep(0);
         setSyncToken((t) => t + 1);
         markMistakeSolved(current.id);
-        setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
+        setRefreshTick((t) => t + 1);
         return;
       }
-      setStatus("miss");
+      setInteraction({
+        itemId: current.id,
+        boardFen: boardFen ?? current.fen,
+        status: "miss",
+        solutionLastMove: undefined,
+      });
       setSyncToken((t) => t + 1);
     },
-    [current, impactGatedOnly, onlyMine],
+    [boardFen, current],
   );
 
   const revealSolution = useCallback(() => {
     if (!current) return;
-    if (resolvedBest) {
-      setBoardFen(resolvedBest.afterFen);
-      setSolutionLastMove([resolvedBest.from, resolvedBest.to]);
-    }
-    setStatus("solved");
+    setInteraction({
+      itemId: current.id,
+      boardFen: resolvedBest ? resolvedBest.afterFen : current.fen,
+      status: "solved",
+      solutionLastMove: resolvedBest ? [resolvedBest.from, resolvedBest.to] : undefined,
+    });
     setHintStep(0);
     setSyncToken((t) => t + 1);
     markMistakeSolved(current.id);
-    setAllItems(getMistakeQueue({ onlyMine, impactGatedOnly }));
-  }, [current, impactGatedOnly, onlyMine, resolvedBest]);
+    setRefreshTick((t) => t + 1);
+  }, [current, resolvedBest]);
 
   const handleRequestHint = useCallback(() => {
     setHintStep((prev) => (prev === 0 ? 1 : 2));
@@ -442,25 +480,45 @@ export default function MistakeQueuePage() {
           </div>
         )}
 
-        {!current ? (
+        {!current && (!isClient || (hydrating && allItems.length === 0)) ? (
+          <div
+            data-testid="mistakes-loading-skeleton"
+            className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-112px)] xl:items-stretch xl:overflow-hidden"
+            aria-busy="true"
+          >
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-5 xl:h-full">
+              <div className="aspect-square w-full max-w-[460px] animate-pulse rounded-2xl bg-[#0F172A]/75" />
+            </div>
+            <div className="space-y-3 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-4 xl:h-full">
+              <div className="h-6 w-1/2 animate-pulse rounded-lg bg-[#0F172A]/80" />
+              <div className="h-28 animate-pulse rounded-xl bg-[#0F172A]/65" />
+              <div className="h-20 animate-pulse rounded-xl bg-[#0F172A]/60" />
+            </div>
+            <div className="space-y-2.5 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-4 lg:col-span-3 xl:h-full">
+              <div className="h-9 animate-pulse rounded-xl bg-[#0F172A]/80" />
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-14 animate-pulse rounded-xl border border-[#334155]/50 bg-[#0F172A]/60"
+                />
+              ))}
+            </div>
+          </div>
+        ) : !current ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
-              {hydrating
-                ? "Syncing your games & studies…"
-                : allItems.length > 0 && sourceFilter !== "all"
-                  ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
-                  : allItems.length > 0 && cognitiveTag
-                    ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
-                    : allItems.length > 0 && queueTab === "solved"
-                      ? "No solved mistakes in this queue yet"
-                  : "No mistakes queued yet"}
+              {allItems.length > 0 && sourceFilter !== "all"
+                ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
+                : allItems.length > 0 && cognitiveTag
+                  ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
+                  : allItems.length > 0 && queueTab === "solved"
+                    ? "No solved mistakes in this queue yet"
+                    : "No mistakes queued yet"}
             </h1>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
-              {hydrating
-                ? "Loading your persisted Supabase studies and Lichess games for this profile."
-                : allItems.length > 0
-                  ? "Adjust the selected category or cognitive tag, or switch queue tabs to find another mistake."
-                  : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
+              {allItems.length > 0
+                ? "Adjust the selected category or cognitive tag, or switch queue tabs to find another mistake."
+                : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               {allItems.length > 0 && (sourceFilter !== "all" || cognitiveTag) && (
@@ -509,7 +567,7 @@ export default function MistakeQueuePage() {
                   className="mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-236px),480px)]"
                 >
                   <ChessgroundBoard
-                    fen={boardFen}
+                    fen={boardFen ?? current.fen}
                     orientation={current.sideToMove}
                     turnColor={derived.turnColor}
                     dests={derived.dests}
@@ -533,9 +591,12 @@ export default function MistakeQueuePage() {
                     </GoldButton>
                     <SlateButton
                       onClick={() => {
-                        setBoardFen(current.fen);
-                        setSolutionLastMove(undefined);
-                        setStatus("prompt");
+                        setInteraction({
+                          itemId: current.id,
+                          boardFen: current.fen,
+                          status: "prompt",
+                          solutionLastMove: undefined,
+                        });
                         setHintStep(0);
                         setSyncToken((t) => t + 1);
                       }}
@@ -557,9 +618,12 @@ export default function MistakeQueuePage() {
                     <SlateButton
                       className="col-span-2 sm:col-span-1"
                       onClick={() => {
-                        setBoardFen(current.fen);
-                        setSolutionLastMove(undefined);
-                        setStatus("prompt");
+                        setInteraction({
+                          itemId: current.id,
+                          boardFen: current.fen,
+                          status: "prompt",
+                          solutionLastMove: undefined,
+                        });
                         setHintStep(0);
                         setSyncToken((t) => t + 1);
                       }}
@@ -863,7 +927,7 @@ export default function MistakeQueuePage() {
                         onClick={() => {
                           resetSolvedMistakes();
                           const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
-                          setAllItems(fresh);
+                          setRefreshTick((t) => t + 1);
                           const sourceFiltered =
                             sourceFilter === "all"
                               ? fresh
