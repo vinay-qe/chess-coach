@@ -38,6 +38,7 @@ import {
   buildStudioCoachCard,
   isRedundantEngineComment,
 } from "@/lib/chess/coachExplanation";
+import { resolveOpeningInfo } from "@/lib/chess/openingResolver";
 import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
@@ -534,6 +535,8 @@ export default function StudioPage() {
           black: resolvedBlack,
           result: resolvedResult,
           date: resolvedDate,
+          eco: parsed.meta.eco || handoff.eco || "",
+          openingName: parsed.meta.openingName || handoff.openingName || "",
         },
         sourceKind: (handoff.source ?? "scratchpad") as StudioSourceKind,
         orientation: handoff.orientation ?? null,
@@ -548,6 +551,20 @@ export default function StudioPage() {
   const sourceKind = sourceKindOverride ?? initialHandoff?.sourceKind ?? "scratchpad";
   const orientation: Color =
     orientationOverride ?? initialHandoff?.orientation ?? "white";
+
+  const resolvedOpening = useMemo(
+    () =>
+      resolveOpeningInfo({
+        openingName: meta.openingName,
+        eco: meta.eco,
+        movesSan: timeline
+          .slice(1)
+          .map((s) => s.san ?? "")
+          .filter(Boolean),
+        customStartFen: (timeline[0]?.fen ?? DEFAULT_POSITION) !== DEFAULT_POSITION,
+      }),
+    [meta.eco, meta.openingName, timeline],
+  );
 
   const setTimeline = useCallback(
     (next: PlySnapshot[] | ((prev: PlySnapshot[]) => PlySnapshot[])) => {
@@ -621,6 +638,8 @@ export default function StudioPage() {
             black: resolvedBlack,
             result: resolvedResult,
             date: resolvedDate,
+            eco: parsed.meta.eco || handoff.eco || "",
+            openingName: parsed.meta.openingName || handoff.openingName || "",
           });
           setSourceKind(handoff.source ?? "scratchpad");
           setCurrentPly(0);
@@ -1153,9 +1172,8 @@ export default function StudioPage() {
         : undefined,
       moves: chapterMoves,
       pgn: studyPgn,
-      eco: meta.eco || null,
-      opening:
-        meta.title && meta.title !== "Analysis Scratchpad" ? meta.title : null,
+      eco: resolvedOpening.eco || meta.eco || null,
+      opening: resolvedOpening.isDetected ? resolvedOpening.name : null,
     });
 
     let savedStudy: StoredStudy;
@@ -1356,21 +1374,35 @@ export default function StudioPage() {
       : undefined;
 
   const activeCoachClassification = useMemo(() => {
-    const startTurnIsBlack = (enrichedTimeline[0]?.fen.split(" ")[1] ?? "w") === "b";
+    const startFenParts = (enrichedTimeline[0]?.fen ?? "").split(" ");
+    const startTurnIsBlack = (startFenParts[1] ?? "w") === "b";
+    const parsedStartFullMove = Number.parseInt(startFenParts[5] ?? "1", 10);
+    const startFullMove =
+      Number.isFinite(parsedStartFullMove) && parsedStartFullMove > 0
+        ? parsedStartFullMove
+        : 1;
+    const totalPlies = Math.max(0, enrichedTimeline.length - 1);
+
     if (currentPly <= 0) {
       return {
-        badgeLabel: "Start Position",
+        badgeLabel: totalPlies > 0 ? `Start · 0/${totalPlies}` : "Start Position",
+        plyTag: null as string | null,
         badgeClass: "bg-[#334155]/70 text-[#CBD5E1] ring-1 ring-[#475569]/60",
         glyph: "•",
         cpLoss: null as number | null,
         explanation:
-          "Play a move, load a game from Ledger, or paste a FEN/PGN below to receive engine-backed coaching.",
+          totalPlies > 0
+            ? `Game loaded (${totalPlies} plies). Step forward with → or click any move in the scoresheet for move-by-move coaching.`
+            : "Play a move, load a game from Ledger, or paste a FEN/PGN below to receive engine-backed coaching.",
         bestLine: null as string | null,
       };
     }
     const activeSnap = enrichedTimeline[currentPly] ?? currentSnap;
     const prevSnap = enrichedTimeline[currentPly - 1];
     const isWhite = startTurnIsBlack ? currentPly % 2 === 0 : currentPly % 2 === 1;
+    const moveOffset = startTurnIsBlack ? currentPly : currentPly - 1;
+    const moveNum = startFullMove + Math.floor(moveOffset / 2);
+    const plyTag = `${moveNum}${isWhite ? "." : "…"} ${activeSnap.san ?? ""}`.trim();
     const prevSf = prevSnap
       ? sfEvalMap[prevSnap.fen] ?? stockfishEvalCache.get(prevSnap.fen)
       : undefined;
@@ -1427,6 +1459,7 @@ export default function StudioPage() {
     });
     return {
       badgeLabel: card.badgeLabel,
+      plyTag,
       badgeClass: classified.badgeClass,
       glyph: classified.glyph,
       cpLoss,
@@ -1986,8 +2019,11 @@ export default function StudioPage() {
           </section>
 
           {/* Column 2: Scoresheet & Direct Load FEN/PGN Footer */}
-          <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden">
-            <div className="mb-2.5 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
+          <section
+            data-testid="studio-scoresheet-section"
+            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-6 lg:max-h-[calc(100dvh-160px)] lg:overflow-hidden xl:col-span-1 xl:h-full xl:max-h-none xl:overflow-hidden xl:p-3"
+          >
+            <div className="mb-2 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
               {(
                 [
                   { id: "moves", label: "Scoresheet" },
@@ -2010,7 +2046,7 @@ export default function StudioPage() {
             </div>
 
             {savedScoresheetBackup && (
-              <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200">
+              <div className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200">
                 <span className="truncate">Viewing custom load</span>
                 <button
                   type="button"
@@ -2023,7 +2059,7 @@ export default function StudioPage() {
             )}
 
             {tab === "moves" && (
-              <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
                 <div className="flex shrink-0 flex-col gap-1.5">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <h2
@@ -2118,7 +2154,7 @@ export default function StudioPage() {
                 </div>
 
                 {movePairs.length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[#0F172A]/80 px-4 py-8 text-center ring-1 ring-[#334155]">
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155]">
                     <p className="text-sm font-semibold text-[#F8FAFC]">
                       Board ready for analysis
                     </p>
@@ -2342,7 +2378,10 @@ export default function StudioPage() {
                 )}
 
                 {/* Direct Load: Paste FEN or PGN Footer (Desktop) */}
-                <div className="hidden shrink-0 border-t border-[#334155] pt-2.5 lg:block">
+                <div
+                  data-testid="studio-direct-load-footer"
+                  className="hidden shrink-0 border-t border-[#334155] pt-2 lg:block"
+                >
                   <form onSubmit={handleDirectLoad} className="space-y-1.5">
                     <label
                       htmlFor="studio-direct-load"
@@ -2479,16 +2518,27 @@ export default function StudioPage() {
                 mobileInspectorTab === "coach" ? "block" : "hidden xl:block"
               }`}
             >
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-[#F8FAFC]">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <h2 className="min-w-0 truncate text-sm font-bold text-[#F8FAFC]">
                   AI Coach Explanation
                 </h2>
-                <span
-                  data-testid="studio-coach-badge"
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${activeCoachClassification.badgeClass}`}
-                >
-                  {activeCoachClassification.badgeLabel}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {activeCoachClassification.plyTag && (
+                    <span
+                      data-testid="studio-coach-ply-badge"
+                      title={`Ply ${currentPly} of ${Math.max(0, enrichedTimeline.length - 1)}`}
+                      className="inline-flex items-center rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#CBD5E1] ring-1 ring-[#334155]"
+                    >
+                      {activeCoachClassification.plyTag}
+                    </span>
+                  )}
+                  <span
+                    data-testid="studio-coach-badge"
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${activeCoachClassification.badgeClass}`}
+                  >
+                    {activeCoachClassification.badgeLabel}
+                  </span>
+                </div>
               </div>
 
               <p
@@ -2667,25 +2717,39 @@ export default function StudioPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-[#F8FAFC]">Opening</h2>
-                {meta.eco ? (
-                  <span className="rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                    {meta.eco}
+                {resolvedOpening.eco ? (
+                  <span
+                    data-testid="studio-opening-eco"
+                    className="rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]"
+                  >
+                    {resolvedOpening.eco}
                   </span>
                 ) : (
-                  <span className="rounded bg-[#334155] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                  <span
+                    data-testid="studio-opening-eco"
+                    className="rounded bg-[#334155] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]"
+                  >
                     Theory
                   </span>
                 )}
               </div>
-              <p className="mt-1 truncate text-xs font-semibold text-[#E2E8F0]">
-                {meta.title}
+              <p
+                data-testid="studio-opening-name"
+                title={resolvedOpening.name}
+                className="mt-1 truncate text-xs font-semibold text-[#E2E8F0]"
+              >
+                {resolvedOpening.name}
               </p>
               <p className="mt-0.5 text-[11px] leading-snug text-[#94A3B8]">
                 Compare this line against your canonical Study and Master Mainline tree.
               </p>
-              <div className="mt-2 flex flex-col gap-1">
+              <div className="mt-2 flex flex-col gap-1.5">
                 <Link
-                  href="/openings"
+                  href={
+                    resolvedOpening.eco
+                      ? `/openings?eco=${encodeURIComponent(resolvedOpening.eco)}`
+                      : "/openings"
+                  }
                   className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]"
                 >
                   <span>Explore Opening →</span>
@@ -2693,9 +2757,9 @@ export default function StudioPage() {
                 <Link
                   data-testid="studio-open-studies-link"
                   href="/studies"
-                  className="inline-flex items-center justify-between rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]"
+                  className="inline-flex items-center px-1 py-0.5 text-[11px] font-medium text-[#94A3B8] transition-colors hover:text-[#FBBF24]"
                 >
-                  <span>Open Studies &amp; Notebooks →</span>
+                  Open Studies &amp; Notebooks →
                 </Link>
               </div>
             </div>

@@ -1639,6 +1639,8 @@ export interface StudioHandoffPayload {
   black?: string;
   result?: string;
   date?: string;
+  eco?: string;
+  openingName?: string;
   orientation?: "white" | "black";
   source?: StudioSourceKind;
   sourceGameId?: string;

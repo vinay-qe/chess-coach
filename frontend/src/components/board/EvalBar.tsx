@@ -62,16 +62,31 @@ export function EvalBar({
           ? "Annotated PGN eval"
           : "Material & positional estimate";
 
+  const advantageText =
+    typeof score.mate === "number"
+      ? score.mate > 0
+        ? `White mates in ${Math.abs(score.mate)}`
+        : `Black mates in ${Math.abs(score.mate)}`
+      : Math.abs(score.cp ?? 0) < 15
+        ? `Equal (${compactLabel})`
+        : (score.cp ?? 0) > 0
+          ? `White better (${compactLabel})`
+          : `Black better (${compactLabel})`;
+
   return (
     <div
       role="meter"
-      aria-label="Position evaluation"
+      data-testid="eval-bar"
+      aria-label={`Position evaluation: ${advantageText} (White at ${whiteAtBottom ? "bottom" : "top"})`}
       aria-valuemin={-1000}
       aria-valuemax={1000}
       aria-valuenow={score.cp ?? (score.mate && score.mate > 0 ? 1000 : -1000)}
       data-eval-source={score.source}
       data-eval-depth={score.depth ?? ""}
-      title={`${compactLabel} (${sourceTitle})`}
+      data-eval-orientation={orientation}
+      data-white-at-bottom={whiteAtBottom ? "true" : "false"}
+      data-white-pct={whitePct.toFixed(1)}
+      title={`${advantageText} · White ${whiteAtBottom ? "bottom" : "top"} · ${sourceTitle}`}
       className="relative flex w-6 shrink-0 flex-col overflow-hidden rounded-xl border border-slate-300/80 bg-[#1B2133] select-none sm:w-7"
     >
       {/* White fill */}

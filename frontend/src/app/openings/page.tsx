@@ -1019,6 +1019,8 @@ export default function OpeningTreePage() {
     setStudioHandoff({
       pgn: activeTarget.keyLinePgn,
       title: `${activeTarget.eco} · ${activeTarget.name}`,
+      eco: activeTarget.eco,
+      openingName: activeTarget.name,
       orientation: activeTarget.color,
       source: "opening",
     });

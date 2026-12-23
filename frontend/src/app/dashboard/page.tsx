@@ -418,6 +418,8 @@ export default function DashboardPage() {
       black,
       result,
       date,
+      eco: g.eco ?? undefined,
+      openingName: g.opening_name ?? undefined,
       orientation: g.user_color,
       source: "lichess",
       sourceGameId: g.id,

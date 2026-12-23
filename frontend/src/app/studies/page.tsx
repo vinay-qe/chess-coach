@@ -732,6 +732,8 @@ export default function StudiesPage() {
       black,
       result,
       date: date.includes("?") ? "" : date,
+      eco: currentChapter.eco ?? undefined,
+      openingName: currentChapter.opening ?? undefined,
       orientation: currentChapter.orientation,
       source: "study",
       sourceGameId: `${currentStudy.local_id}-${currentChapter.index}`,
