@@ -5,10 +5,8 @@ import Link from "next/link";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
-import {
-  ChessgroundBoard,
-  type BoardTheme,
-} from "@/components/board/ChessgroundBoard";
+import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
+import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   GoldButton,
@@ -88,7 +86,7 @@ export default function MistakeQueuePage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deficitOpen, setDeficitOpen] = useState(false);
   const [syncToken, setSyncToken] = useState(0);
-  const [theme] = useState<BoardTheme>("brown");
+  const [theme] = useBoardTheme();
 
   useEffect(() => {
     activeIdRef.current = activeId;

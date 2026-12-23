@@ -6,10 +6,9 @@ import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
-import {
-  ChessgroundBoard,
-  type BoardTheme,
-} from "@/components/board/ChessgroundBoard";
+import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
+import { useBoardTheme } from "@/lib/chess/boardTheme";
+import { computeMoveAccuracy } from "@/lib/chess/gameAccuracy";
 import { BoardDock } from "@/components/board/BoardDock";
 import {
   EvalBar,
@@ -92,14 +91,6 @@ function cleanPgnComment(comment?: string): string | undefined {
     .replace(/\s+/g, " ")
     .trim();
   return stripped || undefined;
-}
-
-function evalToWhiteWinPct(score: EvalScore): number {
-  if (typeof score.mate === "number") {
-    return score.mate > 0 ? 100 : 0;
-  }
-  const cp = score.cp ?? 0;
-  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 }
 
 function evalToCappedCp(score: EvalScore): number {
@@ -502,7 +493,7 @@ export default function StudioPage() {
   const [meta, setMeta] = useState<GameMeta>(DEFAULT_META);
   const [sourceKind, setSourceKind] = useState<StudioSourceKind>("scratchpad");
   const [orientation, setOrientation] = useState<Color>("white");
-  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
+  const [boardTheme, setBoardTheme] = useBoardTheme();
   const [clearShapesToken, setClearShapesToken] = useState(0);
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
@@ -1227,6 +1218,7 @@ export default function StudioPage() {
       white: {
         accSum: 0,
         accCount: 0,
+        totalMoves: 0,
         blunders: 0,
         mistakes: 0,
         inaccuracies: 0,
@@ -1235,6 +1227,7 @@ export default function StudioPage() {
       black: {
         accSum: 0,
         accCount: 0,
+        totalMoves: 0,
         blunders: 0,
         mistakes: 0,
         inaccuracies: 0,
@@ -1248,6 +1241,7 @@ export default function StudioPage() {
       const prev = enrichedTimeline[ply - 1];
       const isWhite = startTurnIsBlack ? ply % 2 === 0 : ply % 2 === 1;
       const bucket = isWhite ? stats.white : stats.black;
+      bucket.totalMoves += 1;
 
       if (snap.quality === "blunder") {
         bucket.blunders += 1;
@@ -1262,17 +1256,8 @@ export default function StudioPage() {
         bucket.brilliants += 1;
       }
 
-      if (prev?.evalScore && snap.evalScore) {
-        const beforeWin = evalToWhiteWinPct(prev.evalScore);
-        const afterWin = evalToWhiteWinPct(snap.evalScore);
-        const loss = Math.max(
-          0,
-          isWhite ? beforeWin - afterWin : afterWin - beforeWin,
-        );
-        const moveAcc = Math.max(
-          0,
-          Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669),
-        );
+      const moveAcc = computeMoveAccuracy(prev?.evalScore, snap.evalScore, isWhite);
+      if (moveAcc !== null) {
         bucket.accSum += moveAcc;
         bucket.accCount += 1;
       }
@@ -1776,7 +1761,7 @@ export default function StudioPage() {
                 />
                 <div
                   data-testid="studio-board-wrap"
-                  className="relative aspect-square min-w-0 w-full"
+                  className="relative aspect-square w-full min-w-0 overflow-hidden"
                 >
                   <ChessgroundBoard
                     fen={currentSnap.fen}
@@ -2081,10 +2066,23 @@ export default function StudioPage() {
                               <span className="truncate font-semibold text-[#E2E8F0]">
                                 ♔ {meta.white}
                               </span>
-                              <span className="font-mono text-sm font-bold text-[#F8FAFC]">
+                              <span
+                                title={
+                                  gameSummary.whiteAcc !== null
+                                    ? `${meta.white} accuracy: ${gameSummary.whiteAcc}% (${gameSummary.white.accCount}/${gameSummary.white.totalMoves} evaluated moves)`
+                                    : `${meta.white}: run Analyze Game for move accuracy`
+                                }
+                                className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
+                              >
                                 {gameSummary.whiteAcc !== null
                                   ? `${gameSummary.whiteAcc}%`
                                   : "—"}
+                                {gameSummary.white.accCount > 0 &&
+                                  gameSummary.white.accCount < gameSummary.white.totalMoves && (
+                                    <span className="text-[9px] font-medium text-[#94A3B8]">
+                                      {gameSummary.white.accCount}/{gameSummary.white.totalMoves}
+                                    </span>
+                                  )}
                               </span>
                             </div>
                             <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
@@ -2104,10 +2102,23 @@ export default function StudioPage() {
                               <span className="truncate font-semibold text-[#E2E8F0]">
                                 ♚ {meta.black}
                               </span>
-                              <span className="font-mono text-sm font-bold text-[#F8FAFC]">
+                              <span
+                                title={
+                                  gameSummary.blackAcc !== null
+                                    ? `${meta.black} accuracy: ${gameSummary.blackAcc}% (${gameSummary.black.accCount}/${gameSummary.black.totalMoves} evaluated moves)`
+                                    : `${meta.black}: run Analyze Game for move accuracy`
+                                }
+                                className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
+                              >
                                 {gameSummary.blackAcc !== null
                                   ? `${gameSummary.blackAcc}%`
                                   : "—"}
+                                {gameSummary.black.accCount > 0 &&
+                                  gameSummary.black.accCount < gameSummary.black.totalMoves && (
+                                    <span className="text-[9px] font-medium text-[#94A3B8]">
+                                      {gameSummary.black.accCount}/{gameSummary.black.totalMoves}
+                                    </span>
+                                  )}
                               </span>
                             </div>
                             <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">

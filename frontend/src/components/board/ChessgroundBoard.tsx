@@ -141,6 +141,7 @@ export function ChessgroundBoard({
 
   const innerBoard = (
     <div
+      data-board-theme={theme}
       className={`relative aspect-square w-full overflow-hidden rounded-lg ${THEME_CLASS[theme]}`}
     >
       <div ref={hostRef} className="cg-wrap h-full w-full" />
@@ -152,6 +153,7 @@ export function ChessgroundBoard({
   return (
     <div className="overflow-hidden rounded-2xl border-[6px] border-[#0B0F1A] bg-[#0B0F1A] shadow-[0_18px_38px_-16px_rgba(11,15,26,0.45)]">
       <div
+        data-board-theme={theme}
         className={`relative aspect-square w-full overflow-hidden rounded-lg ${THEME_CLASS[theme]}`}
       >
         <div ref={hostRef} className="cg-wrap h-full w-full" />

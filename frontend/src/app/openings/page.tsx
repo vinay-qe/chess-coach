@@ -7,6 +7,7 @@ import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
+import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { AppShell } from "@/components/shell/AppShell";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
@@ -113,6 +114,7 @@ function formatLatencySeconds(ms: number | null): string | null {
 }
 
 export default function OpeningTreePage() {
+  const [boardTheme] = useBoardTheme();
   const router = useRouter();
   const [nodes, setNodes] = useState<OpeningMasteryNode[]>([]);
   const [allCanonicalOptions, setAllCanonicalOptions] = useState<
@@ -1675,7 +1677,7 @@ export default function OpeningTreePage() {
                   dests={derived.dests}
                   lastMove={lastMove}
                   inCheck={derived.inCheck}
-                  theme="brown"
+                  theme={boardTheme}
                   autoShapes={autoShapes}
                   syncToken={syncToken}
                   onMove={handleMove}

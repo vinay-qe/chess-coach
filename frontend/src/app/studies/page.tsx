@@ -8,10 +8,8 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
-import {
-  ChessgroundBoard,
-  type BoardTheme,
-} from "@/components/board/ChessgroundBoard";
+import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
+import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { BoardDock } from "@/components/board/BoardDock";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -114,7 +112,7 @@ export default function StudiesPage() {
   const [syncToken, setSyncToken] = useState(0);
   const [clearShapesToken, setClearShapesToken] = useState(0);
   const [orientation, setOrientation] = useState<Color>("white");
-  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
+  const [boardTheme, setBoardTheme] = useBoardTheme();
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
     dest: Key;
@@ -127,8 +125,62 @@ export default function StudiesPage() {
     studyName: string;
     chapterCount: number;
   } | null>(null);
+  const [chapterScrollState, setChapterScrollState] = useState({
+    left: false,
+    right: false,
+  });
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
 
   const activeMoveRef = useRef<HTMLButtonElement | null>(null);
+  const chapterStripRef = useRef<HTMLDivElement | null>(null);
+  const moreActionsRef = useRef<HTMLDivElement | null>(null);
+
+  const updateChapterScrollState = useCallback(() => {
+    const el = chapterStripRef.current;
+    if (!el) {
+      setChapterScrollState({ left: false, right: false });
+      return;
+    }
+    setChapterScrollState({
+      left: el.scrollLeft > 2,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = chapterStripRef.current;
+    if (!el) return;
+    const raf = window.requestAnimationFrame(updateChapterScrollState);
+    const onResize = () => updateChapterScrollState();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [studies, selectedStudyId, selectedChapterIdx, updateChapterScrollState]);
+
+  useEffect(() => {
+    const pill = document.getElementById(`chapter-pill-${selectedChapterIdx}`);
+    pill?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+  }, [selectedStudyId, selectedChapterIdx]);
+
+  useEffect(() => {
+    if (!moreActionsOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (!moreActionsRef.current?.contains(e.target as Node)) {
+        setMoreActionsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreActionsOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreActionsOpen]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -1406,12 +1458,13 @@ export default function StudiesPage() {
               </label>
               <select
                 id="study-selector"
+                title="Switch between your imported Studies & Notebooks"
                 value={currentStudy.local_id}
                 onChange={(e) => {
                   const found = studies.find((s) => s.local_id === e.target.value);
                   if (found) selectStudyAndChapter(found, 0);
                 }}
-                className="max-w-[230px] shrink-0 rounded-xl border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                className="max-w-[215px] shrink-0 rounded-xl border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
               >
                 {studies.map((st) => {
                   const tag = isStudyActiveRepertoire(st) ? "Rep" : "Log";
@@ -1427,56 +1480,116 @@ export default function StudiesPage() {
 
               <span className="hidden h-5 w-px shrink-0 bg-[#334155] xl:block" />
 
-              {/* Inline Horizontally Scrollable Chapter Pills */}
-              <div
-                data-testid="studies-chapter-strip"
-                className="scrollbar-none flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
-              >
-                {currentStudy.chapters.map((ch, idx) => {
-                  const active = idx === selectedChapterIdx;
-                  const stats =
-                    drillStatsMap[
-                      chapterProgressKey(currentStudy.local_id, ch.index)
-                    ];
-                  return (
-                    <button
-                      key={`${ch.index}-${ch.name}`}
-                      id={`chapter-pill-${idx}`}
-                      type="button"
-                      title={`${idx + 1}. ${ch.name}`}
-                      onClick={() => selectStudyAndChapter(currentStudy, idx)}
-                      className={`inline-flex max-w-[165px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                        active
-                          ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
-                          : "bg-[#0F172A]/80 text-[#E2E8F0] ring-1 ring-[#334155] hover:bg-[#334155]"
-                      }`}
-                    >
-                      <span className="truncate">
-                        {idx + 1}. {ch.name}
-                      </span>
-                      {stats && (
-                        <span
-                          className={`shrink-0 rounded-full px-1 py-0.5 font-mono text-[9px] font-bold leading-none ${
-                            active
-                              ? "bg-[#0F172A]/20 text-[#0F172A]"
-                              : "bg-emerald-500/15 text-[#FBBF24]"
-                          }`}
-                        >
-                          {stats.bestAccuracy}%
+              {/* Horizontally Scrollable Chapter Pills + Scroll Chevrons + Quick-Jump */}
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                {currentStudy.chapters.length > 1 && (
+                  <button
+                    id="chapter-scroll-left-btn"
+                    type="button"
+                    aria-label="Scroll chapters left"
+                    title="Scroll chapters left"
+                    disabled={!chapterScrollState.left}
+                    onClick={() => {
+                      chapterStripRef.current?.scrollBy({ left: -220, behavior: "smooth" });
+                    }}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-xs font-bold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24] disabled:opacity-35"
+                  >
+                    ‹
+                  </button>
+                )}
+
+                <div
+                  ref={chapterStripRef}
+                  onScroll={updateChapterScrollState}
+                  data-testid="studies-chapter-strip"
+                  className="scrollbar-none flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
+                >
+                  {currentStudy.chapters.map((ch, idx) => {
+                    const active = idx === selectedChapterIdx;
+                    const stats =
+                      drillStatsMap[
+                        chapterProgressKey(currentStudy.local_id, ch.index)
+                      ];
+                    const fullLabel = `Chapter ${idx + 1} of ${currentStudy.chapters.length}: ${ch.name}${ch.eco ? ` · ${ch.eco}` : ""}${ch.opening ? ` (${ch.opening})` : ""}${stats ? ` · Best drill ${stats.bestAccuracy}%` : ""}`;
+                    return (
+                      <button
+                        key={`${ch.index}-${ch.name}`}
+                        id={`chapter-pill-${idx}`}
+                        type="button"
+                        title={fullLabel}
+                        aria-label={fullLabel}
+                        onClick={() => selectStudyAndChapter(currentStudy, idx)}
+                        className={`inline-flex max-w-[165px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                          active
+                            ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
+                            : "bg-[#0F172A]/80 text-[#E2E8F0] ring-1 ring-[#334155] hover:bg-[#334155]"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {idx + 1}. {ch.name}
                         </span>
-                      )}
+                        {stats && (
+                          <span
+                            className={`shrink-0 rounded-full px-1 py-0.5 font-mono text-[9px] font-bold leading-none ${
+                              active
+                                ? "bg-[#0F172A]/20 text-[#0F172A]"
+                                : "bg-emerald-500/15 text-[#FBBF24]"
+                            }`}
+                          >
+                            {stats.bestAccuracy}%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {currentStudy.chapters.length > 1 && (
+                  <>
+                    <button
+                      id="chapter-scroll-right-btn"
+                      type="button"
+                      aria-label="Scroll chapters right"
+                      title="Scroll chapters right"
+                      disabled={!chapterScrollState.right}
+                      onClick={() => {
+                        chapterStripRef.current?.scrollBy({ left: 220, behavior: "smooth" });
+                      }}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-xs font-bold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24] disabled:opacity-35"
+                    >
+                      ›
                     </button>
-                  );
-                })}
+                    <label htmlFor="chapter-quick-jump" className="sr-only">
+                      Jump to study chapter
+                    </label>
+                    <select
+                      id="chapter-quick-jump"
+                      data-testid="studies-chapter-jump"
+                      aria-label="Jump to study chapter"
+                      title="Jump directly to any chapter in this study"
+                      value={selectedChapterIdx}
+                      onChange={(e) =>
+                        selectStudyAndChapter(currentStudy, Number(e.target.value))
+                      }
+                      className="w-[74px] shrink-0 rounded-lg border border-[#334155] bg-[#0F172A] px-1.5 py-1 text-[11px] font-semibold text-[#FBBF24] focus:border-[#F59E0B] focus:outline-none"
+                    >
+                      {currentStudy.chapters.map((ch, idx) => (
+                        <option key={`jump-${ch.index}-${ch.name}`} value={idx}>
+                          {idx + 1}/{currentStudy.chapters.length}: {ch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
                 <button
                   id="toggle-repertoire-pin-btn"
                   type="button"
                   onClick={() => toggleStudyRepertoirePin(currentStudy.local_id)}
-                  title="Pinned studies feed canonical lines into /openings; unpinned game-log studies are checked for opening deviations in /mistakes."
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                  title="Pin or unpin study: pinned studies feed canonical lines into Openings; unpinned game logs are checked for deviations in Mistakes."
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 font-semibold transition-colors ${
                     isStudyActiveRepertoire(currentStudy)
                       ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                       : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
@@ -1489,73 +1602,174 @@ export default function StudiesPage() {
                 <button
                   type="button"
                   onClick={openChapterInStudio}
-                  className="rounded-lg bg-[#F59E0B]/12 px-2.5 py-1 font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                  title="Open this chapter in Analysis Studio with Stockfish 19 Top Lines"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B]/12 px-2.5 py-1 font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A]"
                 >
                   Analyze in Studio →
-                </button>
-                {currentStudy.lichess_study_id && (
-                  <button
-                    type="button"
-                    disabled={fetchingId === currentStudy.lichess_study_id}
-                    onClick={() =>
-                      handleFetchLichessStudy(
-                        currentStudy.lichess_study_id!,
-                        currentStudy.relation === "coach" ? "coach" : "own",
-                      )
-                    }
-                    className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#E2E8F0] hover:bg-[#334155] disabled:opacity-50"
-                  >
-                    {fetchingId === currentStudy.lichess_study_id
-                      ? "Syncing…"
-                      : "Sync Lichess"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const chunks = currentStudy.chapters
-                      .filter((ch) => !isBlankStudyChapter(ch) && ch.pgn?.trim())
-                      .map((ch) => ch.pgn.trim());
-                    const content =
-                      chunks.length > 0
-                        ? chunks.join("\n\n")
-                        : currentStudy.chapters.map((ch) => ch.pgn.trim()).filter(Boolean).join("\n\n");
-                    if (!content) {
-                      showToast("No PGN moves in this study yet");
-                      return;
-                    }
-                    const slug =
-                      currentStudy.name
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, "-")
-                        .replace(/^-|-$/g, "") || "vyuham-study";
-                    const blob = new Blob([content], { type: "application/x-chess-pgn" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${slug}.pgn`;
-                    a.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    showToast(`Exported ${slug}.pgn`);
-                  }}
-                  className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
-                >
-                  Export PGN
                 </button>
                 <button
                   type="button"
                   onClick={() => setImporterOpen(true)}
-                  className="rounded-lg bg-[#F59E0B] px-2.5 py-1 font-semibold text-[#0F172A] hover:bg-[#D97706]"
+                  title="Import a new Lichess study or paste PGN"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-2.5 py-1 font-semibold text-[#0F172A] hover:bg-[#D97706]"
                 >
                   + Import
                 </button>
-                <button
-                  type="button"
-                  onClick={() => deleteStudy(currentStudy.local_id)}
-                  className="rounded-lg px-2 py-1 font-medium text-[#94A3B8] hover:bg-rose-500/15 hover:text-[#F87171]"
-                >
-                  Remove
-                </button>
+
+                {/* Inline secondary actions on 2xl+ */}
+                <div className="hidden items-center gap-1.5 2xl:flex">
+                  {currentStudy.lichess_study_id && (
+                    <button
+                      type="button"
+                      disabled={fetchingId === currentStudy.lichess_study_id}
+                      title="Pull the latest chapters and annotations from Lichess"
+                      onClick={() =>
+                        handleFetchLichessStudy(
+                          currentStudy.lichess_study_id!,
+                          currentStudy.relation === "coach" ? "coach" : "own",
+                        )
+                      }
+                      className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#E2E8F0] hover:bg-[#334155] disabled:opacity-50"
+                    >
+                      {fetchingId === currentStudy.lichess_study_id
+                        ? "Syncing…"
+                        : "Sync Lichess"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title="Download all chapters in this study as a .pgn file"
+                    onClick={() => {
+                      const chunks = currentStudy.chapters
+                        .filter((ch) => !isBlankStudyChapter(ch) && ch.pgn?.trim())
+                        .map((ch) => ch.pgn.trim());
+                      const content =
+                        chunks.length > 0
+                          ? chunks.join("\n\n")
+                          : currentStudy.chapters.map((ch) => ch.pgn.trim()).filter(Boolean).join("\n\n");
+                      if (!content) {
+                        showToast("No PGN moves in this study yet");
+                        return;
+                      }
+                      const slug =
+                        currentStudy.name
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-|-$/g, "") || "vyuham-study";
+                      const blob = new Blob([content], { type: "application/x-chess-pgn" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `${slug}.pgn`;
+                      a.click();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      showToast(`Exported ${slug}.pgn`);
+                    }}
+                    className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                  >
+                    Export PGN
+                  </button>
+                  <button
+                    type="button"
+                    title="Remove this study from your local Studies library"
+                    onClick={() => deleteStudy(currentStudy.local_id)}
+                    className="shrink-0 whitespace-nowrap rounded-lg px-2 py-1 font-medium text-[#94A3B8] hover:bg-rose-500/15 hover:text-[#F87171]"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                {/* Compact ••• overflow menu below 2xl */}
+                <div ref={moreActionsRef} className="relative 2xl:hidden">
+                  <button
+                    id="study-more-actions-btn"
+                    data-testid="study-more-actions-btn"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={moreActionsOpen}
+                    aria-label="More study actions"
+                    title="More study actions (Sync Lichess, Export PGN, Remove)"
+                    onClick={() => setMoreActionsOpen((v) => !v)}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-xs font-bold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                  >
+                    •••
+                  </button>
+                  {moreActionsOpen && (
+                    <div
+                      role="menu"
+                      data-testid="study-more-actions-menu"
+                      className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-[#334155] bg-[#0F172A] py-1 shadow-2xl"
+                    >
+                      {currentStudy.lichess_study_id && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={fetchingId === currentStudy.lichess_study_id}
+                          title="Pull the latest chapters and annotations from Lichess"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            handleFetchLichessStudy(
+                              currentStudy.lichess_study_id!,
+                              currentStudy.relation === "coach" ? "coach" : "own",
+                            );
+                          }}
+                          className="flex w-full items-center px-3 py-2 text-left text-xs font-semibold text-[#E2E8F0] hover:bg-[#1E293B] disabled:opacity-50"
+                        >
+                          {fetchingId === currentStudy.lichess_study_id
+                            ? "Syncing…"
+                            : "Sync Lichess"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        title="Download all chapters in this study as a .pgn file"
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          const chunks = currentStudy.chapters
+                            .filter((ch) => !isBlankStudyChapter(ch) && ch.pgn?.trim())
+                            .map((ch) => ch.pgn.trim());
+                          const content =
+                            chunks.length > 0
+                              ? chunks.join("\n\n")
+                              : currentStudy.chapters.map((ch) => ch.pgn.trim()).filter(Boolean).join("\n\n");
+                          if (!content) {
+                            showToast("No PGN moves in this study yet");
+                            return;
+                          }
+                          const slug =
+                            currentStudy.name
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .replace(/^-|-$/g, "") || "vyuham-study";
+                          const blob = new Blob([content], { type: "application/x-chess-pgn" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${slug}.pgn`;
+                          a.click();
+                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          showToast(`Exported ${slug}.pgn`);
+                        }}
+                        className="flex w-full items-center px-3 py-2 text-left text-xs font-semibold text-[#E2E8F0] hover:bg-[#1E293B]"
+                      >
+                        Export PGN
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        title="Remove this study from your local Studies library"
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          deleteStudy(currentStudy.local_id);
+                        }}
+                        className="flex w-full items-center px-3 py-2 text-left text-xs font-semibold text-[#F87171] hover:bg-rose-500/15"
+                      >
+                        Remove Study
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
 

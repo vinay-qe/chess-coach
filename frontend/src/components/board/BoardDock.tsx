@@ -16,10 +16,10 @@ interface BoardDockProps {
   onSelectTheme: (theme: BoardTheme) => void;
 }
 
-const SWATCHES: { id: BoardTheme; label: string; colorClass: string }[] = [
-  { id: "indigo", label: "Royal Slate", colorClass: "bg-[#55628a]" },
-  { id: "green", label: "Tournament Green", colorClass: "bg-[#739552]" },
-  { id: "brown", label: "Warm Walnut", colorClass: "bg-[#a67856]" },
+const SWATCHES: { id: BoardTheme; label: string; shortLabel: string; colorClass: string }[] = [
+  { id: "indigo", label: "Royal Slate", shortLabel: "Slate", colorClass: "bg-[#55628a]" },
+  { id: "green", label: "Tournament Green", shortLabel: "Forest", colorClass: "bg-[#739552]" },
+  { id: "brown", label: "Warm Walnut", shortLabel: "Walnut", colorClass: "bg-[#a67856]" },
 ];
 
 export function BoardDock({
@@ -148,14 +148,21 @@ export function BoardDock({
               key={sw.id}
               type="button"
               onClick={() => onSelectTheme(sw.id)}
-              title={sw.label}
-              aria-label={sw.label}
-              className={`h-3.5 w-3.5 rounded-full transition-transform ${sw.colorClass} ${
+              title={`Board theme: ${sw.label}`}
+              aria-label={`Board theme: ${sw.label}`}
+              className={`group relative h-3.5 w-3.5 rounded-full transition-transform ${sw.colorClass} ${
                 theme === sw.id
                   ? "scale-125 ring-2 ring-[#F59E0B] ring-offset-2 ring-offset-[#0F172A]"
                   : "opacity-65 hover:opacity-100"
               }`}
-            />
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-[#334155] bg-[#0B0F1A] px-2 py-0.5 text-[10px] font-semibold text-[#F8FAFC] opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                {sw.shortLabel}
+              </span>
+            </button>
           ))}
         </div>
       </div>
