@@ -60,7 +60,7 @@ function countChapterStats(nodes: Record<string, StudyNode>): {
   return { mainline, variations, comments };
 }
 
-/** Persists OTB (CFC/FIDE) rating config to both Supabase user_metadata and public.profiles. */
+/** Persists OTB (CFC/USCF/ECF/FIDE) rating config to both Supabase user_metadata and public.profiles. */
 export async function persistOtbConfigToCloud(cfg: OtbRatingConfig): Promise<void> {
   const supabase = createClient();
   const {
@@ -72,24 +72,59 @@ export async function persistOtbConfigToCloud(cfg: OtbRatingConfig): Promise<voi
     cfg.byFederation?.CFC?.playerId ??
     (cfg.federation === "CFC" ? cfg.playerId : undefined) ??
     null;
+  const uscfId =
+    cfg.byFederation?.USCF?.playerId ??
+    (cfg.federation === "USCF" ? cfg.playerId : undefined) ??
+    null;
+  const ecfId =
+    cfg.byFederation?.ECF?.playerId ??
+    (cfg.federation === "ECF" ? cfg.playerId : undefined) ??
+    null;
   const fideId =
     cfg.byFederation?.FIDE?.playerId ??
     (cfg.federation === "FIDE" ? cfg.playerId : undefined) ??
     null;
+  const isoCountry =
+    cfg.countryCode && /^[A-Z]{2}$/i.test(cfg.countryCode.trim())
+      ? cfg.countryCode.trim().toUpperCase()
+      : null;
 
   await Promise.allSettled([
     supabase.auth.updateUser({
-      data: { otb_config: cfg },
-    }),
-    supabase.from("profiles").upsert(
-      {
-        user_id: user.id,
-        cfc_id: cfcId,
-        fide_id: fideId,
-        target_rating: cfg.targetRating,
+      data: {
+        otb_config: cfg,
+        ...(isoCountry ? { country_code: isoCountry } : {}),
+        primary_federation: cfg.federation,
       },
-      { onConflict: "user_id" },
-    ),
+    }),
+    (async () => {
+      const { error } = await supabase.from("profiles").upsert(
+        {
+          user_id: user.id,
+          country_code: isoCountry,
+          primary_federation: cfg.federation,
+          cfc_id: cfcId,
+          uscf_id: uscfId,
+          ecf_id: ecfId,
+          fide_id: fideId,
+          federation_membership_active: Boolean(cfg.membershipActive),
+          target_rating: cfg.targetRating,
+        },
+        { onConflict: "user_id" },
+      );
+      if (error) {
+        // Fallback when extended columns haven't been migrated in live Supabase yet.
+        await supabase.from("profiles").upsert(
+          {
+            user_id: user.id,
+            cfc_id: cfcId,
+            fide_id: fideId,
+            target_rating: cfg.targetRating,
+          },
+          { onConflict: "user_id" },
+        );
+      }
+    })(),
   ]);
 }
 
@@ -236,32 +271,78 @@ async function runSyncUserCloudState(user: User): Promise<{
         saveOtbConfig(cloudMetaOtb);
         otbHydrated = true;
       } else {
-        const { data: prof } = await supabase
+        type ExtendedProfileRow = {
+          cfc_id?: string | null;
+          fide_id?: string | null;
+          uscf_id?: string | null;
+          ecf_id?: string | null;
+          country_code?: string | null;
+          primary_federation?: string | null;
+          federation_membership_active?: boolean | null;
+          target_rating?: number | null;
+        };
+
+        let prof: ExtendedProfileRow | null = null;
+        const extRes = await supabase
           .from("profiles")
-          .select("cfc_id, fide_id, target_rating")
+          .select(
+            "cfc_id, fide_id, uscf_id, ecf_id, country_code, primary_federation, federation_membership_active, target_rating",
+          )
           .eq("user_id", user.id)
           .maybeSingle();
 
-        const fed: "CFC" | "FIDE" | null = prof?.cfc_id
-          ? "CFC"
-          : prof?.fide_id
-            ? "FIDE"
-            : null;
-        const pid = prof?.cfc_id || prof?.fide_id;
-        if (fed && pid) {
+        if (!extRes.error && extRes.data) {
+          prof = extRes.data as ExtendedProfileRow;
+        } else {
+          const legacyRes = await supabase
+            .from("profiles")
+            .select("cfc_id, fide_id, target_rating")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          prof = (legacyRes.data as ExtendedProfileRow | null) ?? null;
+        }
+
+        const primaryFed: OtbRatingConfig["federation"] | null =
+          prof?.primary_federation === "CFC" ||
+          prof?.primary_federation === "USCF" ||
+          prof?.primary_federation === "ECF" ||
+          prof?.primary_federation === "FIDE"
+            ? prof.primary_federation
+            : prof?.cfc_id
+              ? "CFC"
+              : prof?.uscf_id
+                ? "USCF"
+                : prof?.ecf_id
+                  ? "ECF"
+                  : prof?.fide_id
+                    ? "FIDE"
+                    : null;
+
+        const pid =
+          primaryFed === "CFC"
+            ? prof?.cfc_id
+            : primaryFed === "USCF"
+              ? prof?.uscf_id
+              : primaryFed === "ECF"
+                ? prof?.ecf_id
+                : prof?.fide_id;
+
+        if (primaryFed && (primaryFed === "CFC" || primaryFed === "FIDE") && pid) {
           try {
             const looked = await apiFetch<OtbLookupResponse>(
-              `/ratings/lookup?federation=${fed}&player_id=${encodeURIComponent(pid)}`,
+              `/ratings/lookup?federation=${primaryFed}&player_id=${encodeURIComponent(pid)}`,
             );
             const best = looked.standard_rating ?? looked.quick_rating;
             const hydrated: OtbRatingConfig = {
-              federation: fed,
+              federation: primaryFed,
+              countryCode: prof?.country_code ?? undefined,
+              membershipActive: Boolean(prof?.federation_membership_active),
               playerId: looked.player_id,
               playerName: looked.name,
               rating: best,
               targetRating: prof?.target_rating ?? null,
               byFederation: {
-                [fed]: {
+                [primaryFed]: {
                   playerId: looked.player_id,
                   playerName: looked.name,
                   rating: best,
@@ -274,6 +355,26 @@ async function runSyncUserCloudState(user: User): Promise<{
           } catch {
             // Keep silent if upstream rating server is unreachable
           }
+        } else if (primaryFed && (pid || prof?.country_code)) {
+          const hydrated: OtbRatingConfig = {
+            federation: primaryFed,
+            countryCode: prof?.country_code ?? undefined,
+            membershipActive: Boolean(prof?.federation_membership_active),
+            playerId: pid ?? undefined,
+            rating: null,
+            targetRating: prof?.target_rating ?? null,
+            byFederation: pid
+              ? {
+                  [primaryFed]: {
+                    playerId: pid,
+                    rating: null,
+                    targetRating: prof?.target_rating ?? null,
+                  },
+                }
+              : undefined,
+          };
+          saveOtbConfig(hydrated);
+          otbHydrated = true;
         }
       }
     } else if (!cloudMetaOtb) {

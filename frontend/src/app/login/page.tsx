@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { useIsClient } from "@/lib/clientHydration";
+import {
+  COUNTRY_OPTIONS,
+  detectCountryCode,
+  getFederationMetaForCountry,
+} from "@/lib/training/federation";
+import { saveOtbConfig, type OtbRatingConfig } from "@/lib/training/hub";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { AgentDrawer } from "@/components/aow/AgentDrawer";
@@ -43,6 +50,7 @@ function LichessIcon() {
 }
 
 export default function LoginPage() {
+  const isClient = useIsClient();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("signin");
   const [displayName, setDisplayName] = useState("");
@@ -54,8 +62,44 @@ export default function LoginPage() {
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
+  const [manualCountry, setManualCountry] = useState<string | null>(null);
+  const [geoCountry, setGeoCountry] = useState<string | null>(null);
+  const [fedId, setFedId] = useState("");
+  const [fedRating, setFedRating] = useState("");
+
+  const detectedCountry = useMemo(() => {
+    if (!isClient) return "INTL";
+    let timeZone: string | null = null;
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+    } catch {
+      timeZone = null;
+    }
+    const locale = typeof navigator !== "undefined" ? navigator.language : null;
+    return detectCountryCode({ timeZone, locale });
+  }, [isClient]);
+
+  const countryCode = manualCountry ?? geoCountry ?? detectedCountry;
+  const fedMeta = useMemo(
+    () => getFederationMetaForCountry(countryCode),
+    [countryCode],
+  );
 
   useEffect(() => {
+    let active = true;
+    void fetch("/api/geo")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { countryCode?: string } | null) => {
+        if (
+          active &&
+          data?.countryCode &&
+          data.countryCode !== "INTL"
+        ) {
+          setGeoCountry(data.countryCode);
+        }
+      })
+      .catch(() => {});
+
     const params = new URLSearchParams(window.location.search);
     const lichessLinked = params.get("lichess_linked");
     const lichessSignin = params.get("lichess_signin");
@@ -73,9 +117,16 @@ export default function LoginPage() {
         text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, configure your server-side auth secret in Vercel—or sign in with email first, then link Lichess from the top bar.`,
       };
     }
-    if (!nextBanner) return;
+    if (!nextBanner) {
+      return () => {
+        active = false;
+      };
+    }
     const id = window.setTimeout(() => setBanner(nextBanner), 0);
-    return () => window.clearTimeout(id);
+    return () => {
+      active = false;
+      window.clearTimeout(id);
+    };
   }, []);
 
   const isSignUp = mode === "signup";
@@ -147,16 +198,62 @@ export default function LoginPage() {
       return;
     }
 
+    const cleanFedId = fedId.trim();
+    const parsedFedRating = Number.parseInt(fedRating, 10);
+    const validRating =
+      Number.isFinite(parsedFedRating) &&
+      parsedFedRating >= 100 &&
+      parsedFedRating <= 3500
+        ? parsedFedRating
+        : null;
+    const isoCountry =
+      countryCode !== "INTL" && /^[A-Z]{2}$/.test(countryCode)
+        ? countryCode
+        : undefined;
+    const shouldSeedOtb =
+      isSignUp && (Boolean(isoCountry) || Boolean(cleanFedId) || validRating !== null);
+    const signupOtb: OtbRatingConfig | undefined = shouldSeedOtb
+      ? {
+          federation: fedMeta.primaryFederation,
+          countryCode: isoCountry ?? "INTL",
+          playerId: cleanFedId || undefined,
+          rating: validRating,
+          targetRating: null,
+          byFederation:
+            cleanFedId || validRating !== null
+              ? {
+                  [fedMeta.primaryFederation]: {
+                    playerId: cleanFedId || undefined,
+                    rating: validRating,
+                    targetRating: null,
+                  },
+                }
+              : undefined,
+        }
+      : undefined;
+
+    const fedIdKey = `${fedMeta.primaryFederation.toLowerCase()}_id`;
+    const signupData: Record<string, unknown> = {
+      display_name: displayName.trim(),
+      ...(isoCountry ? { country_code: isoCountry } : {}),
+      primary_federation: fedMeta.primaryFederation,
+      ...(cleanFedId ? { [fedIdKey]: cleanFedId } : {}),
+      ...(signupOtb ? { otb_config: signupOtb } : {}),
+    };
+
     const { data, error } = isSignUp
       ? await supabase.auth.signUp({
           email: trimmed,
           password,
-          options: { data: { display_name: displayName.trim() } },
+          options: { data: signupData },
         })
       : await supabase.auth.signInWithPassword({ email: trimmed, password });
     setBusy(false);
 
     if (error) return setBanner({ kind: "error", text: error.message });
+    if (isSignUp && signupOtb) {
+      saveOtbConfig(signupOtb);
+    }
     if (data.session) {
       router.replace("/dashboard");
       router.refresh();
@@ -308,20 +405,93 @@ export default function LoginPage() {
 
           <form onSubmit={submit} className="space-y-4" noValidate>
             {isSignUp && (
-              <div className="space-y-1.5">
-                <label htmlFor="display-name" className="block text-sm font-medium text-stone-700">
-                  Display name <span className="font-normal text-stone-400">(optional)</span>
-                </label>
-                <input
-                  id="display-name"
-                  type="text"
-                  autoComplete="nickname"
-                  placeholder="Display name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="display-name" className="block text-sm font-medium text-stone-700">
+                    Display name <span className="font-normal text-stone-400">(optional)</span>
+                  </label>
+                  <input
+                    id="display-name"
+                    type="text"
+                    autoComplete="nickname"
+                    placeholder="Display name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50/80 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                      Tournament Profile
+                    </span>
+                    <span
+                      data-testid="signup-fed-hint"
+                      className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                    >
+                      {fedMeta.domesticFederation
+                        ? `${countryCode} → ${fedMeta.domesticFederation} + FIDE`
+                        : "Global → FIDE"}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="signup-country" className="block text-xs font-medium text-stone-700">
+                      Country / Federation
+                    </label>
+                    <select
+                      id="signup-country"
+                      value={
+                        COUNTRY_OPTIONS.some((o) => o.code === countryCode)
+                          ? countryCode
+                          : "INTL"
+                      }
+                      onChange={(e) => setManualCountry(e.target.value)}
+                      className={inputClass}
+                    >
+                      {COUNTRY_OPTIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label htmlFor="signup-fed-id" className="block text-xs font-medium text-stone-700">
+                        {fedMeta.primaryFederation} ID{" "}
+                        <span className="font-normal text-stone-400">(opt.)</span>
+                      </label>
+                      <input
+                        id="signup-fed-id"
+                        type="text"
+                        placeholder={fedMeta.idPlaceholder}
+                        value={fedId}
+                        onChange={(e) => setFedId(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="signup-fed-rating" className="block text-xs font-medium text-stone-700">
+                        {fedMeta.primaryFederation} Rating{" "}
+                        <span className="font-normal text-stone-400">(opt.)</span>
+                      </label>
+                      <input
+                        id="signup-fed-rating"
+                        type="number"
+                        min={100}
+                        max={3500}
+                        placeholder="e.g. 1650"
+                        value={fedRating}
+                        onChange={(e) => setFedRating(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
 
             <div className="space-y-1.5">

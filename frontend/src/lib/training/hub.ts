@@ -31,6 +31,12 @@ import {
   type DeviationImpactReason,
   type ProgressiveGateState,
 } from "@/lib/training/repertoireGate";
+import {
+  isSupportedFederation,
+  type OtbFederation,
+} from "@/lib/training/federation";
+
+export type { OtbFederation };
 
 export interface PerfStat {
   games: number;
@@ -97,12 +103,14 @@ export interface OtbFederationEntry {
 }
 
 export interface OtbRatingConfig {
-  federation: "CFC" | "FIDE";
+  federation: OtbFederation;
+  countryCode?: string;
+  membershipActive?: boolean;
   playerId?: string;
   playerName?: string;
   rating: number | null;
   targetRating: number | null;
-  byFederation?: Partial<Record<"CFC" | "FIDE", OtbFederationEntry>>;
+  byFederation?: Partial<Record<OtbFederation, OtbFederationEntry>>;
 }
 
 export interface MistakePuzzleItem {
@@ -459,14 +467,27 @@ export async function runLiveLichessSync(
 
 export function loadOtbConfig(): OtbRatingConfig {
   if (typeof window === "undefined") {
-    return { federation: "CFC", rating: null, targetRating: null };
+    return { federation: "FIDE", rating: null, targetRating: null };
   }
   try {
     const raw = window.localStorage.getItem(OTB_KEY);
-    if (!raw) return { federation: "CFC", rating: null, targetRating: null };
-    return JSON.parse(raw) as OtbRatingConfig;
+    if (!raw) return { federation: "FIDE", rating: null, targetRating: null };
+    const parsed = JSON.parse(raw) as Partial<OtbRatingConfig> | null;
+    if (!parsed || typeof parsed !== "object") {
+      return { federation: "FIDE", rating: null, targetRating: null };
+    }
+    const fed: OtbFederation = isSupportedFederation(parsed.federation)
+      ? parsed.federation
+      : "FIDE";
+    return {
+      ...parsed,
+      federation: fed,
+      rating: typeof parsed.rating === "number" ? parsed.rating : null,
+      targetRating:
+        typeof parsed.targetRating === "number" ? parsed.targetRating : null,
+    };
   } catch {
-    return { federation: "CFC", rating: null, targetRating: null };
+    return { federation: "FIDE", rating: null, targetRating: null };
   }
 }
 

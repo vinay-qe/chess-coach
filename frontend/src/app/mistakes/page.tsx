@@ -20,6 +20,13 @@ import {
 import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
 import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
 import {
+  HOPE_CHESS_LABELS,
+  SEVERITY_TIER_META,
+  buildBlunderDnaReport,
+  classifyMistakeItem,
+} from "@/lib/chess/blunderTaxonomy";
+import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
+import {
   isAcceptedMistakeMove,
   resolveBestMove,
 } from "@/lib/chess/mistakeMove";
@@ -319,6 +326,16 @@ export default function MistakeQueuePage() {
   const resolvedBest = useMemo(
     () => (current ? resolveBestMove(current) : null),
     [current],
+  );
+
+  const activeClassification = useMemo(
+    () => (current ? classifyMistakeItem(current) : null),
+    [current],
+  );
+
+  const blunderDna = useMemo(
+    () => buildBlunderDnaReport(allItems),
+    [allItems],
   );
 
   const activeInteraction =
@@ -675,6 +692,39 @@ export default function MistakeQueuePage() {
                   </span>
                   <span className="shrink-0 truncate">{current.sourceGame}</span>
                 </div>
+
+                {activeClassification && (
+                  <div className="mt-2.5 space-y-1.5 border-t border-[#334155]/80 pt-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        data-testid="active-mistake-family"
+                        className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-semibold text-[#FBBF24]"
+                      >
+                        {activeClassification.familyLabel}
+                      </span>
+                      <span
+                        data-testid="active-mistake-severity"
+                        className={`rounded-full border px-2 py-0.5 font-semibold ${SEVERITY_TIER_META[activeClassification.severityTier].badgeClass}`}
+                      >
+                        {SEVERITY_TIER_META[activeClassification.severityTier].label}
+                      </span>
+                      {activeClassification.hopeChessSubtype && (
+                        <span className="rounded-full border border-orange-500/40 bg-orange-500/15 px-2 py-0.5 font-semibold text-orange-300">
+                          {HOPE_CHESS_LABELS[activeClassification.hopeChessSubtype]}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      data-testid="active-mistake-microfix"
+                      className="text-[11px] leading-snug text-[#CBD5E1]"
+                    >
+                      <span className="font-semibold text-[#FBBF24]">
+                        Micro-Fix:{" "}
+                      </span>
+                      {activeClassification.microFix}
+                    </p>
+                  </div>
+                )}
               </VyuhamCard>
 
               {/* Socratic Diagnosis ("Why It Failed") — zero spoilers before solved/Hint 2 */}
@@ -821,6 +871,7 @@ export default function MistakeQueuePage() {
                     data-testid="tactical-deficit-body"
                     className="mt-3 space-y-2.5 border-t border-[#334155] pt-2.5 text-[11px]"
                   >
+                    <BlunderDnaCard report={blunderDna} compact />
                     <div>
                       <p className="mb-1 font-semibold text-[#CBD5E1]">
                         Most common tactical motif

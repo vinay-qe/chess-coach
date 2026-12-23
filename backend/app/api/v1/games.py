@@ -8,6 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.v1.deps import current_user
+from app.core.blunder_classifier import (
+    BlunderClassification,
+    BlunderClassificationInput,
+    BlunderDnaSummary,
+    classify_mistake,
+    summarize_blunder_dna,
+)
 from app.core.sanitization import sanitize_pgn_text_field
 from app.core.security import AuthUser
 
@@ -154,3 +161,40 @@ def validate_game(
         ),
         warnings=warnings,
     )
+
+
+class ClassifyMistakesRequest(BaseModel):
+    items: list[BlunderClassificationInput] = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="Mistake positions to classify into the 9-family taxonomy.",
+    )
+
+
+class ClassifyMistakesResponse(BaseModel):
+    classifications: list[BlunderClassification]
+    dna_summary: BlunderDnaSummary
+
+
+@router.post("/classify-mistakes", response_model=ClassifyMistakesResponse)
+def classify_mistakes(
+    payload: ClassifyMistakesRequest,
+    _user: AuthUser = Depends(current_user),
+) -> ClassifyMistakesResponse:
+    classifications: list[BlunderClassification] = []
+    for item in payload.items:
+        try:
+            classifications.append(classify_mistake(item))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid position FEN: {exc}",
+            ) from exc
+
+    dna_summary = summarize_blunder_dna(classifications)
+    return ClassifyMistakesResponse(
+        classifications=classifications,
+        dna_summary=dna_summary,
+    )
+

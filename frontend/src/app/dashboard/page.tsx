@@ -8,6 +8,14 @@ import { createClient } from "@/lib/supabase/client";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { ExecutiveKpiBar } from "@/components/ui/vyuham/ExecutiveKpiBar";
+import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
+import { buildBlunderDnaReport } from "@/lib/chess/blunderTaxonomy";
+import {
+  COUNTRY_OPTIONS,
+  detectCountryCode,
+  getFederationMetaForCountry,
+  type OtbFederation,
+} from "@/lib/training/federation";
 import {
   TacticalRadarChart,
   type RadarAxis,
@@ -81,7 +89,9 @@ export default function DashboardPage() {
 
   const [otbOverride, setOtb] = useState<OtbRatingConfig | null>(null);
   const [editingOtb, setEditingOtb] = useState(false);
-  const [otbDraftFed, setOtbDraftFed] = useState<"CFC" | "FIDE">("CFC");
+  const [otbDraftFed, setOtbDraftFed] = useState<OtbFederation>("FIDE");
+  const [otbDraftCountry, setOtbDraftCountry] = useState("INTL");
+  const [otbDraftMembershipActive, setOtbDraftMembershipActive] = useState(false);
   const [otbDraftId, setOtbDraftId] = useState("");
   const [otbDraftName, setOtbDraftName] = useState("");
   const [otbDraftRating, setOtbDraftRating] = useState("");
@@ -89,6 +99,7 @@ export default function DashboardPage() {
   const [otbLookupBusy, setOtbLookupBusy] = useState(false);
   const [otbLookupError, setOtbLookupError] = useState<string | null>(null);
   const [profileDisplayName, setProfileDisplayName] = useState("");
+  const [geoCountry, setGeoCountry] = useState<string | null>(null);
   const [otbVerifiedName, setOtbVerifiedName] = useState<string | null>(null);
   const [otbNameMismatch, setOtbNameMismatch] = useState(false);
   const [otbOwnershipConfirmed, setOtbOwnershipConfirmed] = useState(false);
@@ -97,13 +108,25 @@ export default function DashboardPage() {
     null,
   );
 
+  const detectedCountry = useMemo(() => {
+    if (!isClient) return "INTL";
+    let timeZone: string | null = null;
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+    } catch {
+      timeZone = null;
+    }
+    const locale = typeof navigator !== "undefined" ? navigator.language : null;
+    return detectCountryCode({ timeZone, locale });
+  }, [isClient]);
+
   const localSnapshot = useMemo(() => {
     void refreshTick;
     if (!isClient) {
       return {
         syncData: null as LichessSyncPayload | null,
         otb: {
-          federation: "CFC" as const,
+          federation: "FIDE" as OtbFederation,
           rating: null,
           targetRating: null,
         } as OtbRatingConfig,
@@ -129,6 +152,14 @@ export default function DashboardPage() {
   const openings = localSnapshot.openings;
   const otbGames = localSnapshot.otbGames;
   const watchlist = watchlistOverride ?? localSnapshot.watchlist;
+  const effectiveCountry =
+    otb.countryCode && otb.countryCode !== "INTL"
+      ? otb.countryCode
+      : geoCountry ?? detectedCountry;
+  const fedMeta = useMemo(
+    () => getFederationMetaForCountry(effectiveCountry),
+    [effectiveCountry],
+  );
 
   function checkNameMismatch(profileName: string, fetchedName: string): boolean {
     const cleanProfile = profileName.trim().toLowerCase();
@@ -148,6 +179,15 @@ export default function DashboardPage() {
       cachedDashboardWatchlist = entries;
       if (active) setWatchlist(entries);
     });
+
+    void fetch("/api/geo")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { countryCode?: string } | null) => {
+        if (active && data?.countryCode && data.countryCode !== "INTL") {
+          setGeoCountry(data.countryCode);
+        }
+      })
+      .catch(() => {});
 
     if (typeof navigator === "undefined" || navigator.onLine) {
       try {
@@ -185,6 +225,12 @@ export default function DashboardPage() {
   }, []);
 
   async function fetchOtbById() {
+    if (otbDraftFed !== "CFC" && otbDraftFed !== "FIDE") {
+      setOtbLookupError(
+        `Automated lookup supports CFC and FIDE — enter your ${otbDraftFed} details directly and click Save.`,
+      );
+      return;
+    }
     const cleanId = otbDraftId.trim();
     if (!cleanId) {
       setOtbLookupError(`Enter your ${otbDraftFed} ID first.`);
@@ -222,7 +268,7 @@ export default function DashboardPage() {
 
   function getFedEntry(
     cfg: OtbRatingConfig,
-    fed: "CFC" | "FIDE",
+    fed: OtbFederation,
   ): {
     playerId?: string;
     playerName?: string;
@@ -243,7 +289,7 @@ export default function DashboardPage() {
     return { rating: null, targetRating: null };
   }
 
-  function switchOtbFederation(nextFed: "CFC" | "FIDE") {
+  function switchOtbFederation(nextFed: OtbFederation) {
     const entry = getFedEntry(otb, nextFed);
     setOtbDraftFed(nextFed);
     setOtbDraftId(entry.playerId ?? "");
@@ -299,6 +345,8 @@ export default function DashboardPage() {
     };
     const next: OtbRatingConfig = {
       federation: otbDraftFed,
+      countryCode: otbDraftCountry,
+      membershipActive: otbDraftMembershipActive,
       ...entry,
       byFederation: nextByFed,
     };
@@ -354,7 +402,9 @@ export default function DashboardPage() {
   }
 
   const fideEntry = getFedEntry(otb, "FIDE");
-  const cfcEntry = getFedEntry(otb, "CFC");
+  const domesticEntry = fedMeta.domesticFederation
+    ? getFedEntry(otb, fedMeta.domesticFederation)
+    : null;
 
   const lichessPrimary =
     syncData?.rapid.rating ??
@@ -602,6 +652,10 @@ export default function DashboardPage() {
     () => computeDynamicErrorRate(syncData, mistakes),
     [syncData, mistakes],
   );
+  const blunderDna = useMemo(
+    () => buildBlunderDnaReport(scopedMistakes, syncData?.recent_games),
+    [scopedMistakes, syncData],
+  );
 
   function downloadFile(content: string, filename: string, mime: string) {
     const blob = new Blob([content], { type: mime });
@@ -616,13 +670,16 @@ export default function DashboardPage() {
   function handleExportAnalytics() {
     const payload = {
       exportedAt: new Date().toISOString(),
+      countryCode: effectiveCountry,
+      domesticFederation: fedMeta.domesticFederation,
       ratings: {
         fide: fideEntry.rating,
-        cfc: cfcEntry.rating,
+        domestic: domesticEntry?.rating ?? null,
         tpr30d: syncData?.internal_tpr ?? null,
         lichess: lichessPrimary,
       },
       phaseMetrics,
+      blunderDna,
       blunderRateLabel,
       flaggedMovesCount: unresolvedMistakes.length,
       openingsCount: openings.length,
@@ -648,11 +705,16 @@ export default function DashboardPage() {
   return (
     <AppShell section="dashboard" breadcrumb="Dashboard" surface="dark">
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
-        {/* (1) Country-Aware Executive KPI Bar (Wireframe v2 / Sprint 1) */}
+        {/* (1) Country-Aware Executive KPI Bar (Wireframe v2 / Sprint 1 / Task 1.3) */}
         <ExecutiveKpiBar
           fideRating={fideEntry.rating}
-          domesticFedLabel="CFC"
-          domesticRating={cfcEntry.rating}
+          fideId={fideEntry.playerId ?? null}
+          domesticFedLabel={fedMeta.domesticFederation}
+          domesticRating={domesticEntry?.rating ?? null}
+          domesticId={domesticEntry?.playerId ?? null}
+          countryCode={effectiveCountry}
+          activeFederation={otb.federation}
+          membershipActive={Boolean(otb.membershipActive)}
           tpr30d={syncData?.internal_tpr ?? null}
           lichessRating={lichessPrimary}
           lichessProg={lichessProg}
@@ -662,15 +724,24 @@ export default function DashboardPage() {
           tierLabel="Pro Tier"
           onEditOtb={() => {
             if (!editingOtb) {
-              setOtbDraftFed(otb.federation);
-              setOtbDraftId(otb.playerId ?? "");
-              setOtbDraftName(otb.playerName ?? "");
+              const initialFed =
+                otb.playerId || otb.rating !== null
+                  ? otb.federation
+                  : fedMeta.primaryFederation;
+              const entry = getFedEntry(otb, initialFed);
+              setOtbDraftFed(initialFed);
+              setOtbDraftCountry(effectiveCountry);
+              setOtbDraftMembershipActive(Boolean(otb.membershipActive));
+              setOtbDraftId(entry.playerId ?? "");
+              setOtbDraftName(entry.playerName ?? "");
               setOtbVerifiedName(
-                otb.playerId && otb.playerName ? otb.playerName : null,
+                entry.playerId && entry.playerName ? entry.playerName : null,
               );
-              setOtbDraftRating(otb.rating !== null ? String(otb.rating) : "");
+              setOtbDraftRating(
+                entry.rating !== null ? String(entry.rating) : "",
+              );
               setOtbDraftTarget(
-                otb.targetRating !== null ? String(otb.targetRating) : "",
+                entry.targetRating !== null ? String(entry.targetRating) : "",
               );
             }
             setEditingOtb((v) => !v);
@@ -683,7 +754,7 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#334155]">
               <div>
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
-                  Link Official OTB Rating (CFC / FIDE)
+                  Link Official OTB Rating (CFC / USCF / ECF / FIDE)
                 </h2>
                 <p className="text-xs text-[#94A3B8]">
                   Verify your national or FIDE ID to populate your Executive KPI Strip.
@@ -691,7 +762,9 @@ export default function DashboardPage() {
               </div>
               <SegmentedControl
                 options={[
-                  { id: "CFC", label: "CFC (Canada)" },
+                  { id: "CFC", label: "CFC" },
+                  { id: "USCF", label: "USCF" },
+                  { id: "ECF", label: "ECF" },
                   { id: "FIDE", label: "FIDE" },
                 ]}
                 value={otbDraftFed}
@@ -699,7 +772,36 @@ export default function DashboardPage() {
               />
             </div>
 
-            <form onSubmit={saveOtbInline} className="mt-4 grid gap-3 sm:grid-cols-4">
+            <form onSubmit={saveOtbInline} className="mt-4 grid gap-3 sm:grid-cols-5">
+              <div>
+                <label
+                  htmlFor="otb-country-select"
+                  className="mb-1 block text-xs font-semibold text-[#94A3B8]"
+                >
+                  Country
+                </label>
+                <select
+                  id="otb-country-select"
+                  value={
+                    COUNTRY_OPTIONS.some((o) => o.code === otbDraftCountry)
+                      ? otbDraftCountry
+                      : "INTL"
+                  }
+                  onChange={(e) => {
+                    const nextCountry = e.target.value;
+                    setOtbDraftCountry(nextCountry);
+                    const nextMeta = getFederationMetaForCountry(nextCountry);
+                    switchOtbFederation(nextMeta.primaryFederation);
+                  }}
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                >
+                  {COUNTRY_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
                   {otbDraftFed} ID
@@ -709,17 +811,32 @@ export default function DashboardPage() {
                     type="text"
                     value={otbDraftId}
                     onChange={(e) => setOtbDraftId(e.target.value)}
-                    placeholder={otbDraftFed === "CFC" ? "e.g. 176542" : "FIDE ID"}
+                    placeholder={
+                      otbDraftFed === "CFC"
+                        ? "e.g. 176542"
+                        : otbDraftFed === "USCF"
+                          ? "e.g. 12345678"
+                          : otbDraftFed === "ECF"
+                            ? "e.g. 123456A"
+                            : "FIDE ID"
+                    }
                     className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
                   />
-                  <SlateButton
-                    onClick={fetchOtbById}
-                    disabled={otbLookupBusy}
-                    className="shrink-0"
-                  >
-                    {otbLookupBusy ? "…" : "Fetch"}
-                  </SlateButton>
+                  {(otbDraftFed === "CFC" || otbDraftFed === "FIDE") && (
+                    <SlateButton
+                      onClick={fetchOtbById}
+                      disabled={otbLookupBusy}
+                      className="shrink-0"
+                    >
+                      {otbLookupBusy ? "…" : "Fetch"}
+                    </SlateButton>
+                  )}
                 </div>
+                {otbDraftFed !== "CFC" && otbDraftFed !== "FIDE" && (
+                  <p className="mt-1 text-[10px] text-[#94A3B8]">
+                    Direct entry ({otbDraftFed})
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#94A3B8]">
@@ -758,8 +875,20 @@ export default function DashboardPage() {
                 />
               </div>
 
+              <label className="sm:col-span-5 flex items-center gap-2 text-xs text-[#CBD5E1]">
+                <input
+                  type="checkbox"
+                  checked={otbDraftMembershipActive}
+                  onChange={(e) => setOtbDraftMembershipActive(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#F59E0B]"
+                />
+                <span>
+                  Membership Active ({otbDraftFed}) — displays an emerald active badge on your KPI strip.
+                </span>
+              </label>
+
               {otbNameMismatch && otbVerifiedName && (
-                <label className="sm:col-span-4 flex items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FBBF24]">
+                <label className="sm:col-span-5 flex items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#FBBF24]">
                   <input
                     type="checkbox"
                     checked={otbOwnershipConfirmed}
@@ -773,12 +902,12 @@ export default function DashboardPage() {
               )}
 
               {otbLookupError && (
-                <p className="sm:col-span-4 text-xs font-medium text-[#F87171]">
+                <p className="sm:col-span-5 text-xs font-medium text-[#F87171]">
                   {otbLookupError}
                 </p>
               )}
 
-              <div className="sm:col-span-4 flex items-center justify-end gap-2">
+              <div className="sm:col-span-5 flex items-center justify-end gap-2">
                 <SlateButton onClick={() => setEditingOtb(false)}>
                   Cancel
                 </SlateButton>
@@ -1179,6 +1308,11 @@ export default function DashboardPage() {
               {watchlist.length} Opponent{watchlist.length === 1 ? "" : "s"} Cached Offline · Built-in Analysis Engine Ready
             </p>
           </VyuhamCard>
+        </div>
+
+        {/* (3b) Blunder DNA Widget (Task 1.5) */}
+        <div className={mobileTab === "insights" ? "block" : "hidden md:block"}>
+          <BlunderDnaCard report={blunderDna} />
         </div>
 
         {/* (4) Recent Games + Executive Actions & Offline Readiness */}
