@@ -337,6 +337,12 @@ async def _scout_lichess(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Lichess player '{username}' not found.",
         )
+    if profile_resp.status_code == 429:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Lichess rate limit reached (HTTP 429). Wait 60 seconds and retry.",
+            headers={"Retry-After": "60"},
+        )
     if profile_resp.status_code >= 400:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

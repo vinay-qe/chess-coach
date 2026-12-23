@@ -16,6 +16,7 @@ import {
   MISTAKES_EVENT,
   SYNC_EVENT,
   clearCachedLichessSync,
+  getLichessCooldownRemainingSec,
   getMistakeQueue,
   loadCachedLichessSync,
   runLiveLichessSync,
@@ -385,7 +386,7 @@ export function AppShell({
             !cached ||
             cached.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
             Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
-          if (stale) {
+          if (stale && getLichessCooldownRemainingSec() === 0) {
             setSyncing(true);
             try {
               const fresh = await runLiveLichessSync(resolvedHandle);
@@ -532,7 +533,7 @@ export function AppShell({
     setSyncing(true);
     setSyncError(null);
     try {
-      const fresh = await runLiveLichessSync(lichessHandle);
+      const fresh = await runLiveLichessSync(lichessHandle, { force: true });
       setSyncDataOverride(fresh);
       refreshMistakeBadge();
     } catch (err) {

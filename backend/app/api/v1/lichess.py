@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -16,6 +17,36 @@ router = APIRouter(prefix="/lichess", tags=["lichess"])
 LICHESS_BASE = "https://lichess.org"
 LICHESS_UA = "VyuhamChess/1.0 (+https://chess-coach-eight-jet.vercel.app)"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,30}$")
+
+_FRESH_TTL_SEC = 300.0
+_STALE_TTL_SEC = 86_400.0
+_MAX_CACHE_ENTRIES = 256
+_SYNC_CACHE: dict[tuple[str, int], tuple[float, "LichessSyncResponse"]] = {}
+_LICHESS_COOLDOWN_UNTIL = 0.0
+
+
+def clear_lichess_sync_cache() -> None:
+    """Clear in-memory sync cache and cooldown (used by automated tests)."""
+    global _LICHESS_COOLDOWN_UNTIL
+    _SYNC_CACHE.clear()
+    _LICHESS_COOLDOWN_UNTIL = 0.0
+
+
+def _parse_retry_after(raw: str | None, default: int = 60) -> int:
+    if not raw:
+        return default
+    try:
+        parsed = int(float(raw.strip()))
+        return max(30, min(180, parsed))
+    except ValueError:
+        return default
+
+
+def _store_sync_cache(key: tuple[str, int], payload: "LichessSyncResponse", now: float) -> None:
+    if len(_SYNC_CACHE) >= _MAX_CACHE_ENTRIES:
+        oldest_key = min(_SYNC_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _SYNC_CACHE.pop(oldest_key, None)
+    _SYNC_CACHE[key] = (now, payload)
 
 
 class PerfStat(BaseModel):
@@ -113,6 +144,7 @@ def sync_lichess_user(
     x_lichess_token: str | None = Header(default=None),
     _user: AuthUser = Depends(current_user),
 ) -> LichessSyncResponse:
+    global _LICHESS_COOLDOWN_UNTIL
     clean = username.strip()
     if not USERNAME_RE.match(clean):
         raise HTTPException(
@@ -121,6 +153,22 @@ def sync_lichess_user(
         )
 
     capped_max = max(1, min(30, max_games))
+    cache_key = (clean.lower(), capped_max)
+    now = time.monotonic()
+    cached = _SYNC_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _FRESH_TTL_SEC:
+        return cached[1]
+
+    if now < _LICHESS_COOLDOWN_UNTIL:
+        if cached and (now - cached[0]) < _STALE_TTL_SEC:
+            return cached[1]
+        wait_sec = max(1, math.ceil(_LICHESS_COOLDOWN_UNTIL - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Lichess is temporarily rate-limiting requests. Retry in {wait_sec}s.",
+            headers={"Retry-After": str(wait_sec)},
+        )
+
     base_headers = {"User-Agent": LICHESS_UA}
     if x_lichess_token and x_lichess_token.strip():
         base_headers["Authorization"] = f"Bearer {x_lichess_token.strip()}"
@@ -135,6 +183,16 @@ def sync_lichess_user(
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Lichess user '{clean}' not found.",
+                )
+            if user_resp.status_code == 429:
+                wait_sec = _parse_retry_after(user_resp.headers.get("Retry-After"))
+                _LICHESS_COOLDOWN_UNTIL = time.monotonic() + wait_sec
+                if cached and (time.monotonic() - cached[0]) < _STALE_TTL_SEC:
+                    return cached[1]
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Lichess rate limit reached (HTTP 429). Retry in {wait_sec}s.",
+                    headers={"Retry-After": str(wait_sec)},
                 )
             if user_resp.status_code >= 400:
                 raise HTTPException(
@@ -153,7 +211,19 @@ def sync_lichess_user(
                 },
                 headers={**base_headers, "Accept": "application/x-ndjson"},
             )
+            if games_resp.status_code == 429:
+                wait_sec = _parse_retry_after(games_resp.headers.get("Retry-After"))
+                _LICHESS_COOLDOWN_UNTIL = time.monotonic() + wait_sec
+                if cached and (time.monotonic() - cached[0]) < _STALE_TTL_SEC:
+                    return cached[1]
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Lichess games rate limit reached (HTTP 429). Retry in {wait_sec}s.",
+                    headers={"Retry-After": str(wait_sec)},
+                )
     except httpx.RequestError as exc:
+        if cached and (time.monotonic() - cached[0]) < _STALE_TTL_SEC:
+            return cached[1]
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Could not reach Lichess: {exc}",
@@ -286,7 +356,7 @@ def sync_lichess_user(
         round(total_blunders / analyzed_count, 2) if analyzed_count > 0 else None
     )
 
-    return LichessSyncResponse(
+    result = LichessSyncResponse(
         username=canonical_name,
         profile_url=profile.get("url") or f"{LICHESS_BASE}/@/{canonical_name}",
         total_games=int(counts.get("all") or 0),
@@ -302,3 +372,5 @@ def sync_lichess_user(
         recent_games=recent_games,
         top_openings=top_openings,
     )
+    _store_sync_cache(cache_key, result, time.monotonic())
+    return result

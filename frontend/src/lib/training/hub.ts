@@ -1,5 +1,5 @@
 import { Chess, DEFAULT_POSITION } from "chess.js";
-import { apiFetch } from "@/lib/api/client";
+import { ApiError, apiFetch } from "@/lib/api/client";
 import {
   isBlankStudyChapter,
   loadStoredStudies,
@@ -430,58 +430,351 @@ export function clearCachedLichessSync(): void {
   window.localStorage.removeItem(SYNC_KEY);
 }
 
+const LICHESS_COOLDOWN_KEY = "aichess_lichess_cooldown_until_v1";
+const LICHESS_PUBLIC_BASE = "https://lichess.org";
+let inFlightLichessSync: Promise<LichessSyncPayload> | null = null;
+
+export function getLichessCooldownRemainingSec(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(LICHESS_COOLDOWN_KEY);
+    if (!raw) return 0;
+    const untilMs = Number.parseInt(raw, 10);
+    if (!Number.isFinite(untilMs)) return 0;
+    return Math.max(0, Math.ceil((untilMs - Date.now()) / 1000));
+  } catch {
+    return 0;
+  }
+}
+
+export function setLichessCooldownSec(seconds: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clamped = Math.max(30, Math.min(300, Math.round(seconds)));
+    window.localStorage.setItem(
+      LICHESS_COOLDOWN_KEY,
+      String(Date.now() + clamped * 1000),
+    );
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function clearLichessCooldown(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(LICHESS_COOLDOWN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function isRateLimitError(err: unknown): boolean {
+  if (err instanceof ApiError && err.status === 429) return true;
+  if (err instanceof Error && /\b429\b|rate[- ]limit/i.test(err.message)) {
+    return true;
+  }
+  return false;
+}
+
+function computeBrowserTpr(
+  games: SyncedLichessGame[],
+  fallbackRating: number | null,
+): number | null {
+  const oppRatings: number[] = [];
+  let score = 0;
+  for (const g of games) {
+    if (g.opponent_rating && g.opponent_rating >= 800) {
+      oppRatings.push(g.opponent_rating);
+      if (g.result_for_user === "win") score += 1;
+      else if (g.result_for_user === "draw") score += 0.5;
+    }
+  }
+  if (oppRatings.length === 0) return fallbackRating;
+  const avgOpp = oppRatings.reduce((a, b) => a + b, 0) / oppRatings.length;
+  const pct = Math.max(0.08, Math.min(0.92, score / oppRatings.length));
+  const dp = -400 * Math.log10(1 / pct - 1);
+  return Math.round(avgOpp + dp);
+}
+
 /**
- * Syncs a user's live Lichess profile & recent games, and also auto-imports up to 3
- * of their public Lichess studies if not yet imported so mistakes & openings derive dynamically.
+ * Direct browser-IP fallback using Lichess's public CORS-enabled API.
+ * Keeps sync working when the backend's shared cloud IP hits Lichess HTTP 429.
+ */
+async function fetchLichessDirectFromBrowser(
+  username: string,
+  maxGames = 15,
+): Promise<Omit<LichessSyncPayload, "synced_at">> {
+  const enc = encodeURIComponent(username);
+  const userResp = await fetch(`${LICHESS_PUBLIC_BASE}/api/user/${enc}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (userResp.status === 404) {
+    throw new Error(`Lichess user '${username}' not found.`);
+  }
+  if (userResp.status === 429) {
+    const retryHdr = userResp.headers.get("Retry-After");
+    const parsed = retryHdr ? Number.parseInt(retryHdr, 10) : NaN;
+    const waitSec = Number.isFinite(parsed) && parsed > 0 ? parsed : 90;
+    setLichessCooldownSec(waitSec);
+    throw new Error(
+      `Lichess rate limit reached — paused for ${waitSec}s (using cached data).`,
+    );
+  }
+  if (!userResp.ok) {
+    throw new Error(`Lichess profile API returned HTTP ${userResp.status}.`);
+  }
+
+  const profile = (await userResp.json()) as {
+    username?: string;
+    url?: string;
+    count?: { all?: number; win?: number; loss?: number; draw?: number };
+    perfs?: Record<string, { games?: number; rating?: number; prog?: number; prov?: boolean }>;
+  };
+  const extractPerf = (key: string): PerfStat => {
+    const raw = profile.perfs?.[key] ?? {};
+    return {
+      games: Number(raw.games ?? 0),
+      rating: typeof raw.rating === "number" ? raw.rating : null,
+      prog: Number(raw.prog ?? 0),
+      prov: Boolean(raw.prov),
+    };
+  };
+
+  const canonical = profile.username || username;
+  const rapid = extractPerf("rapid");
+  const classical = extractPerf("classical");
+  const blitz = extractPerf("blitz");
+  const puzzle = extractPerf("puzzle");
+
+  const recentGames: SyncedLichessGame[] = [];
+  const openingBuckets = new Map<
+    string,
+    { eco: string; name: string; color: "white" | "black"; games: number; wins: number; draws: number; losses: number }
+  >();
+  let analyzedCount = 0;
+  let totalBlunders = 0;
+
+  try {
+    const gamesResp = await fetch(
+      `${LICHESS_PUBLIC_BASE}/api/games/user/${encodeURIComponent(canonical)}?max=${maxGames}&pgnInJson=true&opening=true&evals=true&literate=true`,
+      { headers: { Accept: "application/x-ndjson" } },
+    );
+    if (gamesResp.status === 429) {
+      setLichessCooldownSec(90);
+    } else if (gamesResp.ok) {
+      const text = await gamesResp.text();
+      const lowerTarget = canonical.toLowerCase();
+      for (const line of text.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const g = JSON.parse(trimmed) as {
+            id?: string;
+            speed?: string;
+            rated?: boolean;
+            status?: string;
+            winner?: string;
+            createdAt?: number;
+            pgn?: string;
+            opening?: { eco?: string; name?: string };
+            players?: {
+              white?: {
+                user?: { name?: string };
+                aiLevel?: number;
+                rating?: number;
+                analysis?: { inaccuracy?: number; mistake?: number; blunder?: number; acpl?: number };
+              };
+              black?: {
+                user?: { name?: string };
+                aiLevel?: number;
+                rating?: number;
+                analysis?: { inaccuracy?: number; mistake?: number; blunder?: number; acpl?: number };
+              };
+            };
+          };
+          if (!g.id) continue;
+          const wInfo = g.players?.white ?? {};
+          const bInfo = g.players?.black ?? {};
+          const wName =
+            wInfo.user?.name ??
+            (wInfo.aiLevel ? `Stockfish Lv.${wInfo.aiLevel}` : "Anonymous");
+          const bName =
+            bInfo.user?.name ??
+            (bInfo.aiLevel ? `Stockfish Lv.${bInfo.aiLevel}` : "Anonymous");
+          const isWhite = wName.toLowerCase() === lowerTarget;
+          const userColor: "white" | "black" = isWhite ? "white" : "black";
+          const mine = isWhite ? wInfo : bInfo;
+          const opp = isWhite ? bInfo : wInfo;
+          const oppName = isWhite ? bName : wName;
+          const resultForUser: "win" | "loss" | "draw" =
+            !g.winner
+              ? "draw"
+              : g.winner === userColor
+                ? "win"
+                : "loss";
+          const analysis = mine.analysis ?? {};
+          if (typeof analysis.blunder === "number") {
+            analyzedCount += 1;
+            totalBlunders += analysis.blunder;
+          }
+          const eco = g.opening?.eco;
+          const opName = g.opening?.name;
+          if (eco && opName) {
+            const key = `${eco}::${opName}::${userColor}`;
+            const cur = openingBuckets.get(key) ?? {
+              eco,
+              name: opName,
+              color: userColor,
+              games: 0,
+              wins: 0,
+              draws: 0,
+              losses: 0,
+            };
+            cur.games += 1;
+            if (resultForUser === "win") cur.wins += 1;
+            else if (resultForUser === "draw") cur.draws += 1;
+            else cur.losses += 1;
+            openingBuckets.set(key, cur);
+          }
+          recentGames.push({
+            id: g.id,
+            url: `${LICHESS_PUBLIC_BASE}/${g.id}`,
+            speed: g.speed || "rapid",
+            rated: Boolean(g.rated),
+            status: g.status || "finished",
+            user_color: userColor,
+            result_for_user: resultForUser,
+            user_rating: mine.rating ?? null,
+            opponent_name: oppName,
+            opponent_rating: opp.rating ?? null,
+            eco: eco ?? null,
+            opening_name: opName ?? null,
+            created_at: Number(g.createdAt ?? 0),
+            pgn: g.pgn ?? null,
+            inaccuracies: analysis.inaccuracy ?? null,
+            mistakes: analysis.mistake ?? null,
+            blunders: analysis.blunder ?? null,
+            acpl: analysis.acpl ?? null,
+          });
+        } catch {
+          // skip malformed ndjson line
+        }
+      }
+    }
+  } catch {
+    // Profile still succeeded; games fetch is best-effort
+  }
+
+  const topOpenings: OpeningAggregate[] = Array.from(openingBuckets.values())
+    .sort((a, b) => b.games - a.games)
+    .slice(0, 6)
+    .map((b) => ({
+      eco: b.eco,
+      name: b.name,
+      color: b.color,
+      games: b.games,
+      wins: b.wins,
+      draws: b.draws,
+      losses: b.losses,
+      win_rate: Math.round(((b.wins + 0.5 * b.draws) / Math.max(1, b.games)) * 100),
+    }));
+
+  const primaryRating = rapid.rating ?? classical.rating ?? blitz.rating;
+  return {
+    username: canonical,
+    profile_url: profile.url || `${LICHESS_PUBLIC_BASE}/@/${canonical}`,
+    total_games: Number(profile.count?.all ?? 0),
+    wins: Number(profile.count?.win ?? 0),
+    losses: Number(profile.count?.loss ?? 0),
+    draws: Number(profile.count?.draw ?? 0),
+    rapid,
+    classical,
+    blitz,
+    puzzle,
+    internal_tpr: computeBrowserTpr(recentGames, primaryRating),
+    blunder_rate_per_game:
+      analyzedCount > 0 ? Math.round((totalBlunders / analyzedCount) * 100) / 100 : null,
+    recent_games: recentGames,
+    top_openings: topOpenings,
+  };
+}
+
+/**
+ * Syncs a user's live Lichess profile & recent games with deduplication, 429 cooldown,
+ * and automatic browser-IP fallback when the shared backend egress IP is rate-limited.
  */
 export async function runLiveLichessSync(
   username: string,
+  options?: { force?: boolean },
 ): Promise<LichessSyncPayload> {
   const clean = username.trim();
   if (!clean) {
     throw new Error("Configure your Lichess username first.");
   }
 
-  const res = await apiFetch<Omit<LichessSyncPayload, "synced_at">>(
-    `/lichess/sync/${encodeURIComponent(clean)}?max_games=15`,
-  );
-  const payload: LichessSyncPayload = {
-    ...res,
-    synced_at: new Date().toISOString(),
-  };
-
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(SYNC_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore storage quota
+  const remaining = getLichessCooldownRemainingSec();
+  if (remaining > 0) {
+    const cached = loadCachedLichessSync();
+    if (
+      !options?.force &&
+      cached &&
+      cached.username.toLowerCase() === clean.toLowerCase()
+    ) {
+      return cached;
     }
+    throw new Error(
+      `Lichess rate limit active — retry in ${remaining}s (using cached data).`,
+    );
   }
 
-  // Also sync public studies for this handle so annotated mistakes & repertoire lines populate dynamically.
-  try {
-    const studyList = await apiFetch<LichessUserStudiesResponse>(
-      `/studies/lichess/user/${encodeURIComponent(clean)}`,
-    );
-    const existing = loadStoredStudies();
-    const existingIds = new Set(
-      existing.map((s) => s.lichess_study_id).filter(Boolean),
-    );
-    const toFetch = studyList.studies
-      .filter((st) => !existingIds.has(st.id))
-      .slice(0, 3);
+  if (inFlightLichessSync) {
+    return inFlightLichessSync;
+  }
 
-    if (toFetch.length > 0) {
-      const newlyImported: StoredStudy[] = [];
-      for (const summary of toFetch) {
-        try {
+  inFlightLichessSync = (async () => {
+    let res: Omit<LichessSyncPayload, "synced_at">;
+    try {
+      res = await apiFetch<Omit<LichessSyncPayload, "synced_at">>(
+        `/lichess/sync/${encodeURIComponent(clean)}?max_games=15`,
+      );
+    } catch (err) {
+      if (isRateLimitError(err)) {
+        res = await fetchLichessDirectFromBrowser(clean, 15);
+      } else {
+        throw err;
+      }
+    }
+
+    clearLichessCooldown();
+    const payload: LichessSyncPayload = {
+      ...res,
+      synced_at: new Date().toISOString(),
+    };
+
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(SYNC_KEY, JSON.stringify(payload));
+      } catch {
+        // ignore storage quota
+      }
+    }
+
+    // Only auto-fetch 1 public study on first-time empty setup to avoid bursting Lichess API limits.
+    if (loadStoredStudies().length === 0) {
+      try {
+        const studyList = await apiFetch<LichessUserStudiesResponse>(
+          `/studies/lichess/user/${encodeURIComponent(clean)}`,
+        );
+        const first = studyList.studies[0];
+        if (first) {
           const imported = await apiFetch<ImportedStudyData>(
             "/studies/lichess/fetch",
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                study_id_or_url: summary.id,
+                study_id_or_url: first.id,
                 relation: "own",
               }),
             },
@@ -489,32 +782,34 @@ export async function runLiveLichessSync(
           const nonBlankChapters = imported.chapters.filter(
             (ch) => !isBlankStudyChapter(ch),
           );
-          if (nonBlankChapters.length === 0) continue;
-          newlyImported.push({
-            ...imported,
-            chapters: nonBlankChapters,
-            local_id: imported.lichess_study_id || summary.id,
-            imported_at: new Date().toISOString(),
-          });
-        } catch {
-          // Skip individual study if private or empty
+          if (nonBlankChapters.length > 0) {
+            persistStoredStudies([
+              {
+                ...imported,
+                chapters: nonBlankChapters,
+                local_id: imported.lichess_study_id || first.id,
+                imported_at: new Date().toISOString(),
+              },
+            ]);
+          }
         }
-      }
-      if (newlyImported.length > 0) {
-        persistStoredStudies([...newlyImported, ...existing]);
+      } catch {
+        // Study auto-fetch is best-effort
       }
     }
-  } catch {
-    // Study auto-fetch is best-effort
-  }
 
-  if (typeof window !== "undefined") {
-    saveSyncHealth({ status: "ok", updatedAt: payload.synced_at });
-    window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: payload }));
-    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
-    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
-  }
-  return payload;
+    if (typeof window !== "undefined") {
+      saveSyncHealth({ status: "ok", updatedAt: payload.synced_at });
+      window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: payload }));
+      window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+      window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    }
+    return payload;
+  })().finally(() => {
+    inFlightLichessSync = null;
+  });
+
+  return inFlightLichessSync;
 }
 
 export function loadOtbConfig(): OtbRatingConfig {
