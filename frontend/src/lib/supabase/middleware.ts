@@ -38,6 +38,20 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
+  const isGuestDemoRoute =
+    path === "/studio" || path.startsWith("/studio/") || path === "/prep" || path.startsWith("/prep/");
+  const wantsDemoParam = request.nextUrl.searchParams.get("demo") === "1";
+  const hasDemoCookie = request.cookies.get("vyuham_guest_demo")?.value === "1";
+
+  if (!user && isGuestDemoRoute && (wantsDemoParam || hasDemoCookie)) {
+    if (wantsDemoParam && !hasDemoCookie) {
+      response.cookies.set("vyuham_guest_demo", "1", {
+        path: "/",
+        sameSite: "lax",
+      });
+    }
+    return response;
+  }
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();

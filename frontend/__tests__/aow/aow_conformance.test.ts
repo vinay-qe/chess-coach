@@ -11,6 +11,11 @@ import {
   validateManifest,
   validateNetwork,
 } from "../../public/runtime/runtime.js";
+import {
+  ACTION_CATALOG,
+  createSiteActions,
+  stripPrivateTokens,
+} from "../../public/site-actions.js";
 
 const FRONTEND_ROOT = path.resolve(import.meta.dirname, "../..");
 const PUBLIC_ROOT = path.join(FRONTEND_ROOT, "public");
@@ -233,5 +238,144 @@ describe("Task AOW-1 & AOW-2 — Open Agentic Web MVP Profile 0.3 Conformance", 
     assert.equal(byokErr.ok, false);
     assert.equal(byokErr.answer.includes("otari_live_secret_5678"), false);
     assert.equal(byokErr.answer.includes("[REDACTED]"), true);
+  });
+
+  it("exposes all 6 site actions matching agent-manifest.json with strict token scrubbing and spoiler guard", async () => {
+    const manifest = readJson("agent-manifest.json");
+    const declared = (manifest.actions as { agentTools: string[] }).agentTools;
+    const catalogNames = ACTION_CATALOG.map((entry) => entry.name);
+    assert.deepEqual(catalogNames, declared);
+
+    const fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature123456";
+    const scrubbed = stripPrivateTokens({
+      ok: true,
+      supabase_token: "sup_tok_123",
+      lichess_token: "lip_secret999999",
+      byok_api_key: "otk_secret_123456",
+      note: `Header Bearer abcdefgh123456 jwt=${fakeJwt} tok=lip_abcdefgh123456`,
+    }) as Record<string, unknown>;
+    assert.equal("supabase_token" in scrubbed, false);
+    assert.equal("lichess_token" in scrubbed, false);
+    assert.equal("byok_api_key" in scrubbed, false);
+    assert.equal(String(scrubbed.note).includes(fakeJwt), false);
+    assert.equal(String(scrubbed.note).includes("lip_abcdefgh123456"), false);
+    assert.equal(String(scrubbed.note).includes("abcdefgh123456"), false);
+
+    const actions = createSiteActions({
+      getMistakeQueue: async () => ({
+        total: 2,
+        supabase_token: "should_be_stripped",
+        items: [
+          {
+            id: "m1",
+            solved: false,
+            bestMove: "Nh7",
+            bestMoveSan: "Nh7",
+            bestMoveUci: "f6h7",
+            topContinuation: "Nh7 Bg2",
+            playedMove: "Bxa2",
+          },
+          {
+            id: "m2",
+            solved: true,
+            bestMove: "Nf3",
+            playedMove: "Qh5",
+          },
+        ],
+      }),
+    });
+
+    const queueRes = (await actions.website_get_mistake_queue({})) as {
+      supabase_token?: string;
+      items: Array<Record<string, unknown>>;
+    };
+    assert.equal("supabase_token" in queueRes, false);
+    assert.equal("bestMove" in queueRes.items[0], false);
+    assert.equal("bestMoveSan" in queueRes.items[0], false);
+    assert.equal("bestMoveUci" in queueRes.items[0], false);
+    assert.equal("topContinuation" in queueRes.items[0], false);
+    assert.equal(queueRes.items[1].bestMove, "Nf3");
+  });
+
+  it("sends BYOK keys exclusively to the configured LLM router and never to FastAPI or Supabase", async () => {
+    const manifest = readJson("agent-manifest.json");
+    const network = readJson("vyuham_coach.network.json");
+    const syntheticKey = "otk_test_isolation_9876";
+    const outboundCalls: Array<{ url: string; auth: string }> = [];
+    let turn = 0;
+
+    const spyFetch = async (url: string, init?: { headers?: Record<string, string> }) => {
+      outboundCalls.push({
+        url,
+        auth: init?.headers?.Authorization ?? "",
+      });
+      if (url.endsWith("agent-manifest.json")) {
+        return { ok: true, status: 200, json: async () => manifest, text: async () => "" };
+      }
+      if (url.endsWith("vyuham_coach.network.json")) {
+        return { ok: true, status: 200, json: async () => network, text: async () => "" };
+      }
+      turn += 1;
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      id: "call_1",
+                      type: "function",
+                      function: { name: "website_evaluate_fen", arguments: JSON.stringify({ fen: "startpos" }) },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          text: async () => "",
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { role: "assistant", content: "Position looks balanced." } }],
+        }),
+        text: async () => "",
+      };
+    };
+
+    const runtime = new VyuhamAgentRuntime({
+      originUrl: "https://vyuham.example",
+      fetchImpl: spyFetch,
+      siteActions: {
+        website_evaluate_fen: async () => ({ ok: true, depth: 8, score: { cp: 20 } }),
+      },
+    });
+    const traceEvents: unknown[] = [];
+    const res = await runtime.run({
+      prompt: "Evaluate position",
+      byok: { apiKey: syntheticKey },
+      onTrace: (e: unknown) => traceEvents.push(e),
+    });
+
+    assert.equal(res.ok, true);
+    const keyCalls = outboundCalls.filter((c) => c.auth.includes(syntheticKey));
+    assert.ok(keyCalls.length >= 1, "Expected BYOK key to be sent to LLM router");
+    for (const call of keyCalls) {
+      assert.equal(
+        call.url,
+        "https://api.otari.ai/api/v1/chat/completions",
+        `BYOK key sent to unexpected URL: ${call.url}`,
+      );
+      assert.equal(call.url.includes("/api/v1/me"), false);
+      assert.equal(call.url.includes("supabase"), false);
+    }
+    assert.equal(JSON.stringify(traceEvents).includes(syntheticKey), false);
+    assert.equal(JSON.stringify(res).includes(syntheticKey), false);
   });
 });

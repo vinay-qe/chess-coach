@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
+import { AgentDrawer } from "@/components/aow/AgentDrawer";
+import { enableGuestDemoCookie } from "@/lib/aow/byokStorage";
 
 type Mode = "signin" | "signup" | "forgot";
 type Banner = { kind: "error" | "success" | "info"; text: string } | null;
@@ -51,6 +53,7 @@ export default function LoginPage() {
   const [banner, setBanner] = useState<Banner>(null);
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
+  const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -426,12 +429,39 @@ export default function LoginPage() {
               </button>
             )}
           </div>
+          <div className="mt-5 border-t border-stone-200 pt-4">
+            <p className="mb-2 text-center text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+              Open Agentic Web · No Login Required
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                id="guest-demo-btn"
+                type="button"
+                onClick={() => {
+                  enableGuestDemoCookie();
+                  router.push("/studio?demo=1");
+                }}
+                className="flex cursor-pointer items-center justify-center rounded-xl border border-amber-500/50 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+              >
+                Launch Guest Demo
+              </button>
+              <button
+                id="login-agent-drawer-btn"
+                type="button"
+                onClick={() => setAgentDrawerOpen(true)}
+                className="flex cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-slate-900 px-3 py-2 text-xs font-semibold text-amber-400 transition-colors hover:bg-slate-800"
+              >
+                Open AI Agent Coach
+              </button>
+            </div>
+          </div>
         </div>
         <footer className="mt-8 text-center text-[11px] text-stone-400">
           Vyuham Chess ·{" "}
           <span className="uppercase tracking-widest">Structured Chess Mastery</span>
         </footer>
       </main>
+      <AgentDrawer open={agentDrawerOpen} onClose={() => setAgentDrawerOpen(false)} />
     </div>
   );
 }

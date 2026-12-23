@@ -7,6 +7,8 @@ import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { ImportScanModal } from "@/components/modals/ImportScanModal";
 import { CommandSearchModal } from "@/components/shell/CommandSearchModal";
+import { AgentDrawer } from "@/components/aow/AgentDrawer";
+import { mountVyuhamSiteActionsBridge } from "@/lib/aow/siteActionsBridge";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
 import {
@@ -145,10 +147,17 @@ export function AppShell({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
   const [queueSummary, setQueueSummary] = useState<{
     pendingCount: number;
     state: SyncStateKind;
   }>({ pendingCount: 0, state: "committed" });
+
+  useEffect(() => {
+    mountVyuhamSiteActionsBridge({
+      onNavigate: (href) => router.push(href),
+    });
+  }, [router]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -885,6 +894,25 @@ export function AppShell({
                 </kbd>
               </button>
 
+              <button
+                id="agent-drawer-btn"
+                data-testid="agent-drawer-btn"
+                type="button"
+                onClick={() => setAgentDrawerOpen(true)}
+                title="Open AI Agent Coach (Open Agentic Web / BYOK)"
+                aria-label="Open AI Agent Coach"
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  isDark
+                    ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                    : "border-indigo-300 bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
+                }`}
+              >
+                <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v3m0 12v3M3 12h3m12 0h3M6.3 6.3l2.1 2.1m7.2 7.2 2.1 2.1m0-11.4-2.1 2.1m-7.2 7.2-2.1 2.1" />
+                </svg>
+                <span>Agent</span>
+              </button>
+
               {queueSummary.pendingCount > 0 && (
                 <span
                   title="Offline mutations staged locally in IndexedDB and queued for FIFO replay on reconnect."
@@ -1408,6 +1436,10 @@ export function AppShell({
         defaultPlayerName={lichessHandle || displayName}
       />
       <CommandSearchModal open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
+      <AgentDrawer
+        open={agentDrawerOpen}
+        onClose={() => setAgentDrawerOpen(false)}
+      />
     </div>
   );
 }
