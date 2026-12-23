@@ -1001,7 +1001,7 @@ export default function StudiesPage() {
       breadcrumb="Studies"
       subBreadcrumb={currentStudy ? `${currentStudy.name} · ${currentChapter?.name ?? ""}` : "Notebooks & Repertoire"}
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2.5">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2">
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
           data-testid="studies-hero"
@@ -1395,7 +1395,7 @@ export default function StudiesPage() {
             </div>
           </section>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {/* Compact Study Switcher, Chapter Pills & Actions Toolbar */}
             <section
               data-testid="studies-compact-toolbar"
@@ -1635,261 +1635,273 @@ export default function StudiesPage() {
               data-testid="studies-workspace-grid"
               className={`grid items-start gap-4 lg:grid-cols-12 xl:items-stretch xl:overflow-hidden ${
                 postImportNotice
-                  ? "xl:h-[calc(100dvh-256px)]"
-                  : "xl:h-[calc(100dvh-184px)]"
+                  ? "xl:h-[calc(100dvh-252px)]"
+                  : "xl:h-[calc(100dvh-180px)]"
               }`}
             >
               {/* Left: Board Stage */}
               <section
                 data-testid="studies-board-section"
-                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-7 xl:h-full xl:overflow-hidden"
+                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-3.5 lg:col-span-7 xl:h-full xl:overflow-hidden"
               >
                 <div className="flex flex-1 flex-col justify-center">
-                  {/* Top Mode & Sides Bar */}
-                  <div className="mx-auto mb-2.5 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
-                    <div
-                      role="tablist"
-                      aria-label="Study training mode"
-                      className="inline-flex rounded-xl bg-[#0F172A] p-1"
-                    >
-                      <button
-                        id="mode-learn-btn"
-                        role="tab"
-                        type="button"
-                        aria-selected={mode === "learn"}
-                        onClick={() => {
-                          setMode("learn");
-                          setHintSquare(null);
-                          setDrillFeedback(null);
-                        }}
-                        className={`rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
-                          mode === "learn"
-                            ? "bg-[#1E293B] text-[#F8FAFC] shadow-xs"
-                            : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                        }`}
-                      >
-                        Study Lesson
-                      </button>
-                      <button
-                        id="mode-drill-btn"
-                        role="tab"
-                        type="button"
-                        aria-selected={mode === "drill"}
-                        onClick={() =>
-                          startDrillLine(currentChapter, mainlineIds, drillSides)
-                        }
-                        className={`rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
-                          mode === "drill"
-                            ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
-                            : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                        }`}
-                      >
-                        Memory Drill
-                      </button>
-                    </div>
-
-                    {mode === "drill" ? (
-                      <div className="inline-flex rounded-xl bg-[#0F172A] p-0.5 text-xs">
-                        {(
-                          [
-                            { id: "both", label: "Both sides" },
-                            { id: "white", label: "White" },
-                            { id: "black", label: "Black" },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            id={`drill-side-${opt.id}`}
-                            type="button"
-                            onClick={() =>
-                              startDrillLine(
-                                currentChapter,
-                                drillLineIds,
-                                opt.id,
-                              )
-                            }
-                            className={`rounded-lg px-2.5 py-1 font-semibold transition-all ${
-                              drillSides === opt.id
-                                ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
-                                : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="rounded-full bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0]">
-                        {boardDerived.statusText}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Visual Drill Progress Meter */}
-                  {mode === "drill" && (
-                    <div className="mx-auto mb-2.5 w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
-                      <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#94A3B8]">
-                        <span>
-                          Move {drillStep} of {Math.max(0, drillLineIds.length - 1)}
-                        </span>
-                        <span className="text-[#FBBF24]">{drillPct}%</span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
-                        <div
-                          className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
-                          style={{ width: `${drillPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Framed 8x8 Chessground */}
                   <div
-                    data-testid="studies-board-wrap"
-                    className="relative mx-auto w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]"
+                    data-testid="studies-board-column"
+                    className={`mx-auto flex w-full max-w-[560px] flex-col ${
+                      mode === "drill"
+                        ? "xl:max-w-[clamp(280px,calc(100dvh-348px),490px)]"
+                        : "xl:max-w-[clamp(300px,calc(100dvh-316px),520px)]"
+                    }`}
                   >
-                    <ChessgroundBoard
-                      fen={activeFen}
-                      orientation={orientation}
-                      turnColor={boardDerived.turnColor}
-                      dests={boardDerived.dests}
-                      lastMove={lastMove}
-                      inCheck={boardDerived.inCheck}
-                      theme={boardTheme}
-                      autoShapes={autoShapes}
-                      clearShapesToken={clearShapesToken}
-                      syncToken={syncToken}
-                      onMove={handleBoardMove}
-                    />
-
-                    {pendingPromotion && (
+                    {/* Top Mode & Sides Bar */}
+                    <div className="mb-2 flex w-full flex-nowrap items-center justify-between gap-2">
                       <div
-                        role="dialog"
-                        aria-label="Choose promotion piece"
-                        className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/55 p-4 backdrop-blur-xs"
+                        role="tablist"
+                        aria-label="Study training mode"
+                        className="inline-flex shrink-0 rounded-xl bg-[#0F172A] p-1"
                       >
-                        <div className="w-full max-w-xs rounded-2xl bg-[#1E293B] p-5 shadow-2xl">
-                          <p className="mb-3 text-center text-sm font-bold text-[#F8FAFC]">
-                            Promote pawn
-                          </p>
-                          <div className="grid grid-cols-2 gap-2">
-                            {PROMOTION_CHOICES.map((choice) => (
-                              <button
-                                key={choice.piece}
-                                type="button"
-                                onClick={() =>
-                                  applyStudyBoardMove(
-                                    pendingPromotion.orig,
-                                    pendingPromotion.dest,
-                                    choice.piece,
-                                  )
-                                }
-                                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A]/80 px-3 py-2.5 text-sm font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-emerald-500/15 hover:ring-emerald-500"
-                              >
-                                <span>{choice.glyph}</span>
-                                {choice.label}
-                              </button>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPendingPromotion(null);
-                              setSyncToken((t) => t + 1);
-                            }}
-                            className="mt-3 w-full py-1 text-xs font-medium text-[#94A3B8]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
+                        <button
+                          id="mode-learn-btn"
+                          role="tab"
+                          type="button"
+                          aria-selected={mode === "learn"}
+                          onClick={() => {
+                            setMode("learn");
+                            setHintSquare(null);
+                            setDrillFeedback(null);
+                          }}
+                          className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
+                            mode === "learn"
+                              ? "bg-[#1E293B] text-[#F8FAFC] shadow-xs"
+                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                          }`}
+                        >
+                          Study Lesson
+                        </button>
+                        <button
+                          id="mode-drill-btn"
+                          role="tab"
+                          type="button"
+                          aria-selected={mode === "drill"}
+                          onClick={() =>
+                            startDrillLine(currentChapter, mainlineIds, drillSides)
+                          }
+                          className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
+                            mode === "drill"
+                              ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
+                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                          }`}
+                        >
+                          Memory Drill
+                        </button>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Bottom Controls: Geometric Dock in Learn Mode / Coaching Drill Actions in Drill Mode */}
-                  <div className="mx-auto w-full max-w-[560px] xl:max-w-[clamp(300px,calc(100dvh-356px),500px)]">
-                    {mode === "learn" ? (
-                      <BoardDock
-                        canBack={Boolean(currentNode?.parent_id)}
-                        canForward={Boolean(currentNode?.children[0])}
-                        onFirst={() => setActiveNodeId(currentChapter.root_id)}
-                        onPrev={() => {
-                          if (currentNode?.parent_id) {
-                            setActiveNodeId(currentNode.parent_id);
-                          }
-                        }}
-                        onNext={() => {
-                          if (currentNode?.children[0]) {
-                            setActiveNodeId(currentNode.children[0]);
-                          }
-                        }}
-                        onLast={() => {
-                          const line = buildLineFromNode(
-                            currentChapter.nodes,
-                            activeNodeId,
-                          );
-                          setActiveNodeId(line[line.length - 1] ?? activeNodeId);
-                        }}
-                        onFlip={() =>
-                          setOrientation((o) =>
-                            o === "white" ? "black" : "white",
-                          )
-                        }
-                        onClearArrows={() => setClearShapesToken((t) => t + 1)}
-                        theme={boardTheme}
-                        onSelectTheme={setBoardTheme}
-                      />
-                    ) : (
-                      <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-3 py-2">
-                        <div className="flex items-center gap-2">
-                          <button
-                            id="drill-hint-btn"
-                            type="button"
-                            disabled={drillStep >= drillLineIds.length - 1}
-                            onClick={giveDrillHint}
-                            className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-[#334155] hover:bg-[#0F172A]/80 disabled:opacity-40"
-                          >
-                            Hint
-                          </button>
-                          <button
-                            id="drill-reveal-btn"
-                            type="button"
-                            disabled={drillStep >= drillLineIds.length - 1}
-                            onClick={revealDrillMove}
-                            className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-[#334155] hover:bg-[#0F172A]/80 disabled:opacity-40"
-                          >
-                            Show Move
-                          </button>
+                      {mode === "drill" ? (
+                        <div className="inline-flex shrink-0 rounded-xl bg-[#0F172A] p-0.5 text-xs">
+                          {(
+                            [
+                              { id: "both", label: "Both sides" },
+                              { id: "white", label: "White" },
+                              { id: "black", label: "Black" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              id={`drill-side-${opt.id}`}
+                              type="button"
+                              onClick={() =>
+                                startDrillLine(
+                                  currentChapter,
+                                  drillLineIds,
+                                  opt.id,
+                                )
+                              }
+                              className={`whitespace-nowrap rounded-lg px-2.5 py-1 font-semibold transition-all ${
+                                drillSides === opt.id
+                                  ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
+                                  : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOrientation((o) =>
-                                o === "white" ? "black" : "white",
-                              )
-                            }
-                            className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#334155]"
-                          >
-                            Flip
-                          </button>
-                          <button
-                            id="drill-restart-btn"
-                            type="button"
-                            onClick={() =>
-                              startDrillLine(
-                                currentChapter,
-                                drillLineIds,
-                                drillSides,
-                              )
-                            }
-                            className="rounded-xl bg-[#0B0F1A] px-3.5 py-1.5 text-xs font-semibold text-white ring-1 ring-[#334155] hover:bg-[#334155]"
-                          >
-                            Restart
-                          </button>
+                      ) : (
+                        <span
+                          data-testid="studies-turn-badge"
+                          className="shrink-0 whitespace-nowrap rounded-full bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0]"
+                        >
+                          {boardDerived.statusText}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Visual Drill Progress Meter */}
+                    {mode === "drill" && (
+                      <div className="mb-2 w-full">
+                        <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#94A3B8]">
+                          <span>
+                            Move {drillStep} of {Math.max(0, drillLineIds.length - 1)}
+                          </span>
+                          <span className="text-[#FBBF24]">{drillPct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                          <div
+                            className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
+                            style={{ width: `${drillPct}%` }}
+                          />
                         </div>
                       </div>
                     )}
+
+                    {/* Framed 8x8 Chessground */}
+                    <div
+                      data-testid="studies-board-wrap"
+                      className="relative aspect-square w-full"
+                    >
+                      <ChessgroundBoard
+                        fen={activeFen}
+                        orientation={orientation}
+                        turnColor={boardDerived.turnColor}
+                        dests={boardDerived.dests}
+                        lastMove={lastMove}
+                        inCheck={boardDerived.inCheck}
+                        theme={boardTheme}
+                        autoShapes={autoShapes}
+                        clearShapesToken={clearShapesToken}
+                        syncToken={syncToken}
+                        onMove={handleBoardMove}
+                      />
+
+                      {pendingPromotion && (
+                        <div
+                          role="dialog"
+                          aria-label="Choose promotion piece"
+                          className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-slate-950/55 p-4 backdrop-blur-xs"
+                        >
+                          <div className="w-full max-w-xs rounded-2xl bg-[#1E293B] p-5 shadow-2xl">
+                            <p className="mb-3 text-center text-sm font-bold text-[#F8FAFC]">
+                              Promote pawn
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                              {PROMOTION_CHOICES.map((choice) => (
+                                <button
+                                  key={choice.piece}
+                                  type="button"
+                                  onClick={() =>
+                                    applyStudyBoardMove(
+                                      pendingPromotion.orig,
+                                      pendingPromotion.dest,
+                                      choice.piece,
+                                    )
+                                  }
+                                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A]/80 px-3 py-2.5 text-sm font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-emerald-500/15 hover:ring-emerald-500"
+                                >
+                                  <span>{choice.glyph}</span>
+                                  {choice.label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingPromotion(null);
+                                setSyncToken((t) => t + 1);
+                              }}
+                              className="mt-3 w-full py-1 text-xs font-medium text-[#94A3B8]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom Controls: Geometric Dock in Learn Mode / Coaching Drill Actions in Drill Mode */}
+                    <div className="w-full">
+                      {mode === "learn" ? (
+                        <BoardDock
+                          canBack={Boolean(currentNode?.parent_id)}
+                          canForward={Boolean(currentNode?.children[0])}
+                          onFirst={() => setActiveNodeId(currentChapter.root_id)}
+                          onPrev={() => {
+                            if (currentNode?.parent_id) {
+                              setActiveNodeId(currentNode.parent_id);
+                            }
+                          }}
+                          onNext={() => {
+                            if (currentNode?.children[0]) {
+                              setActiveNodeId(currentNode.children[0]);
+                            }
+                          }}
+                          onLast={() => {
+                            const line = buildLineFromNode(
+                              currentChapter.nodes,
+                              activeNodeId,
+                            );
+                            setActiveNodeId(line[line.length - 1] ?? activeNodeId);
+                          }}
+                          onFlip={() =>
+                            setOrientation((o) =>
+                              o === "white" ? "black" : "white",
+                            )
+                          }
+                          onClearArrows={() => setClearShapesToken((t) => t + 1)}
+                          theme={boardTheme}
+                          onSelectTheme={setBoardTheme}
+                        />
+                      ) : (
+                        <div className="mt-2 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-2.5 py-1.5">
+                          <div className="flex items-center gap-2">
+                            <button
+                              id="drill-hint-btn"
+                              type="button"
+                              disabled={drillStep >= drillLineIds.length - 1}
+                              onClick={giveDrillHint}
+                              className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-[#334155] hover:bg-[#0F172A]/80 disabled:opacity-40"
+                            >
+                              Hint
+                            </button>
+                            <button
+                              id="drill-reveal-btn"
+                              type="button"
+                              disabled={drillStep >= drillLineIds.length - 1}
+                              onClick={revealDrillMove}
+                              className="rounded-xl bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#E2E8F0] shadow-2xs ring-1 ring-[#334155] hover:bg-[#0F172A]/80 disabled:opacity-40"
+                            >
+                              Show Move
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOrientation((o) =>
+                                  o === "white" ? "black" : "white",
+                                )
+                              }
+                              className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#334155]"
+                            >
+                              Flip
+                            </button>
+                            <button
+                              id="drill-restart-btn"
+                              type="button"
+                              onClick={() =>
+                                startDrillLine(
+                                  currentChapter,
+                                  drillLineIds,
+                                  drillSides,
+                                )
+                              }
+                              className="rounded-xl bg-[#0B0F1A] px-3.5 py-1.5 text-xs font-semibold text-white ring-1 ring-[#334155] hover:bg-[#334155]"
+                            >
+                              Restart
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </section>

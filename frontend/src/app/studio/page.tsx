@@ -1294,11 +1294,6 @@ export default function StudioPage() {
     };
   }, [enrichedTimeline]);
 
-  const bottomColor: Color = orientation;
-  const bottomName = bottomColor === "white" ? meta.white : meta.black;
-  const bottomAdv =
-    bottomColor === "white" ? boardDerived.materialDiff : -boardDerived.materialDiff;
-
   const lastMove: [Key, Key] | undefined =
     currentSnap.from && currentSnap.to
       ? [currentSnap.from, currentSnap.to]
@@ -1771,15 +1766,18 @@ export default function StudioPage() {
 
             <div className="flex flex-1 flex-col justify-center">
               <div
-                data-testid="studio-board-wrap"
-                className="mx-auto flex w-full max-w-[min(100%,46vh)] items-stretch gap-2 sm:max-w-[540px] sm:gap-2.5 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]"
+                data-testid="studio-board-grid"
+                className="mx-auto grid w-full max-w-[min(100%,46vh)] grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 sm:max-w-[568px] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 xl:max-w-[clamp(380px,calc(100dvh-196px),586px)]"
               >
                 <EvalBar
                   score={activeEval}
                   orientation={orientation}
                   analyzing={sfAnalyzing}
                 />
-                <div className="relative min-w-0 flex-1">
+                <div
+                  data-testid="studio-board-wrap"
+                  className="relative aspect-square min-w-0 w-full"
+                >
                   <ChessgroundBoard
                     fen={currentSnap.fen}
                     orientation={orientation}
@@ -1826,38 +1824,26 @@ export default function StudioPage() {
                     </div>
                   )}
                 </div>
-              </div>
-
-              <div className="mx-auto mt-2 flex w-full max-w-[540px] items-center justify-between gap-2 pl-7 sm:pl-8 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
-                      bottomColor === "white"
-                        ? "bg-[#0F172A] text-[#F8FAFC] ring-1 ring-[#475569]"
-                        : "bg-[#0B0F1A] text-white"
-                    }`}
-                  >
-                    {bottomColor === "white" ? "W" : "B"}
-                  </span>
-                  <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
-                    {bottomName}
-                  </span>
-                  {bottomAdv > 0 && (
-                    <span className="shrink-0 rounded-full bg-[#F59E0B]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                      +{bottomAdv}
-                    </span>
-                  )}
+                <div aria-hidden="true" />
+                <div className="min-w-0 w-full">
+                  <BoardDock
+                    canBack={currentPly > 0}
+                    canForward={currentPly < timeline.length - 1}
+                    onFirst={() => setCurrentPly(0)}
+                    onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                    onNext={() =>
+                      setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
+                    }
+                    onLast={() => setCurrentPly(timeline.length - 1)}
+                    onFlip={() =>
+                      setOrientation((o) => (o === "white" ? "black" : "white"))
+                    }
+                    onClearArrows={() => setClearShapesToken((t) => t + 1)}
+                    onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
+                    theme={boardTheme}
+                    onSelectTheme={setBoardTheme}
+                  />
                 </div>
-
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                    boardDerived.inCheck
-                      ? "bg-rose-500/15 text-[#F87171]"
-                      : "bg-[#F59E0B]/12 text-[#FBBF24]"
-                  }`}
-                >
-                  {boardDerived.statusText}
-                </span>
               </div>
 
               {/* Mobile Horizontal Scrollable Move Strip */}
@@ -1895,26 +1881,6 @@ export default function StudioPage() {
                   })}
                 </div>
               )}
-
-              <div className="mx-auto w-full max-w-[540px] pl-7 sm:pl-8 xl:max-w-[clamp(350px,calc(100dvh-256px),548px)]">
-                <BoardDock
-                  canBack={currentPly > 0}
-                  canForward={currentPly < timeline.length - 1}
-                  onFirst={() => setCurrentPly(0)}
-                  onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                  onNext={() =>
-                    setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
-                  }
-                  onLast={() => setCurrentPly(timeline.length - 1)}
-                  onFlip={() =>
-                    setOrientation((o) => (o === "white" ? "black" : "white"))
-                  }
-                  onClearArrows={() => setClearShapesToken((t) => t + 1)}
-                  onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
-                  theme={boardTheme}
-                  onSelectTheme={setBoardTheme}
-                />
-              </div>
             </div>
 
             {/* Mobile Direct Load FEN/PGN Toggle */}
@@ -2025,6 +1991,16 @@ export default function StudioPage() {
                         OTB
                       </span>
                     )}
+                    <span
+                      data-testid="studio-turn-badge"
+                      className={`ml-auto shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                        boardDerived.inCheck
+                          ? "bg-rose-500/15 text-[#F87171]"
+                          : "bg-[#F59E0B]/12 text-[#FBBF24]"
+                      }`}
+                    >
+                      {boardDerived.statusText}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-[11px] text-[#94A3B8]">

@@ -36,17 +36,20 @@ export function BoardDock({
   onSelectTheme,
 }: BoardDockProps) {
   const navBtn =
-    "inline-flex h-8 w-9 items-center justify-center text-[#E2E8F0] transition-colors hover:bg-[#334155] hover:text-[#FBBF24] active:bg-[#475569] disabled:pointer-events-none disabled:opacity-30";
+    "flex h-8 w-full items-center justify-center text-[#E2E8F0] transition-colors hover:bg-[#334155] hover:text-[#FBBF24] active:bg-[#475569] disabled:pointer-events-none disabled:opacity-30";
   const iconBtn =
     "inline-flex h-8 w-8 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC] disabled:pointer-events-none disabled:opacity-30";
 
   return (
     <div
       data-testid="board-dock"
-      className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-3 py-2"
+      className="mt-2 flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-slate-900/80 px-2.5 py-1.5 sm:flex-nowrap"
     >
       {/* Segmented Transport Controls */}
-      <div className="inline-flex items-center divide-x divide-[#334155] overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]">
+      <div
+        data-testid="board-dock-transport"
+        className="grid w-full grid-cols-4 divide-x divide-[#334155] overflow-hidden rounded-lg border border-[#334155] bg-[#1E293B] sm:w-auto sm:min-w-[136px] sm:flex-1"
+      >
         <button
           id="ply-first-btn"
           type="button"
@@ -104,7 +107,7 @@ export function BoardDock({
       </div>
 
       {/* Board Utility Actions & Palette Swatches */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:justify-end">
         <button
           type="button"
           onClick={onFlip}
@@ -139,7 +142,7 @@ export function BoardDock({
           </button>
         )}
 
-        <div className="ml-1 flex items-center gap-1.5 border-l border-[#334155] pl-2.5">
+        <div className="ml-0.5 flex items-center gap-1.5 border-l border-[#334155] pl-2">
           {SWATCHES.map((sw) => (
             <button
               key={sw.id}
@@ -147,7 +150,7 @@ export function BoardDock({
               onClick={() => onSelectTheme(sw.id)}
               title={sw.label}
               aria-label={sw.label}
-              className={`h-4 w-4 rounded-full transition-transform ${sw.colorClass} ${
+              className={`h-3.5 w-3.5 rounded-full transition-transform ${sw.colorClass} ${
                 theme === sw.id
                   ? "scale-125 ring-2 ring-[#F59E0B] ring-offset-2 ring-offset-[#0F172A]"
                   : "opacity-65 hover:opacity-100"
