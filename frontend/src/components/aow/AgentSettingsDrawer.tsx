@@ -116,12 +116,12 @@ export function AgentSettingsDrawer({
       </div>
 
       {/* Form */}
-      <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-        <div className="space-y-4">
+      <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           {/* Privacy Guarantee Banner */}
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-100">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs leading-relaxed text-emerald-100">
             <p className="font-semibold text-emerald-300">Strict Browser-Local Isolation</p>
-            <p className="mt-1 text-[11px] text-emerald-100/90">
+            <p className="mt-0.5 text-[11px] text-emerald-100/90">
               Your API key is stored only in this browser&apos;s{" "}
               <code className="rounded bg-[#0F172A]/70 px-1 py-0.5 font-mono text-[10px]">
                 localStorage
@@ -132,7 +132,7 @@ export function AgentSettingsDrawer({
           </div>
 
           {/* Provider Selector */}
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-1.5">
             <legend className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
               LLM Router Provider
             </legend>
@@ -146,7 +146,7 @@ export function AgentSettingsDrawer({
                     type="button"
                     data-testid={`byok-provider-${pid}`}
                     onClick={() => handleSelectProvider(pid)}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left transition-colors ${
                       active
                         ? "border-[#F59E0B] bg-[#F59E0B]/12 text-[#F8FAFC]"
                         : "border-[#334155] bg-[#1E293B] text-[#CBD5E1] hover:border-[#475569]"
@@ -246,8 +246,8 @@ export function AgentSettingsDrawer({
           )}
         </div>
 
-        {/* Actions */}
-        <div className="mt-5 flex shrink-0 items-center justify-between gap-2 border-t border-[#334155] pt-4">
+        {/* Pinned Footer Actions */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#334155] bg-[#1E293B] px-4 py-3">
           <button
             id="byok-clear-btn"
             type="button"

@@ -10,6 +10,7 @@ import {
   type ByokSettings,
 } from "@/lib/aow/byokStorage";
 import { mountVyuhamSiteActionsBridge } from "@/lib/aow/siteActionsBridge";
+import { formatToolSummary } from "@/lib/aow/formatToolSummary";
 
 interface TraceEvent {
   type: string;
@@ -315,7 +316,7 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Vyuham Agent Coach"
-        className="relative flex h-full w-full max-w-[440px] flex-col overflow-hidden border-l border-[#334155] bg-[#0F172A] shadow-2xl"
+        className="relative flex h-full w-full max-w-[500px] flex-col overflow-hidden border-l border-[#334155] bg-[#0F172A] shadow-2xl"
       >
         {/* Top Header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#334155] bg-[#1E293B] px-4 py-3">
@@ -370,67 +371,71 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
           </div>
         </div>
 
-        {/* 1-Click Deterministic Demo Action Chips */}
+        {/* 2×2 Deterministic Quick Tools */}
         <div className="shrink-0 border-b border-[#334155] bg-[#0B0F1A]/60 px-4 py-2.5">
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
             Deterministic Tools (Zero Key Required)
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               id="agent-chip-eval"
               type="button"
               disabled={busy}
+              title="Evaluate position locally with Stockfish 19 WASM Top Lines (zero key)"
               onClick={() =>
                 runDirectAction({
-                  label: "Evaluate Position (Stockfish)",
+                  label: "Eval Position",
                   agent: "tactical_auditor",
                   tool: "website_evaluate_fen",
                   args: { fen: DEFAULT_POSITION, depth: 8, topLines: 2 },
                 })
               }
-              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
+              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
             >
-              Evaluate Position (Stockfish)
+              Eval Position
             </button>
             <button
               id="agent-chip-mistakes"
               type="button"
               disabled={busy}
+              title="Inspect unsolved mistakes with spoiler protection enabled"
               onClick={() =>
                 runDirectAction({
-                  label: "Inspect Mistake Queue",
+                  label: "Mistake Queue",
                   agent: "tactical_auditor",
                   tool: "website_get_mistake_queue",
                   args: { limit: 5, unsolvedOnly: true },
                 })
               }
-              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
+              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
             >
-              Inspect Mistake Queue
+              Mistake Queue
             </button>
             <button
               id="agent-chip-repertoire"
               type="button"
               disabled={busy}
+              title="Check canonical opening lines, gate status, and SM-2 due count"
               onClick={() =>
                 runDirectAction({
-                  label: "Check Repertoire Gate",
+                  label: "Repertoire Gate",
                   agent: "repertoire_drillmaster",
                   tool: "website_get_repertoire_line",
                   args: {},
                 })
               }
-              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
+              className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-50"
             >
-              Check Repertoire Gate
+              Repertoire Gate
             </button>
             <button
               id="agent-chip-stage"
               type="button"
               disabled={busy}
+              title="Preview browser-owned write confirmation before staging a position in Analysis Studio"
               onClick={() =>
                 runDirectAction({
-                  label: "Stage Position (Confirm Write)",
+                  label: "Stage to Studio",
                   agent: "coach_front_man",
                   tool: "website_load_study_fen",
                   args: {
@@ -440,9 +445,9 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
                   },
                 })
               }
-              className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20 disabled:opacity-50"
+              className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20 disabled:opacity-50"
             >
-              Stage Position (Confirm Write)
+              Stage to Studio
             </button>
           </div>
           <form
@@ -465,80 +470,109 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
               value={scoutHandle}
               onChange={(e) => setScoutHandle(e.target.value)}
               placeholder="Public Lichess handle to scout…"
-              className="min-w-0 flex-1 rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] text-[#F8FAFC] placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-[11px] text-[#F8FAFC] placeholder-[#64748B] focus:border-[#F59E0B] focus:outline-none"
             />
             <button
               id="agent-chip-scout"
               type="submit"
               disabled={busy || !scoutHandle.trim()}
-              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-45"
+              title="Fetch public Lichess ratings with zero auth tokens"
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24] disabled:opacity-45"
             >
-              Scout Public Profile
+              Scout
             </button>
           </form>
         </div>
 
         {/* Scrollable Message & Trace Feed */}
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-4">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`rounded-xl border px-3 py-2.5 text-xs leading-relaxed ${
-                msg.role === "user"
-                  ? "ml-6 border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F8FAFC]"
-                  : msg.role === "system"
-                    ? "border-[#334155] bg-[#1E293B]/65 text-[#CBD5E1]"
-                    : "mr-2 border-[#334155] bg-[#1E293B] text-[#E2E8F0]"
-              }`}
-            >
-              {(msg.agent || msg.mode) && (
-                <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-                  {msg.agent && (
-                    <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[#FBBF24]">
-                      {msg.agent}
-                    </span>
-                  )}
-                  {msg.mode && (
-                    <span className="rounded bg-[#0F172A] px-1.5 py-0.5 text-[#94A3B8]">
-                      {msg.mode}
-                    </span>
-                  )}
-                </div>
-              )}
-              <p className="break-words">{msg.text}</p>
+          {messages.map((msg) => {
+            const hasPayload = msg.toolPayload !== undefined && msg.toolPayload !== null;
+            const summary = hasPayload ? formatToolSummary(msg.tool, msg.toolPayload) : null;
+            return (
+              <div
+                key={msg.id}
+                className={`rounded-xl border px-3 py-2.5 text-xs leading-relaxed ${
+                  msg.role === "user"
+                    ? "ml-6 border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#F8FAFC]"
+                    : msg.role === "system"
+                      ? "border-[#334155] bg-[#1E293B]/65 text-[#CBD5E1]"
+                      : "mr-2 border-[#334155] bg-[#1E293B] text-[#E2E8F0]"
+                }`}
+              >
+                {(msg.agent || msg.mode) && (
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                    {msg.agent && (
+                      <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[#FBBF24]">
+                        {msg.agent}
+                      </span>
+                    )}
+                    {msg.mode && (
+                      <span className="rounded bg-[#0F172A] px-1.5 py-0.5 text-[#94A3B8]">
+                        {msg.mode}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <p className="break-words">{msg.text}</p>
 
-              {msg.toolPayload !== undefined && msg.toolPayload !== null && (
-                <div className="mt-2 overflow-hidden rounded-lg border border-[#334155] bg-[#0B0F1A]">
-                  {msg.tool && (
-                    <div className="border-b border-[#1E293B] px-2.5 py-1 font-mono text-[10px] text-[#94A3B8]">
-                      {msg.tool}
+                {summary && (
+                  <div
+                    data-testid="agent-tool-summary"
+                    className="mt-2 rounded-lg border border-[#334155] bg-[#0B0F1A]/85 px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#F8FAFC]">
+                        {summary.headline}
+                      </p>
+                      {msg.tool && (
+                        <span className="shrink-0 rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[9px] text-[#94A3B8]">
+                          {msg.tool}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <pre className="max-h-40 overflow-auto p-2.5 font-mono text-[10px] leading-relaxed text-emerald-300">
-                    {JSON.stringify(msg.toolPayload, null, 2)}
-                  </pre>
-                </div>
-              )}
+                    {summary.detail && (
+                      <p className="mt-1 break-words text-[11px] text-[#94A3B8]">
+                        {summary.detail}
+                      </p>
+                    )}
+                  </div>
+                )}
 
-              {msg.trace && msg.trace.length > 0 && (
-                <details className="mt-2 text-[10px] text-[#94A3B8]">
-                  <summary className="cursor-pointer font-semibold hover:text-[#CBD5E1]">
-                    Trace ({msg.trace.length} events)
-                  </summary>
-                  <ul className="mt-1 space-y-0.5 pl-2 font-mono">
-                    {msg.trace.map((evt, idx) => (
-                      <li key={idx} className="break-all">
-                        {evt.type}
-                        {evt.from && evt.to ? `: ${evt.from} → ${evt.to}` : ""}
-                        {evt.tool ? `: ${evt.tool}` : ""}
-                        {evt.agent && !evt.from ? `: ${evt.agent}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </div>
-          ))}
+                {hasPayload && (
+                  <details
+                    data-testid="agent-raw-json-toggle"
+                    className="mt-2 text-[10px] text-[#94A3B8]"
+                  >
+                    <summary className="cursor-pointer select-none font-semibold hover:text-[#CBD5E1]">
+                      View raw JSON
+                    </summary>
+                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg border border-[#334155] bg-[#0B0F1A] p-2.5 font-mono text-[10px] leading-relaxed text-emerald-300">
+                      {JSON.stringify(msg.toolPayload, null, 2)}
+                    </pre>
+                  </details>
+                )}
+
+                {msg.trace && msg.trace.length > 0 && (
+                  <details className="mt-1.5 text-[10px] text-[#94A3B8]">
+                    <summary className="cursor-pointer select-none font-semibold hover:text-[#CBD5E1]">
+                      Trace ({msg.trace.length} events)
+                    </summary>
+                    <ul className="mt-1 space-y-0.5 pl-2 font-mono">
+                      {msg.trace.map((evt, idx) => (
+                        <li key={idx} className="break-all">
+                          {evt.type}
+                          {evt.from && evt.to ? `: ${evt.from} → ${evt.to}` : ""}
+                          {evt.tool ? `: ${evt.tool}` : ""}
+                          {evt.agent && !evt.from ? `: ${evt.agent}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            );
+          })}
 
           {/* Inline Write Confirmation Card */}
           {pendingConfirm && (
@@ -618,6 +652,7 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
               href="/agent-manifest.json"
               target="_blank"
               rel="noreferrer"
+              title="Open MVP Profile 0.3 agent manifest (CORS: *)"
               className="hover:text-[#FBBF24] hover:underline"
             >
               agent-manifest.json
@@ -626,6 +661,7 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
               href="/vyuham_coach.network.json"
               target="_blank"
               rel="noreferrer"
+              title="Open 4-agent Neuro SAN network definition (CORS: *)"
               className="hover:text-[#FBBF24] hover:underline"
             >
               vyuham_coach.network.json
@@ -634,6 +670,7 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
               href="/.well-known/nsdeploy.json"
               target="_blank"
               rel="noreferrer"
+              title="Open nsdeploy/v1 autodiscovery index (CORS: *)"
               className="hover:text-[#FBBF24] hover:underline"
             >
               nsdeploy.json
