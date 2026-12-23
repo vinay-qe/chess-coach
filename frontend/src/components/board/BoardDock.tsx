@@ -42,11 +42,11 @@ export function BoardDock({
     "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC] disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="@container mt-2 w-full">
+    <div className="@container mt-1.5 w-full">
       <div
         data-testid="board-dock"
-        className={`flex w-full flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-slate-900/80 px-2 py-1.5 ${
-          hasFen ? "@[352px]:flex-nowrap" : "@[316px]:flex-nowrap"
+        className={`flex w-full flex-wrap items-center justify-between gap-1 rounded-xl border border-[#334155] bg-slate-900/80 px-1.5 py-1 ${
+          hasFen ? "@[304px]:flex-nowrap" : "@[264px]:flex-nowrap"
         }`}
       >
         {/* Segmented Transport Controls */}
@@ -54,8 +54,8 @@ export function BoardDock({
           data-testid="board-dock-transport"
           className={`grid w-full grid-cols-4 divide-x divide-[#334155] overflow-hidden rounded-lg border border-[#334155] bg-[#1E293B] ${
             hasFen
-              ? "@[352px]:w-auto @[352px]:min-w-[92px] @[352px]:flex-1"
-              : "@[316px]:w-auto @[316px]:min-w-[92px] @[316px]:flex-1"
+              ? "@[304px]:w-auto @[304px]:min-w-[88px] @[304px]:flex-1"
+              : "@[264px]:w-auto @[264px]:min-w-[88px] @[264px]:flex-1"
           }`}
         >
           <button
@@ -118,8 +118,8 @@ export function BoardDock({
         <div
           className={`flex w-full min-w-0 shrink-0 items-center justify-between gap-0.5 ${
             hasFen
-              ? "@[352px]:w-auto @[352px]:justify-end"
-              : "@[316px]:w-auto @[316px]:justify-end"
+              ? "@[304px]:w-auto @[304px]:justify-end"
+              : "@[264px]:w-auto @[264px]:justify-end"
           }`}
         >
           <button
@@ -138,10 +138,21 @@ export function BoardDock({
             id="clear-arrows-btn"
             type="button"
             onClick={onClearArrows}
+            aria-label="Clear arrows"
             title="Clear drawn arrows (right-drag on board to draw)"
             className="whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
           >
-            Clear arrows
+            {hasFen ? (
+              <>
+                <span className="hidden @[396px]:inline">Clear arrows</span>
+                <span className="@[396px]:hidden">Clear</span>
+              </>
+            ) : (
+              <>
+                <span className="hidden @[360px]:inline">Clear arrows</span>
+                <span className="@[360px]:hidden">Clear</span>
+              </>
+            )}
           </button>
 
           {onCopyFen && (

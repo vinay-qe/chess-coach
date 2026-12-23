@@ -1141,7 +1141,7 @@ export default function StudiesPage() {
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
           data-testid="studies-hero"
-          className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden"
+          className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:hidden"
         >
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-[26px]">
@@ -1491,13 +1491,13 @@ export default function StudiesPage() {
         {(!currentStudy || !currentChapter) && (!isClient || (!cloudHydrationDone && studies.length === 0)) ? (
           <div
             data-testid="studies-loading-skeleton"
-            className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-180px)] xl:items-stretch"
+            className="grid items-start gap-4 lg:h-[calc(100dvh-180px)] lg:grid-cols-12 lg:items-stretch"
             aria-busy="true"
           >
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-7 xl:h-full">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-7 lg:h-full">
               <div className="aspect-square w-full max-w-[500px] animate-pulse rounded-2xl bg-[#0F172A]/75" />
             </div>
-            <div className="space-y-3 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-5 xl:h-full">
+            <div className="space-y-3 rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60 p-5 lg:col-span-5 lg:h-full">
               <div className="h-7 w-2/3 animate-pulse rounded-lg bg-[#0F172A]/80" />
               <div className="h-9 animate-pulse rounded-xl bg-[#0F172A]/70" />
               {[0, 1, 2, 3, 4, 5].map((idx) => (
@@ -1951,28 +1951,28 @@ export default function StudiesPage() {
             {/* Studio Lesson Grid */}
             <div
               data-testid="studies-workspace-grid"
-              className={`grid items-start gap-4 lg:grid-cols-12 xl:items-stretch xl:overflow-hidden ${
+              className={`grid items-start gap-4 lg:grid-cols-12 lg:items-stretch lg:overflow-hidden ${
                 postImportNotice
-                  ? "xl:h-[calc(100dvh-252px)]"
-                  : "xl:h-[calc(100dvh-180px)]"
+                  ? "lg:h-[calc(100dvh-252px)]"
+                  : "lg:h-[calc(100dvh-180px)]"
               }`}
             >
               {/* Left: Board Stage */}
               <section
                 data-testid="studies-board-section"
-                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-3.5 lg:col-span-7 xl:h-full xl:overflow-hidden"
+                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs sm:p-3 lg:col-span-7 lg:h-full lg:overflow-hidden"
               >
                 <div className="flex flex-1 flex-col justify-center">
                   <div
                     data-testid="studies-board-column"
                     className={`mx-auto flex w-full max-w-[560px] flex-col ${
                       mode === "drill"
-                        ? "xl:max-w-[clamp(280px,calc(100dvh-348px),490px)]"
-                        : "xl:max-w-[clamp(300px,calc(100dvh-316px),520px)]"
+                        ? "lg:max-w-[clamp(264px,calc(100dvh-328px),490px)]"
+                        : "lg:max-w-[clamp(264px,calc(100dvh-294px),520px)]"
                     }`}
                   >
                     {/* Top Mode & Sides Bar */}
-                    <div className="mb-2 flex w-full flex-nowrap items-center justify-between gap-2">
+                    <div className="mb-1.5 flex w-full flex-nowrap items-center justify-between gap-2">
                       <div
                         role="tablist"
                         aria-label="Study training mode"
@@ -1988,7 +1988,7 @@ export default function StudiesPage() {
                             setHintSquare(null);
                             setDrillFeedback(null);
                           }}
-                          className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
+                          className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition-all sm:px-3 ${
                             mode === "learn"
                               ? "bg-[#1E293B] text-[#F8FAFC] shadow-xs"
                               : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -2004,7 +2004,7 @@ export default function StudiesPage() {
                           onClick={() =>
                             startDrillLine(currentChapter, mainlineIds, drillSides)
                           }
-                          className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1 text-xs font-semibold transition-all ${
+                          className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition-all sm:px-3 ${
                             mode === "drill"
                               ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"
                               : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -2047,7 +2047,7 @@ export default function StudiesPage() {
                       ) : (
                         <span
                           data-testid="studies-turn-badge"
-                          className="shrink-0 whitespace-nowrap rounded-full bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0]"
+                          className="shrink-0 whitespace-nowrap rounded-full bg-[#0F172A] px-2 py-1 text-[11px] font-semibold text-[#E2E8F0]"
                         >
                           {boardDerived.statusText}
                         </span>
@@ -2225,7 +2225,7 @@ export default function StudiesPage() {
               </section>
 
               {/* Right: Coach's Margin Insight & Figurine Lesson Flow */}
-              <section className="flex min-h-0 flex-col gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs lg:col-span-5 xl:h-full xl:overflow-hidden">
+              <section className="flex min-h-0 flex-col gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs lg:col-span-5 lg:h-full lg:overflow-hidden">
                 {/* Lesson Title & Eval Pill */}
                 <div className="flex shrink-0 items-start justify-between gap-3">
                   <div className="min-w-0">
