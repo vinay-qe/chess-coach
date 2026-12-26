@@ -1346,23 +1346,33 @@ function MistakeQueueContent() {
                   </div>
                 </div>
 
-                {/* Attackers vs. Defenders Board Vision Toggle */}
+                {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
                 {labMode !== "endurance" && (
                   <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
-                    <button
-                      id="avd-overlay-toggle"
-                      type="button"
-                      aria-pressed={avdOverlayOn}
-                      onClick={() => setAvdOverlayOn((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-                        avdOverlayOn
-                          ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                          : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
-                      }`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-                      <span>Attackers vs. Defenders</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        id="avd-overlay-toggle"
+                        type="button"
+                        aria-pressed={avdOverlayOn}
+                        onClick={() => setAvdOverlayOn((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                          avdOverlayOn
+                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                            : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
+                        }`}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                        <span>Attackers vs. Defenders</span>
+                      </button>
+                      <Link
+                        href="/learn/vision"
+                        data-testid="mistakes-vision-lab-cta"
+                        title="Train Loose-Piece Sweep & 30s Coordinate Sprint"
+                        className="inline-flex items-center whitespace-nowrap rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                      >
+                        Vision Lab →
+                      </Link>
+                    </div>
                     {avdOverlayOn && (
                       <div className="flex items-center gap-1.5 text-[9px] font-semibold">
                         <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>

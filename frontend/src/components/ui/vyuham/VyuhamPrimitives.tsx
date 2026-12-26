@@ -1,21 +1,23 @@
 "use client";
 
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 export function VyuhamCard({
   children,
   className = "",
   highlight = false,
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
   highlight?: boolean;
-}) {
+} & HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={`vyuham-card ${
         highlight ? "border-[#F59E0B]/70 ring-1 ring-[#F59E0B]/25" : ""
       } ${className}`}
+      {...rest}
     >
       {children}
     </div>

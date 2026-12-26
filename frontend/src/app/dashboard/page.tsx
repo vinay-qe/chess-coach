@@ -19,6 +19,22 @@ import {
   type ThreatLabStats,
 } from "@/lib/chess/threatLab";
 import {
+  VISION_LAB_EVENT,
+  createEmptyVisionLabStats,
+  loadVisionLabStats,
+  type VisionLabStats,
+} from "@/lib/chess/visionLab";
+import {
+  GATE0_CURRICULUM_EVENT,
+  computeGate0MasterySummary,
+  loadGate0Progress,
+} from "@/lib/chess/socraticCurriculum";
+import {
+  ENDGAME_LAB_EVENT,
+  buildEndgameModules,
+  loadEndgameLabProgress,
+} from "@/lib/chess/endgameLab";
+import {
   COUNTRY_OPTIONS,
   detectCountryCode,
   getFederationMetaForCountry,
@@ -159,8 +175,14 @@ export default function DashboardPage() {
           preventionRatePct: 0,
           recentEntries: [],
         } as ThreatLabStats,
+        visionLabStats: createEmptyVisionLabStats() as VisionLabStats,
+        gate0Mastery: { completed: 0, total: 5, pct: 0 },
+        endgameCompleted: 0,
+        endgameTotal: 4,
       };
     }
+    const endgameMods = buildEndgameModules();
+    const endgameProg = loadEndgameLabProgress();
     return {
       syncData: loadCachedLichessSync(),
       syncHealth: loadSyncHealth(),
@@ -170,12 +192,20 @@ export default function DashboardPage() {
       otbGames: loadSavedWorkbenchGames(),
       watchlist: cachedDashboardWatchlist ?? [],
       threatLabStats: loadThreatLabStats(),
+      visionLabStats: loadVisionLabStats(),
+      gate0Mastery: computeGate0MasterySummary(loadGate0Progress()),
+      endgameCompleted: endgameMods.filter((m) => Boolean(endgameProg.modules[m.id])).length,
+      endgameTotal: endgameMods.length,
     };
   }, [isClient, refreshTick]);
 
   const syncData = localSnapshot.syncData;
   const syncHealth = localSnapshot.syncHealth;
   const threatLabStats = localSnapshot.threatLabStats;
+  const visionLabStats = localSnapshot.visionLabStats;
+  const gate0Mastery = localSnapshot.gate0Mastery;
+  const endgameCompleted = localSnapshot.endgameCompleted;
+  const endgameTotal = localSnapshot.endgameTotal;
   const otb = otbOverride ?? localSnapshot.otb;
   const mistakes = localSnapshot.mistakes;
   const openings = localSnapshot.openings;
@@ -251,6 +281,9 @@ export default function DashboardPage() {
     window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
     window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
     window.addEventListener(THREAT_LAB_EVENT, onExternalUpdate);
+    window.addEventListener(VISION_LAB_EVENT, onExternalUpdate);
+    window.addEventListener(GATE0_CURRICULUM_EVENT, onExternalUpdate);
+    window.addEventListener(ENDGAME_LAB_EVENT, onExternalUpdate);
     return () => {
       active = false;
       window.clearTimeout(nowTimer);
@@ -259,6 +292,9 @@ export default function DashboardPage() {
       window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);
       window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
       window.removeEventListener(THREAT_LAB_EVENT, onExternalUpdate);
+      window.removeEventListener(VISION_LAB_EVENT, onExternalUpdate);
+      window.removeEventListener(GATE0_CURRICULUM_EVENT, onExternalUpdate);
+      window.removeEventListener(ENDGAME_LAB_EVENT, onExternalUpdate);
     };
   }, []);
 
@@ -1590,6 +1626,58 @@ export default function DashboardPage() {
             </div>
           </VyuhamCard>
         </div>
+
+        {/* Compact Learn & Board-Vision Lab Progress Strip */}
+        <VyuhamCard
+          data-testid="dashboard-learn-vision-card"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
+        >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                Learn &amp; Board-Vision
+              </p>
+              <p className="text-xs font-semibold text-[#F8FAFC]">
+                Socratic Track, Endgames &amp; Coordinate Reflexes
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+              <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[#CBD5E1]">
+                Gate 0:{" "}
+                <strong className="font-mono text-[#F8FAFC]">
+                  {gate0Mastery.completed}/{gate0Mastery.total}
+                </strong>
+              </span>
+              <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[#CBD5E1]">
+                Endgames:{" "}
+                <strong className="font-mono text-[#F8FAFC]">
+                  {endgameCompleted}/{endgameTotal}
+                </strong>
+              </span>
+              <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[#CBD5E1]">
+                Best 30s Sprint:{" "}
+                <strong className="font-mono text-[#FBBF24]">
+                  {visionLabStats.bestSprintScore}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/learn"
+              className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+            >
+              Open Learn Hub →
+            </Link>
+            <Link
+              href="/learn/vision"
+              className="rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+            >
+              30s Vision Sprint →
+            </Link>
+          </div>
+        </VyuhamCard>
       </main>
     </AppShell>
   );
