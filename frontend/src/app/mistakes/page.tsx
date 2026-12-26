@@ -40,10 +40,15 @@ import {
   type ThreatLabStep,
 } from "@/components/training/ThreatLabDrill";
 import { AdaptiveMotifProgressCard } from "@/components/training/AdaptiveMotifProgressCard";
+import { BatchMistakeExtractorModal } from "@/components/training/BatchMistakeExtractorModal";
 import {
   selectAdaptiveMotifDrills,
   type AdaptiveMotifSlot,
 } from "@/lib/chess/adaptiveMotifRamp";
+import {
+  COGNITIVE_FAILURE_TAG_META,
+  isCognitiveFailureTag,
+} from "@/lib/chess/wasmMistakeExtractor";
 import {
   analyzeBoardVision,
   computeBlunderPrevented,
@@ -132,6 +137,7 @@ function MistakeQueueContent() {
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deficitOpen, setDeficitOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [avdOverlayOn, setAvdOverlayOn] = useState(false);
   const [labModeOverride, setLabModeOverride] = useState<"quick" | "threat-lab" | undefined>(undefined);
   const [threatLabStep, setThreatLabStep] = useState<ThreatLabStep>(1);
@@ -910,6 +916,14 @@ function MistakeQueueContent() {
                   Show Due ({dueItems.length})
                 </SlateButton>
               )}
+              <button
+                id="empty-open-batch-extract-btn"
+                type="button"
+                onClick={() => setBatchOpen(true)}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-4 py-2 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25"
+              >
+                Scan PGNs (WASM)
+              </button>
               <Link
                 href="/studies"
                 className="inline-flex min-h-[40px] items-center rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
@@ -1077,11 +1091,24 @@ function MistakeQueueContent() {
                       ? "Opening Deviation"
                       : (activeBoardItem ?? current).severity}
                   </span>
-                  {(activeBoardItem ?? current).cognitiveCause && (
-                    <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                      {(activeBoardItem ?? current).cognitiveCause}
-                    </span>
-                  )}
+                  {(activeBoardItem ?? current).cognitiveCause && (() => {
+                    const cause = (activeBoardItem ?? current).cognitiveCause!;
+                    const meta = isCognitiveFailureTag(cause)
+                      ? COGNITIVE_FAILURE_TAG_META[cause]
+                      : null;
+                    return (
+                      <span
+                        title={meta?.shortHint}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          meta
+                            ? meta.badgeClass
+                            : "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24]"
+                        }`}
+                      >
+                        {cause}
+                      </span>
+                    );
+                  })()}
                   {(activeBoardItem ?? current).evalBeforeAfter && (
                     <span className="font-mono text-[11px] text-[#94A3B8]">
                       ({(activeBoardItem ?? current).evalBeforeAfter})
@@ -1327,22 +1354,31 @@ function MistakeQueueContent() {
             <div className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden">
               {/* Pinned Top */}
               <div className="shrink-0 space-y-1.5 border-b border-[#334155]/70 pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h1 className="truncate text-sm font-bold text-[#F8FAFC]">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <h1 className="truncate text-xs font-bold text-[#F8FAFC]">
                       Queue Controller
                     </h1>
-                    <span className="shrink-0 rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#94A3B8]">
+                    <span className="shrink-0 rounded-full bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#94A3B8]">
                       {items.length}
                     </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      id="open-batch-extract-btn"
+                      type="button"
+                      title="Scan PGNs client-side with Stockfish 19 WASM"
+                      onClick={() => setBatchOpen(true)}
+                      className="inline-flex items-center rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/22"
+                    >
+                      Scan
+                    </button>
                     <button
                       id="queue-filters-toggle"
                       type="button"
                       aria-expanded={filtersOpen}
                       onClick={() => setFiltersOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                         filtersOpen ||
                         sourceFilter !== "all" ||
                         cognitiveTag !== null ||
@@ -1366,7 +1402,7 @@ function MistakeQueueContent() {
                     </button>
                     {allItems.length > 0 && (
                       <SlateButton
-                        className="min-h-[26px] px-2 py-0.5 text-[10px]"
+                        className="min-h-[24px] px-1.5 py-0.5 text-[10px]"
                         onClick={() => {
                           resetSolvedMistakes();
                           const fresh = getMistakeQueue({ onlyMine, impactGatedOnly });
@@ -1693,9 +1729,23 @@ function MistakeQueueContent() {
                               </span>{" "}
                               · {m.opening}
                             </p>
-                            <p className="mt-0.5 truncate text-[10px] text-[#94A3B8]">
-                              {badge.label} · {m.solved ? "Resolved" : m.severity}
-                            </p>
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] text-[#94A3B8]">
+                              <span className="truncate">
+                                {badge.label} · {m.solved ? "Resolved" : m.severity}
+                              </span>
+                              {m.cognitiveCause &&
+                                isCognitiveFailureTag(m.cognitiveCause) && (
+                                  <span
+                                    title={
+                                      COGNITIVE_FAILURE_TAG_META[m.cognitiveCause]
+                                        .shortHint
+                                    }
+                                    className={`shrink-0 rounded-full border px-1.5 py-px text-[9px] font-semibold leading-tight ${COGNITIVE_FAILURE_TAG_META[m.cognitiveCause].badgeClass}`}
+                                  >
+                                    {m.cognitiveCause}
+                                  </span>
+                                )}
+                            </div>
                           </div>
                           <span
                             className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
@@ -1879,6 +1929,20 @@ function MistakeQueueContent() {
             </div>
           </div>
         )}
+        <BatchMistakeExtractorModal
+          open={batchOpen}
+          onClose={() => setBatchOpen(false)}
+          onExtracted={(list) => {
+            setRefreshTick((t) => t + 1);
+            if (list[0]) {
+              setQueueTab("due");
+              setSourceFilter("all");
+              setCognitiveTag(null);
+              selectItem(list[0]);
+              setPage(1);
+            }
+          }}
+        />
       </main>
     </AppShell>
   );

@@ -267,6 +267,7 @@ const CONFIGURED_OPENINGS_KEY = "vyuham_configured_openings_v1";
 const DEVIATION_EVAL_CACHE_KEY = "vyuham_deviation_eval_cache_v1";
 const STUDIO_HANDOFF_KEY = "aichess_studio_handoff_v2";
 const SYNC_STATUS_KEY = "aichess_sync_status_v1";
+const WASM_EXTRACTED_MISTAKES_KEY = "vyuham_wasm_extracted_mistakes_v1";
 
 export const SYNC_EVENT = "aichess:sync-updated";
 export const SYNC_STATUS_EVENT = "aichess:sync-status-updated";
@@ -1251,6 +1252,17 @@ export function getMistakeQueue(options?: {
     });
   }
 
+  // 4. Merge client-side Stockfish WASM batch-extracted mistakes
+  for (const wm of loadWasmExtractedMistakes()) {
+    const posKey = `${wm.fen.split(" ").slice(0, 4).join(" ")}::${wm.playedUci}`;
+    if (existingPosKeys.has(posKey)) continue;
+    existingPosKeys.add(posKey);
+    items.push({
+      ...wm,
+      solved: solved.has(wm.id),
+    });
+  }
+
   // Sort blunders first, then mistakes, then inaccuracies
   const rank = { blunder: 0, mistake: 1, inaccuracy: 2 };
   items.sort((a, b) => rank[a.severity] - rank[b.severity]);
@@ -1694,6 +1706,54 @@ export function consumeStudioHandoff(): StudioHandoffPayload | null {
   }
 }
 
+export function loadWasmExtractedMistakes(): MistakePuzzleItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(WASM_EXTRACTED_MISTAKES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as MistakePuzzleItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWasmExtractedMistakes(
+  incoming: MistakePuzzleItem[],
+): MistakePuzzleItem[] {
+  if (typeof window === "undefined") return incoming;
+  const existing = loadWasmExtractedMistakes();
+  const seen = new Set<string>();
+  const merged: MistakePuzzleItem[] = [];
+  for (const item of [...incoming, ...existing]) {
+    const key = `${item.fen.split(" ").slice(0, 4).join(" ")}::${item.playedUci}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+    if (merged.length >= 120) break;
+  }
+  try {
+    window.localStorage.setItem(
+      WASM_EXTRACTED_MISTAKES_KEY,
+      JSON.stringify(merged),
+    );
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+  } catch {
+    // ignore storage quota failures
+  }
+  return merged;
+}
+
+export function clearWasmExtractedMistakes(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(WASM_EXTRACTED_MISTAKES_KEY);
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+  } catch {
+    // ignore
+  }
+}
+
 const USER_SESSION_LOCAL_KEYS = [
   SYNC_KEY,
   OTB_KEY,
@@ -1704,6 +1764,7 @@ const USER_SESSION_LOCAL_KEYS = [
   DEVIATION_EVAL_CACHE_KEY,
   SYNC_STATUS_KEY,
   LICHESS_COOLDOWN_KEY,
+  WASM_EXTRACTED_MISTAKES_KEY,
   "vyuham.shellProfile.v1",
   "vyuham_sync_health_v1",
   "vyuham_sync_status_v1",
