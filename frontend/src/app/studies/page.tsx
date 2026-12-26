@@ -45,7 +45,9 @@ import {
   OPENINGS_EVENT,
   SYNC_EVENT,
   loadCachedLichessSync,
+  restoreUserLocalState,
   setStudioHandoff,
+  snapshotUserLocalState,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
@@ -327,6 +329,7 @@ export default function StudiesPage() {
         if (!active || !user) return;
 
         setUserId(user.id);
+        restoreUserLocalState(user.id);
         const md = user.user_metadata ?? {};
         let lichess =
           typeof md.lichess_username === "string"
@@ -554,6 +557,7 @@ export default function StudiesPage() {
 
       setStudies(nextList);
       persistStoredStudies(nextList);
+      snapshotUserLocalState(userId);
       window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
       window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
       selectStudyAndChapter(stored, 0);
@@ -563,9 +567,7 @@ export default function StudiesPage() {
         chapterCount: nonBlankChapters.length,
       });
 
-      if (userId) {
-        void persistStudyToCloud(stored);
-      }
+      void persistStudyToCloud(stored);
       return nonBlankChapters.length;
     },
     [selectStudyAndChapter, studies, userId],
@@ -773,6 +775,7 @@ export default function StudiesPage() {
     });
     setStudies(nextStudies);
     persistStoredStudies(nextStudies);
+    snapshotUserLocalState(userId);
     if (updatedStudy) {
       void persistStudyToCloud(updatedStudy);
     }
@@ -787,6 +790,7 @@ export default function StudiesPage() {
     const next = studies.filter((s) => s.local_id !== localId);
     setStudies(next);
     persistStoredStudies(next);
+    snapshotUserLocalState(userId, undefined, { overwriteAll: true });
     const cloudKey = removed?.lichess_study_id || removed?.local_id;
     if (userId && cloudKey) {
       void createClient()
@@ -816,9 +820,8 @@ export default function StudiesPage() {
     const next = studies.map((s) => (s.local_id === localId ? updatedStudy : s));
     setStudies(next);
     persistStoredStudies(next);
-    if (userId) {
-      void persistStudyToCloud(updatedStudy);
-    }
+    snapshotUserLocalState(userId);
+    void persistStudyToCloud(updatedStudy);
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     showToast(

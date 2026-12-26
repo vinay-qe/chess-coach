@@ -35,7 +35,14 @@ import {
   isSupportedFederation,
   type OtbFederation,
 } from "@/lib/training/federation";
+import {
+  getLastActiveUserId,
+  restoreUserLocalStateFromVault,
+  setLastActiveUserId,
+  snapshotUserLocalStateWithKeys,
+} from "@/lib/training/userVault";
 
+export { getLastActiveUserId, setLastActiveUserId };
 export type { OtbFederation };
 
 export interface PerfStat {
@@ -795,6 +802,7 @@ export async function runLiveLichessSync(
                 imported_at: new Date().toISOString(),
               },
             ]);
+            snapshotUserLocalState();
           }
         }
       } catch {
@@ -1754,7 +1762,7 @@ export function clearWasmExtractedMistakes(): void {
   }
 }
 
-const USER_SESSION_LOCAL_KEYS = [
+export const USER_SESSION_LOCAL_KEYS = [
   SYNC_KEY,
   OTB_KEY,
   SOLVED_MISTAKES_KEY,
@@ -1782,12 +1790,52 @@ const USER_SESSION_LOCAL_KEYS = [
   "aichess_solved_mistakes_v1",
   "aichess_opening_mastery_v1",
   "aichess_otb_ratings_v1",
-];
+] as const;
 
-/** Clear user-scoped browser caches on sign-out or when launching Guest Demo. */
-export function clearUserSessionLocalCache(): void {
+export function snapshotUserLocalState(
+  userId?: string | null,
+  storageOverride?: Storage,
+  options?: { overwriteAll?: boolean },
+): boolean {
+  return snapshotUserLocalStateWithKeys(
+    USER_SESSION_LOCAL_KEYS,
+    userId,
+    storageOverride,
+    options,
+  );
+}
+
+export function restoreUserLocalState(
+  userId: string,
+  storageOverride?: Storage,
+): { restoredKeys: string[]; studiesRestored: number } {
+  const result = restoreUserLocalStateFromVault(userId, storageOverride);
+  if (
+    !storageOverride &&
+    typeof window !== "undefined" &&
+    result.restoredKeys.length > 0
+  ) {
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+  }
+  return result;
+}
+
+/**
+ * Clear active session browser keys on sign-out or when launching Guest Demo.
+ * Snapshots the active user's durable vault first so imported studies and
+ * worked-out training data are never permanently lost.
+ */
+export function clearUserSessionLocalCache(options?: {
+  preserveForUserId?: string | null;
+  skipSnapshot?: boolean;
+}): void {
   if (typeof window === "undefined") return;
   try {
+    if (!options?.skipSnapshot) {
+      snapshotUserLocalState(options?.preserveForUserId);
+    }
     for (const key of USER_SESSION_LOCAL_KEYS) {
       window.localStorage.removeItem(key);
     }

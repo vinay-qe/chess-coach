@@ -16,10 +16,13 @@ import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   loadOtbConfig,
+  restoreUserLocalState,
   saveOtbConfig,
+  snapshotUserLocalState,
   type OtbRatingConfig,
 } from "@/lib/training/hub";
 import {
+  enqueueOfflineMutation,
   flushOfflineMutationQueue,
   type QueuedMutation,
 } from "@/lib/storage/offlineSync";
@@ -128,60 +131,76 @@ export async function persistOtbConfigToCloud(cfg: OtbRatingConfig): Promise<voi
   ]);
 }
 
-async function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<void> {
-  const supabase = createClient();
-  const studyKey = st.lichess_study_id || st.local_id;
-  const { data: studyRow, error: studyErr } = await supabase
-    .from("studies")
-    .upsert(
-      {
-        owner_id: userId,
-        source: st.source,
-        lichess_study_id: studyKey,
-        name: st.name,
-        author_username: st.author_username ?? null,
-        relation: st.relation,
-        source_url: st.source_url ?? null,
-        last_synced_at: st.imported_at || new Date().toISOString(),
-      },
-      { onConflict: "owner_id,lichess_study_id" },
-    )
-    .select("id")
-    .maybeSingle();
+async function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boolean> {
+  try {
+    const supabase = createClient();
+    const studyKey = st.lichess_study_id || st.local_id;
+    const { data: studyRow, error: studyErr } = await supabase
+      .from("studies")
+      .upsert(
+        {
+          owner_id: userId,
+          source: st.source,
+          lichess_study_id: studyKey,
+          name: st.name,
+          author_username: st.author_username ?? null,
+          relation: st.relation,
+          source_url: st.source_url ?? null,
+          last_synced_at: st.imported_at || new Date().toISOString(),
+        },
+        { onConflict: "owner_id,lichess_study_id" },
+      )
+      .select("id")
+      .maybeSingle();
 
-  if (studyErr || !studyRow?.id) return;
+    if (studyErr || !studyRow?.id) return false;
 
-  await supabase.from("study_chapters").delete().eq("study_id", studyRow.id);
-  if (st.chapters.length > 0) {
-    await supabase.from("study_chapters").insert(
-      st.chapters.map((ch) => ({
-        study_id: studyRow.id,
-        owner_id: userId,
-        lichess_chapter_id: ch.lichess_chapter_id ?? null,
-        position: ch.index,
-        name: ch.name,
-        orientation: ch.orientation,
-        initial_fen: ch.initial_fen,
-        eco: ch.eco ?? null,
-        opening: ch.opening ?? null,
-        pgn: ch.pgn,
-        tree_json: ch.nodes,
-      })),
-    );
+    await supabase.from("study_chapters").delete().eq("study_id", studyRow.id);
+    if (st.chapters.length > 0) {
+      const { error: chErr } = await supabase.from("study_chapters").insert(
+        st.chapters.map((ch) => ({
+          study_id: studyRow.id,
+          owner_id: userId,
+          lichess_chapter_id: ch.lichess_chapter_id ?? null,
+          position: ch.index,
+          name: ch.name,
+          orientation: ch.orientation,
+          initial_fen: ch.initial_fen,
+          eco: ch.eco ?? null,
+          opening: ch.opening ?? null,
+          pgn: ch.pgn,
+          tree_json: ch.nodes,
+        })),
+      );
+      if (chErr) return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
-/** Persists a single updated study (e.g., after editing a chapter result) to Supabase when signed in. */
+/** Persists a single updated study (e.g., after import or editing a chapter result) to Supabase and queues offline retry if needed. */
 export async function persistStudyToCloud(st: StoredStudy): Promise<void> {
+  snapshotUserLocalState();
+  const online = typeof navigator === "undefined" ? true : navigator.onLine;
+  if (!online) {
+    enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: false });
+    return;
+  }
   try {
     const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return;
-    await pushStudyToSupabase(user.id, st);
+    snapshotUserLocalState(user.id);
+    const ok = await pushStudyToSupabase(user.id, st);
+    if (!ok) {
+      enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: online });
+    }
   } catch {
-    // non-fatal
+    enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: online });
   }
 }
 
@@ -250,6 +269,10 @@ async function runSyncUserCloudState(user: User): Promise<{
   const supabase = createClient();
   let otbHydrated = false;
   let studiesHydrated = false;
+  const restoredFromVault = restoreUserLocalState(user.id);
+  if (restoredFromVault.studiesRestored > 0) {
+    studiesHydrated = true;
+  }
   let studiesCount = loadStoredStudies().length;
 
   // 1. OTB / CFC / FIDE rating hydration
@@ -537,6 +560,9 @@ async function runSyncUserCloudState(user: User): Promise<{
 
   // 3. Replay any offline-queued mutations in FIFO order once connected
   void replayPendingCloudMutations(user.id);
+
+  // 4. Snapshot merged state back into this user's durable local vault
+  snapshotUserLocalState(user.id);
 
   if (otbHydrated || studiesHydrated) {
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));

@@ -56,5 +56,11 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  response.cookies.set("vyuham_guest_demo", "", {
+    path: "/",
+    maxAge: 0,
+    sameSite: "lax",
+  });
+
   return response;
 }

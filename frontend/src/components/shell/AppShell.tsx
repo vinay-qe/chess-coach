@@ -20,8 +20,10 @@ import {
   getLichessCooldownRemainingSec,
   getMistakeQueue,
   loadCachedLichessSync,
+  restoreUserLocalState,
   runLiveLichessSync,
   saveSyncHealth,
+  setLastActiveUserId,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
@@ -314,10 +316,9 @@ export function AppShell({
           });
       }
 
-      if (
-        isGuestDemoCookieEnabled() ||
-        new URLSearchParams(window.location.search).get("demo") === "1"
-      ) {
+      const explicitDemoParam =
+        new URLSearchParams(window.location.search).get("demo") === "1";
+      if (explicitDemoParam) {
         cachedUserId = null;
         cachedChesscomHandle = "";
         cachedProfileCheckedAt = 0;
@@ -337,6 +338,7 @@ export function AppShell({
       const cachedProfile = loadCachedShellProfile();
       const cached = loadCachedLichessSync();
       const needsProfileCheck =
+        isGuestDemoCookieEnabled() ||
         !cachedProfileCheckedAt ||
         Date.now() - cachedProfileCheckedAt > SHELL_CACHE_TTL_MS ||
         !cachedProfile;
@@ -375,6 +377,13 @@ export function AppShell({
         disableGuestDemoCookie();
 
         cachedUserId = user.id;
+        setLastActiveUserId(user.id);
+        const restored = restoreUserLocalState(user.id);
+        if (restored.restoredKeys.length > 0 && active) {
+          refreshMistakeBadge();
+          const restoredSync = loadCachedLichessSync();
+          if (restoredSync) setSyncDataOverride(restoredSync);
+        }
         setUserIdOverride(user.id);
         setEmailOverride(user.email ?? null);
         const md = user.user_metadata ?? {};
@@ -604,6 +613,7 @@ export function AppShell({
   }
 
   async function handleSignOut() {
+    const previousUserId = userId || cachedUserId;
     cachedBackendState = null;
     cachedBackendCheckedAt = 0;
     cachedProfileCheckedAt = 0;
@@ -611,7 +621,7 @@ export function AppShell({
     cachedChesscomHandle = "";
     resetCloudSyncCooldown();
     clearCachedShellProfile();
-    clearUserSessionLocalCache();
+    clearUserSessionLocalCache({ preserveForUserId: previousUserId });
     disableGuestDemoCookie();
     await createClient().auth.signOut();
     router.replace("/login");
