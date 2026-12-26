@@ -881,12 +881,18 @@ export function buildBlunderDnaReport(
         );
         lossesSampled = Math.min(maxLosses, recentLosses.length);
       }
+      if (lossesSampled > 0 && lossesSampled < maxLosses) {
+        scopeLabel = `Last ${lossesSampled} ${lossesSampled === 1 ? "Loss" : "Losses"}`;
+      }
     } else if (baseFiltered.length > 0) {
       const serious = baseFiltered.filter((m) => m.severity !== "inaccuracy");
       scopedItems = (serious.length > 0 ? serious : baseFiltered).slice(
         0,
         maxFallbackItems,
       );
+      if (scopedItems.length > 0 && scopedItems.length < maxLosses) {
+        scopeLabel = `${scopedItems.length} Recent ${scopedItems.length === 1 ? "Mistake" : "Mistakes"}`;
+      }
     }
   }
 
@@ -977,7 +983,7 @@ export function buildBlunderDnaReport(
       const parts: string[] = [];
       if (trapCount > 0) parts.push(`${trapCount} trap-based`);
       if (overpressCount > 0) parts.push(`${overpressCount} overpressing`);
-      calibrationNote = `Clock data unavailable. ${parts.join(" and ")} Hope Chess move${trapCount + overpressCount === 1 ? "" : "s"} flagged — check the opponent's calmest reply before forcing play.`;
+      calibrationNote = `Clock data unavailable — ${parts.join(" and ")} Hope Chess move${trapCount + overpressCount === 1 ? "" : "s"} flagged. Check the opponent's calmest reply before forcing play.`;
     } else {
       calibrationNote =
         "Clock data unavailable in this sample — sync games with move timestamps to evaluate intuition vs. calculation pace.";

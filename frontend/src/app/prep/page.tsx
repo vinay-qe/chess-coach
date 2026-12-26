@@ -525,21 +525,21 @@ export default function OpponentPrepPage() {
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         {/* Header Bar (Wireframe 07) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
                 Pre-Round Tournament Prep &amp; Opponent Scout
               </h1>
-              <StatusPill tone={isOnline ? "success" : "gold"}>
+              <StatusPill tone={isOnline ? "success" : "gold"} className="shrink-0 whitespace-nowrap">
                 ✓ {isOnline ? "Offline Ready" : "Offline Active"}
               </StatusPill>
             </div>
-            <p className="mt-1 text-xs text-[#94A3B8] sm:text-sm">
+            <p className="mt-1 max-w-2xl text-xs text-[#94A3B8] sm:text-sm">
               Look up pairings by Name, CFC ID, FIDE ID, online handle, or OTB PGN — cached locally for zero-Wi-Fi tournament halls.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <SlateButton
               active={searchDrawerOpen}
               onClick={() => setSearchDrawerOpen((v) => !v)}
@@ -548,7 +548,7 @@ export default function OpponentPrepPage() {
             </SlateButton>
             <Link
               href="/openings"
-              className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#475569] hover:bg-[#334155]"
+              className="inline-flex min-h-[38px] shrink-0 items-center whitespace-nowrap rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#475569] hover:bg-[#334155]"
             >
               Opening Repertoire →
             </Link>
@@ -590,12 +590,21 @@ export default function OpponentPrepPage() {
                   setError(null);
                 }}
               />
-              <span className="text-[11px] text-[#94A3B8]">
+              <span
+                title={
+                  mode === "directory"
+                    ? "Best when you only have the tournament pairing sheet"
+                    : mode === "pgn"
+                      ? "Upload/paste games from ChessBase, TWIC, or club broadcasts"
+                      : "Direct 30-day recency-weighted handle scan"
+                }
+                className="text-[11px] text-[#94A3B8]"
+              >
                 {mode === "directory"
-                  ? "Best when you only have the tournament pairing sheet"
+                  ? "Match from a pairing sheet"
                   : mode === "pgn"
-                    ? "Upload/paste games from ChessBase, TWIC, or club broadcasts"
-                    : "Direct 30-day recency-weighted handle scan"}
+                    ? "Upload/paste PGN games"
+                    : "30-day recency-weighted scan"}
               </span>
             </div>
 
@@ -812,8 +821,8 @@ export default function OpponentPrepPage() {
               <div>
                 <div className="mb-3 flex items-center justify-between border-b border-[#334155] pb-2.5">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#F8FAFC]">
-                      OFFLINE WATCHLIST ({watchlist.length} PINNED)
+                    <p className="text-xs font-semibold text-[#F8FAFC]">
+                      Saved Dossiers
                     </p>
                     <p className="text-[11px] text-[#94A3B8]">
                       Offline Ready · Cached on Device

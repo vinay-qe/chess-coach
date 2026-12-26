@@ -16,6 +16,7 @@ import {
   MISTAKES_EVENT,
   SYNC_EVENT,
   clearCachedLichessSync,
+  clearUserSessionLocalCache,
   getLichessCooldownRemainingSec,
   getMistakeQueue,
   loadCachedLichessSync,
@@ -23,6 +24,10 @@ import {
   saveSyncHealth,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
+import {
+  disableGuestDemoCookie,
+  isGuestDemoCookieEnabled,
+} from "@/lib/aow/byokStorage";
 import {
   replayPendingCloudMutations,
   resetCloudSyncCooldown,
@@ -176,6 +181,23 @@ export function AppShell({
         isOnline: true,
       };
     }
+    if (
+      isGuestDemoCookieEnabled() ||
+      new URLSearchParams(window.location.search).get("demo") === "1"
+    ) {
+      return {
+        hasCachedProfile: false,
+        displayName: "Guest",
+        email: null as string | null,
+        lichessHandle: "",
+        syncData: null as LichessSyncPayload | null,
+        mistakeCount: 0,
+        queueSummary: { pendingCount: 0, state: "committed" as SyncStateKind },
+        backendState: cachedBackendState,
+        userId: null as string | null,
+        isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+      };
+    }
     const cachedProfile = loadCachedShellProfile();
     const cachedSync = loadCachedLichessSync();
     return {
@@ -292,6 +314,26 @@ export function AppShell({
           });
       }
 
+      if (
+        isGuestDemoCookieEnabled() ||
+        new URLSearchParams(window.location.search).get("demo") === "1"
+      ) {
+        cachedUserId = null;
+        cachedChesscomHandle = "";
+        cachedProfileCheckedAt = 0;
+        clearCachedShellProfile();
+        clearCachedLichessSync();
+        if (active) {
+          setDisplayNameOverride("Guest");
+          setHandleOverride("");
+          setSyncDataOverride(null);
+          setEmailOverride(null);
+          setUserIdOverride(null);
+          setProfileLoadedOverride(true);
+        }
+        return;
+      }
+
       const cachedProfile = loadCachedShellProfile();
       const cached = loadCachedLichessSync();
       const needsProfileCheck =
@@ -317,10 +359,20 @@ export function AppShell({
         } = await supabase.auth.getUser();
         if (!active) return;
         if (!user) {
+          if (isGuestDemoCookieEnabled()) {
+            cachedUserId = null;
+            cachedChesscomHandle = "";
+            clearCachedShellProfile();
+            clearCachedLichessSync();
+            setDisplayNameOverride("Guest");
+            setHandleOverride("");
+            setSyncDataOverride(null);
+          }
           cachedProfileCheckedAt = Date.now();
           setProfileLoadedOverride(true);
           return;
         }
+        disableGuestDemoCookie();
 
         cachedUserId = user.id;
         setUserIdOverride(user.id);
@@ -403,6 +455,7 @@ export function AppShell({
                   status: "error",
                   message: msg,
                   updatedAt: new Date().toISOString(),
+                  lastSyncedAt: cached?.synced_at ?? null,
                 });
               }
             } finally {
@@ -543,6 +596,7 @@ export function AppShell({
         status: "error",
         message: msg,
         updatedAt: new Date().toISOString(),
+        lastSyncedAt: syncData?.synced_at ?? null,
       });
     } finally {
       setSyncing(false);
@@ -557,6 +611,8 @@ export function AppShell({
     cachedChesscomHandle = "";
     resetCloudSyncCooldown();
     clearCachedShellProfile();
+    clearUserSessionLocalCache();
+    disableGuestDemoCookie();
     await createClient().auth.signOut();
     router.replace("/login");
     router.refresh();
@@ -919,7 +975,7 @@ export function AppShell({
                       id={`topnav-${item.id}`}
                       href={item.href}
                       title={item.label}
-                      className={`relative whitespace-nowrap px-2 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${
+                      className={`relative shrink-0 whitespace-nowrap px-2 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${
                         active
                           ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -1084,12 +1140,14 @@ export function AppShell({
                     title={
                       syncing
                         ? "Syncing Lichess games…"
-                        : syncError
-                          ? `Sync error: ${syncError}`
-                          : formatSyncTooltip(
-                              syncData?.synced_at,
-                              syncData?.username ?? lichessHandle,
-                            )
+                        : syncError && syncData?.synced_at
+                          ? `Live sync paused (${syncError}) · Using locally cached data from ${formatShortSyncAge(syncData.synced_at)} · Offline Ready`
+                          : syncError
+                            ? `Sync error: ${syncError}`
+                            : formatSyncTooltip(
+                                syncData?.synced_at,
+                                syncData?.username ?? lichessHandle,
+                              )
                     }
                     className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1 pl-2 pr-1.5 2xl:py-1.5 2xl:pl-3 2xl:pr-2"
                   >
@@ -1097,11 +1155,13 @@ export function AppShell({
                       className={`h-2 w-2 shrink-0 rounded-full ${
                         syncing
                           ? "animate-pulse bg-[#F59E0B]"
-                          : syncError
-                            ? "bg-[#EF4444]"
-                            : syncData
-                              ? "bg-[#10B981]"
-                              : "bg-slate-400"
+                          : syncError && syncData?.synced_at
+                            ? "bg-[#F59E0B]"
+                            : syncError
+                              ? "bg-[#EF4444]"
+                              : syncData
+                                ? "bg-[#10B981]"
+                                : "bg-slate-400"
                       }`}
                     />
                     <svg
@@ -1137,9 +1197,11 @@ export function AppShell({
                     >
                       {syncing
                         ? "Syncing…"
-                        : syncError
-                          ? "Error"
-                          : formatShortSyncAge(syncData?.synced_at)}
+                        : syncError && syncData?.synced_at
+                          ? `Cached · ${formatShortSyncAge(syncData.synced_at)}`
+                          : syncError
+                            ? "Error"
+                            : formatShortSyncAge(syncData?.synced_at)}
                     </span>
                   </button>
                   <span

@@ -1127,8 +1127,17 @@ export default function DashboardPage() {
                 </h2>
                 <div className="mt-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
-                    <p className="min-w-0 truncate text-xs font-medium text-[#F8FAFC]">
-                      1. Fix {unresolvedMistakes.length || 3} Blunders (Due Today)
+                    <p
+                      title={
+                        unresolvedMistakes.length > 0
+                          ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
+                          : "1. All Blunders Cleared (Due Today)"
+                      }
+                      className="min-w-0 truncate text-xs font-medium text-[#F8FAFC]"
+                    >
+                      {unresolvedMistakes.length > 0
+                        ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
+                        : "1. All Blunders Cleared (Due Today)"}
                     </p>
                     <Link
                       href="/mistakes"
@@ -1139,7 +1148,14 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
-                    <p className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]">
+                    <p
+                      title={
+                        nextOpeningToDrill
+                          ? `2. Drill ${nextOpeningToDrill.eco} ${nextOpeningToDrill.name}`
+                          : "2. Drill Opening Repertoire"
+                      }
+                      className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]"
+                    >
                       2.{" "}
                       {nextOpeningToDrill
                         ? `Drill ${nextOpeningToDrill.eco} ${nextOpeningToDrill.name}`
@@ -1154,7 +1170,14 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
-                    <p className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]">
+                    <p
+                      title={
+                        primaryOpponent
+                          ? `3. Prep vs @${primaryOpponent.opponentName}`
+                          : "3. Scout Upcoming Tournament Opponent"
+                      }
+                      className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]"
+                    >
                       3.{" "}
                       {primaryOpponent
                         ? `Prep vs @${primaryOpponent.opponentName}`
@@ -1375,7 +1398,10 @@ export default function DashboardPage() {
             filters={dnaFilters}
             onFiltersChange={setDnaFilters}
             syncStale={syncStale}
-            threatLabFooter={threatLabStats}
+            threatLabFooter={{
+              ...threatLabStats,
+              unsolvedTrapCount: blunderDna.hopeChessCounts.hope_chess_trap_based ?? 0,
+            }}
           />
         </div>
 
@@ -1531,19 +1557,33 @@ export default function DashboardPage() {
             <div className="mt-4 space-y-1.5 border-t border-[#334155] pt-3 text-[11px] text-[#94A3B8]">
               <div className="flex items-center justify-between">
                 <span>Offline Opening Lines</span>
-                <span className="font-mono font-semibold text-[#E2E8F0]">
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    openings.length > 0 ? "text-[#E2E8F0]" : "text-[#64748B]"
+                  }`}
+                >
                   {openings.length}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Cached Watchlist Dossiers</span>
-                <span className="font-mono font-semibold text-[#E2E8F0]">
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    watchlist.length > 0 ? "text-[#E2E8F0]" : "text-[#64748B]"
+                  }`}
+                >
                   {watchlist.length}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Due Mistake Drills</span>
-                <span className="font-mono font-semibold text-[#FBBF24]">
+                <span
+                  className={`font-mono font-semibold tabular-nums ${
+                    unresolvedMistakes.length > 0
+                      ? "text-[#FBBF24]"
+                      : "text-[#64748B]"
+                  }`}
+                >
                   {unresolvedMistakes.length}
                 </span>
               </div>

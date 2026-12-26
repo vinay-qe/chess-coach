@@ -221,7 +221,7 @@ export function ThreatLabDrill({
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-1">
               {vision.safetyChecklist.map((chk) => (
                 <div
                   key={chk.id}
@@ -270,8 +270,10 @@ export function ThreatLabDrill({
                     >
                       <span className="truncate">{th.label}</span>
                       <span
-                        className={`ml-2 shrink-0 text-[10px] font-bold ${
-                          isSelected ? "text-emerald-300" : "text-[#FBBF24]"
+                        className={`ml-2 shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          isSelected
+                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                            : "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
                         }`}
                       >
                         {isSelected ? "✓ Flagged" : "Flag"}

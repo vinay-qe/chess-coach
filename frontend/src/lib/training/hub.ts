@@ -277,6 +277,7 @@ export interface SyncHealthState {
   status: "ok" | "error" | "offline";
   message?: string | null;
   updatedAt: string;
+  lastSyncedAt?: string | null;
 }
 
 export function loadSyncHealth(): SyncHealthState | null {
@@ -300,6 +301,8 @@ export function loadSyncHealth(): SyncHealthState | null {
         typeof parsed.updatedAt === "string"
           ? parsed.updatedAt
           : new Date().toISOString(),
+      lastSyncedAt:
+        typeof parsed.lastSyncedAt === "string" ? parsed.lastSyncedAt : null,
     };
   } catch {
     return null;
@@ -1688,5 +1691,48 @@ export function consumeStudioHandoff(): StudioHandoffPayload | null {
     return JSON.parse(raw) as StudioHandoffPayload;
   } catch {
     return null;
+  }
+}
+
+const USER_SESSION_LOCAL_KEYS = [
+  SYNC_KEY,
+  OTB_KEY,
+  SOLVED_MISTAKES_KEY,
+  OPENING_PROGRESS_KEY,
+  SAVED_WARMUP_LINES_KEY,
+  CONFIGURED_OPENINGS_KEY,
+  DEVIATION_EVAL_CACHE_KEY,
+  SYNC_STATUS_KEY,
+  LICHESS_COOLDOWN_KEY,
+  "vyuham.shellProfile.v1",
+  "vyuham_sync_health_v1",
+  "vyuham_sync_status_v1",
+  "chess_coach_studies_v1",
+  "chess_coach_study_drill_v1",
+  "chess_coach_workbench_games_v1",
+  "vyuham_threat_lab_log_v1",
+  "vyuham_scout_watchlist_v1",
+  "vyuham_mutation_queue_v1",
+  "vyuham_mutation_seq_v1",
+  "aichess_mistake_queue_v2",
+  "aichess_solved_mistakes_v1",
+  "aichess_opening_mastery_v1",
+  "aichess_otb_ratings_v1",
+];
+
+/** Clear user-scoped browser caches on sign-out or when launching Guest Demo. */
+export function clearUserSessionLocalCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const key of USER_SESSION_LOCAL_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+    window.sessionStorage.removeItem(STUDIO_HANDOFF_KEY);
+    clearCachedLichessSync();
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: null }));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+  } catch {
+    // ignore storage access errors
   }
 }

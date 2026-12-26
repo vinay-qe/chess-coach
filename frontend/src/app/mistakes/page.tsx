@@ -31,7 +31,6 @@ import {
   type MistakeFamily,
   type SeverityTier,
 } from "@/lib/chess/blunderTaxonomy";
-import { BlunderDnaCard } from "@/components/ui/vyuham/BlunderDnaCard";
 import {
   AttackersDefendersOverlay,
   buildVisionAutoShapes,
@@ -437,6 +436,15 @@ function MistakeQueueContent() {
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!deficitOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDeficitOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deficitOpen]);
 
   const current = useMemo(
     () =>
@@ -1142,100 +1150,52 @@ function MistakeQueueContent() {
                 </VyuhamCard>
               )}
 
-              {/* Collapsible Tactical Deficit Profile (computed across ALL items) */}
-              <VyuhamCard className="p-3.5 sm:p-4">
+              {/* Compact 1-Line Blunder DNA Context Pill + Deficit Drawer Trigger */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-[11px]">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-semibold text-[#CBD5E1]">
+                    DNA:{" "}
+                    <span className="text-[#F8FAFC]">
+                      {blunderDna.topFamilies[0]?.label ?? "No blunders logged"}
+                    </span>
+                  </span>
+                  <Link
+                    href="/dashboard#blunder-dna"
+                    data-testid="mistakes-view-in-dna-link"
+                    className="shrink-0 whitespace-nowrap font-semibold text-[#FBBF24] hover:underline"
+                  >
+                    View in DNA →
+                  </Link>
+                </div>
                 <button
                   id="tactical-deficit-toggle"
                   type="button"
                   aria-expanded={deficitOpen}
                   onClick={() => setDeficitOpen((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 text-left"
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                    deficitOpen
+                      ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                      : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
+                  }`}
                 >
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                    Tactical Deficit Profile
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 text-[10px] text-[#94A3B8]">
-                    <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono">
-                      {allItems.length} queued · {tacticalProfile.blunders} blunders
-                    </span>
-                    <span aria-hidden="true">{deficitOpen ? "▲" : "▼"}</span>
+                  <span>Deficit Profile</span>
+                  <span className="font-mono tabular-nums text-[#94A3B8]">
+                    {allItems.length}
                   </span>
                 </button>
-                {deficitOpen && (
-                  <div
-                    data-testid="tactical-deficit-body"
-                    className="mt-3 space-y-2.5 border-t border-[#334155] pt-2.5 text-[11px]"
-                  >
-                    <BlunderDnaCard report={blunderDna} compact />
-                    <div>
-                      <p className="mb-1 font-semibold text-[#CBD5E1]">
-                        Most common tactical motif
-                      </p>
-                      {tacticalProfile.motifs.length > 0 ? (
-                        tacticalProfile.motifs.map(([motif, count]) => (
-                          <div
-                            key={motif}
-                            className="mb-1 flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate capitalize text-[#94A3B8]">
-                              {formatMistakeTag(motif)}
-                            </span>
-                            <span className="shrink-0 font-mono text-[#FBBF24]">
-                              {count}
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-[#64748B]">
-                          No motif data available yet.
-                        </p>
-                      )}
-                    </div>
-                    <div className="border-t border-[#334155] pt-2">
-                      <p className="mb-1 font-semibold text-[#CBD5E1]">
-                        Most common cognitive trigger
-                      </p>
-                      {tacticalProfile.cognitiveCauses.length > 0 ? (
-                        tacticalProfile.cognitiveCauses.map(([cause, count]) => (
-                          <div
-                            key={cause}
-                            className="mb-1 flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate capitalize text-[#94A3B8]">
-                              {formatMistakeTag(cause)}
-                            </span>
-                            <span className="shrink-0 font-mono text-[#FBBF24]">
-                              {count}
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-[#64748B]">
-                          No cognitive tags available yet.
-                        </p>
-                      )}
-                    </div>
-                    <p className="border-t border-[#334155] pt-2 text-[#94A3B8]">
-                      Blunders in queue:{" "}
-                      <span className="font-semibold text-rose-300">
-                        {tacticalProfile.blunders}
-                      </span>
-                    </p>
-                  </div>
-                )}
-              </VyuhamCard>
+              </div>
             </div>
 
             {/* Column 3: Pinned Queue Controller + Internally Scrollable List + Pinned Footer */}
-            <div className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden">
               {/* Pinned Top */}
-              <div className="shrink-0 space-y-2 border-b border-[#334155]/70 pb-2.5">
+              <div className="shrink-0 space-y-1.5 border-b border-[#334155]/70 pb-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h1 className="truncate text-sm font-bold text-[#F8FAFC]">
                       Queue Controller
                     </h1>
-                    <span className="shrink-0 rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#94A3B8]">
+                    <span className="shrink-0 rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#94A3B8]">
                       {items.length}
                     </span>
                   </div>
@@ -1559,7 +1519,7 @@ function MistakeQueueContent() {
               {/* Internally Scrollable Queue List */}
               <div
                 data-testid="mistake-queue-scroll"
-                className="min-h-0 flex-1 space-y-1.5 overflow-y-auto py-2.5 pr-1"
+                className="min-h-0 flex-1 space-y-1 overflow-y-auto py-2 pr-1"
               >
                 {pagedItems.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-8 text-center">
@@ -1581,7 +1541,7 @@ function MistakeQueueContent() {
                         key={m.id}
                         type="button"
                         onClick={() => selectItem(m)}
-                        className={`w-full rounded-xl border p-2.5 text-left transition-all ${
+                        className={`w-full rounded-xl border px-2.5 py-2 text-left transition-all ${
                           active
                             ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/25"
                             : "border-[#334155] bg-[#0F172A]/70 hover:border-[#475569] hover:bg-[#1E293B]"
@@ -1590,7 +1550,7 @@ function MistakeQueueContent() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="truncate text-[11px] font-bold text-[#F8FAFC]">
-                              {m.eco} ·{" "}
+                              <span className="tabular-nums">{m.eco}</span> ·{" "}
                               <span className="font-mono text-[#F87171]">
                                 {formatFigurineSan(m.playedSan)}
                               </span>{" "}
@@ -1601,7 +1561,7 @@ function MistakeQueueContent() {
                             </p>
                           </div>
                           <span
-                            className={`shrink-0 font-mono text-[10px] font-bold ${
+                            className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
                               m.solved ? "text-emerald-400" : "text-[#FBBF24]"
                             }`}
                           >
@@ -1623,7 +1583,7 @@ function MistakeQueueContent() {
               </div>
 
               {/* Pinned Bottom */}
-              <div className="shrink-0 space-y-2 border-t border-[#334155]/70 pt-2.5">
+              <div className="shrink-0 space-y-2 border-t border-[#334155]/70 pt-2">
                 <PaginationBar
                   page={safePage}
                   totalPages={totalPages}
@@ -1631,10 +1591,153 @@ function MistakeQueueContent() {
                 />
                 <GoldButton
                   onClick={jumpToNextUnsolved}
-                  className="min-h-[40px] w-full text-xs"
+                  className="min-h-[38px] w-full text-xs"
                 >
                   Next Unsolved →
                 </GoldButton>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Non-blocking right-side slide-over Tactical Deficit Profile drawer */}
+        {deficitOpen && current && (
+          <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-center p-4">
+            <div
+              role="dialog"
+              aria-modal="false"
+              aria-label="Tactical Deficit Profile"
+              className="pointer-events-auto flex max-h-[82dvh] w-full max-w-sm flex-col rounded-2xl border border-[#334155] bg-[#1E293B]/95 p-4 shadow-2xl backdrop-blur-md"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[#334155] pb-2.5">
+                <div className="min-w-0">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                    Tactical Deficit Profile
+                  </h2>
+                  <p className="mt-0.5 text-[10px] tabular-nums text-[#94A3B8]">
+                    Across all {allItems.length} flagged{" "}
+                    {allItems.length === 1 ? "mistake" : "mistakes"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close Tactical Deficit Profile"
+                  onClick={() => setDeficitOpen(false)}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-xs font-bold text-[#CBD5E1] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div
+                data-testid="tactical-deficit-body"
+                className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 text-xs"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                      Total Flagged
+                    </p>
+                    <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#F8FAFC]">
+                      {allItems.length}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8]">
+                      Blunders
+                    </p>
+                    <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#F87171]">
+                      {tacticalProfile.blunders}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    Top Tactical Motifs
+                  </p>
+                  {tacticalProfile.motifs.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {tacticalProfile.motifs.map(([motif, count]) => (
+                        <div
+                          key={motif}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#334155]/80 bg-[#0F172A]/70 px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold capitalize text-[#E2E8F0]">
+                            {formatMistakeTag(motif)}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[#FBBF24]">
+                            {count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#64748B]">
+                      No motifs tagged yet.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    Cognitive Triggers
+                  </p>
+                  {tacticalProfile.cognitiveCauses.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {tacticalProfile.cognitiveCauses.map(([cause, count]) => (
+                        <div
+                          key={cause}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#334155]/80 bg-[#0F172A]/70 px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold capitalize text-[#E2E8F0]">
+                            {formatMistakeTag(cause)}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[#FBBF24]">
+                            {count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#64748B]">
+                      No cognitive causes tagged yet.
+                    </p>
+                  )}
+                </div>
+
+                {blunderDna.topFamilies.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      Root-Cause Breakdown
+                    </p>
+                    <div className="space-y-1.5">
+                      {blunderDna.topFamilies.slice(0, 3).map((fam) => (
+                        <div
+                          key={fam.family}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#334155]/80 bg-[#0F172A]/70 px-2.5 py-1.5"
+                        >
+                          <span className="truncate text-[#CBD5E1]">
+                            {fam.label}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[#F8FAFC]">
+                            {fam.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 border-t border-[#334155] pt-2.5">
+                <Link
+                  href="/dashboard#blunder-dna"
+                  onClick={() => setDeficitOpen(false)}
+                  className="inline-flex w-full items-center justify-center rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-3 py-2 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                >
+                  View full Blunder DNA on Dashboard →
+                </Link>
               </div>
             </div>
           </div>

@@ -33,7 +33,9 @@ export interface BlunderDnaCardProps {
     totalSessions: number;
     blundersPrevented: number;
     preventionRatePct: number;
+    unsolvedTrapCount?: number;
   };
+  defaultWindow?: BlunderDnaWindow;
 }
 
 const CALIBRATION_BADGE_CLASS: Record<CalibrationBadgeKind, string> = {
@@ -100,6 +102,7 @@ export function BlunderDnaCard({
   onFiltersChange,
   syncStale,
   threatLabFooter,
+  defaultWindow = "last10",
 }: BlunderDnaCardProps) {
   const totalSeverity = Math.max(
     1,
@@ -113,6 +116,7 @@ export function BlunderDnaCard({
 
   return (
     <section
+      id="blunder-dna"
       data-testid="blunder-dna-card"
       aria-label="Blunder DNA root-cause breakdown"
       className={`rounded-2xl border border-[#334155] bg-[#1E293B] text-[#F8FAFC] shadow-[0_4px_6px_-1px_rgba(0,0,0,0.28)] ${
@@ -208,7 +212,7 @@ export function BlunderDnaCard({
           >
             {WINDOW_OPTIONS.map((opt) => {
               const active = filters.window === opt.id;
-              const isDefault = opt.id === "all";
+              const isDefault = opt.id === "all" || opt.id === defaultWindow;
               return (
                 <button
                   key={opt.id}
@@ -550,45 +554,53 @@ export function BlunderDnaCard({
                 {report.primaryAction.secondaryLabel}
               </Link>
             )}
+          {!compact &&
+            threatLabFooter &&
+            (threatLabFooter.unsolvedTrapCount ?? 0) === 0 &&
+            threatLabFooter.totalSessions === 0 && (
+              <Link
+                href="/mistakes?mode=threat-lab"
+                data-testid="open-threat-lab-link"
+                className="inline-flex min-h-[32px] items-center rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] whitespace-nowrap transition-colors hover:border-[#F59E0B] hover:bg-[#F59E0B] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+              >
+                Threat Lab →
+              </Link>
+            )}
         </div>
       </div>
 
-      {/* Compact 1-Line Threat Lab Strip (folded in to avoid stacked Dashboard banners) */}
-      {!compact && threatLabFooter && (
-        <div
-          data-testid="dashboard-threat-lab-strip"
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155]/80 pt-2.5 text-[11px]"
-        >
-          <p className="flex min-w-0 items-center gap-2 truncate text-[#CBD5E1]">
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]"
-              aria-hidden="true"
-            />
-            <span className="shrink-0 font-bold text-[#F8FAFC]">
-              Threat Lab
-            </span>
-            <span className="truncate">
-              {threatLabFooter.totalSessions > 0 ? (
-                <>
-                  <span className="font-mono font-bold tabular-nums text-[#FBBF24]">
-                    {threatLabFooter.blundersPrevented}/{threatLabFooter.totalSessions}
-                  </span>{" "}
-                  blunder{threatLabFooter.blundersPrevented === 1 ? "" : "s"} prevented ({threatLabFooter.preventionRatePct}%)
-                </>
-              ) : (
-                "6-Step Anti-Hope Loop · 10s safety scan before moving"
-              )}
-            </span>
-          </p>
-          <Link
-            href="/mistakes?mode=threat-lab"
-            data-testid="open-threat-lab-link"
-            className="inline-flex min-h-[28px] shrink-0 items-center rounded-lg border border-[#F59E0B]/45 bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] whitespace-nowrap transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+      {/* Slim 1-Line Threat Lab Strip (shown only when uncompleted trap drills or sessions exist) */}
+      {!compact &&
+        threatLabFooter &&
+        ((threatLabFooter.unsolvedTrapCount ?? 0) > 0 ||
+          threatLabFooter.totalSessions > 0) && (
+          <div
+            data-testid="dashboard-threat-lab-strip"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155]/80 pt-2.5 text-[11px]"
           >
-            Open Threat Lab →
-          </Link>
-        </div>
-      )}
+            <p className="flex min-w-0 items-center gap-2 truncate text-[#CBD5E1]">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]"
+                aria-hidden="true"
+              />
+              <span className="shrink-0 font-bold text-[#F8FAFC]">
+                Threat Lab
+              </span>
+              <span className="truncate tabular-nums">
+                {threatLabFooter.totalSessions > 0
+                  ? `${threatLabFooter.blundersPrevented}/${threatLabFooter.totalSessions} blunders prevented (${threatLabFooter.preventionRatePct}%)`
+                  : `${threatLabFooter.unsolvedTrapCount} trap drill${threatLabFooter.unsolvedTrapCount === 1 ? "" : "s"} awaiting 10s safety scan`}
+              </span>
+            </p>
+            <Link
+              href="/mistakes?mode=threat-lab"
+              data-testid="open-threat-lab-link"
+              className="inline-flex min-h-[28px] shrink-0 items-center rounded-lg border border-[#F59E0B]/45 bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] whitespace-nowrap transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+            >
+              Open Threat Lab →
+            </Link>
+          </div>
+        )}
     </section>
   );
 }

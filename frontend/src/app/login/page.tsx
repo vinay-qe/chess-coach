@@ -9,11 +9,18 @@ import {
   detectCountryCode,
   getFederationMetaForCountry,
 } from "@/lib/training/federation";
-import { saveOtbConfig, type OtbRatingConfig } from "@/lib/training/hub";
+import {
+  clearUserSessionLocalCache,
+  saveOtbConfig,
+  type OtbRatingConfig,
+} from "@/lib/training/hub";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { AgentDrawer } from "@/components/aow/AgentDrawer";
-import { enableGuestDemoCookie } from "@/lib/aow/byokStorage";
+import {
+  disableGuestDemoCookie,
+  enableGuestDemoCookie,
+} from "@/lib/aow/byokStorage";
 
 type Mode = "signin" | "signup" | "forgot";
 type Banner = { kind: "error" | "success" | "info"; text: string } | null;
@@ -142,6 +149,7 @@ export default function LoginPage() {
 
   async function signInWithGoogle() {
     setBanner(null);
+    disableGuestDemoCookie();
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${window.location.origin}/auth/callback` },
@@ -158,6 +166,7 @@ export default function LoginPage() {
 
   function signInWithLichess() {
     setBanner(null);
+    disableGuestDemoCookie();
     window.location.assign(`${window.location.origin}/api/auth/lichess/start?next=/dashboard`);
   }
 
@@ -255,6 +264,7 @@ export default function LoginPage() {
       saveOtbConfig(signupOtb);
     }
     if (data.session) {
+      disableGuestDemoCookie();
       router.replace("/dashboard");
       router.refresh();
     } else {
@@ -607,8 +617,14 @@ export default function LoginPage() {
               <button
                 id="guest-demo-btn"
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  clearUserSessionLocalCache();
                   enableGuestDemoCookie();
+                  try {
+                    await createClient().auth.signOut();
+                  } catch {
+                    // ignore offline/no-session errors when entering guest demo
+                  }
                   router.push("/studio?demo=1");
                 }}
                 className="flex cursor-pointer items-center justify-center rounded-xl border border-amber-500/50 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"

@@ -109,7 +109,7 @@ describe("SM-2 Spaced Repetition Scheduler", () => {
   it("formats due labels accurately across new, due, hours, and days", () => {
     const fresh = createDefaultSm2State(new Date(T0).toISOString());
     assert.deepEqual(formatDueLabel(fresh, T0), {
-      label: "New · Ready",
+      label: "Unstarted",
       isDue: true,
     });
 

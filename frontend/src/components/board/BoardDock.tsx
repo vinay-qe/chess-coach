@@ -139,7 +139,7 @@ export function BoardDock({
             type="button"
             onClick={onClearArrows}
             aria-label="Clear arrows"
-            title="Clear drawn arrows (right-drag on board to draw)"
+            title="Clear arrows"
             className="whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
           >
             {hasFen ? (

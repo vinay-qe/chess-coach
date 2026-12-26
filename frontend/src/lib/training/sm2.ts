@@ -241,7 +241,7 @@ export function formatDueLabel(
   nowMs: number = Date.now(),
 ): { label: string; isDue: boolean } {
   if (state.drilledCount <= 0) {
-    return { label: "New · Ready", isDue: true };
+    return { label: "Unstarted", isDue: true };
   }
   const dueMs = Date.parse(state.dueAt);
   if (Number.isNaN(dueMs) || dueMs <= nowMs) {

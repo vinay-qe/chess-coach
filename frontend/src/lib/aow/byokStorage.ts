@@ -138,3 +138,15 @@ export function enableGuestDemoCookie(): void {
   if (typeof document === "undefined") return;
   document.cookie = `${GUEST_DEMO_COOKIE}=1; path=/; SameSite=Lax`;
 }
+
+export function disableGuestDemoCookie(): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${GUEST_DEMO_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+}
+
+export function isGuestDemoCookieEnabled(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((part) => part.trim().startsWith(`${GUEST_DEMO_COOKIE}=1`));
+}

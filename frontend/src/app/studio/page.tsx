@@ -2938,13 +2938,30 @@ function StudioContent({
                 >
                   <span>Explore Opening →</span>
                 </Link>
-                <Link
-                  data-testid="studio-open-studies-link"
-                  href="/studies"
-                  className="inline-flex items-center px-1 py-0.5 text-[11px] font-medium text-[#94A3B8] transition-colors hover:text-[#FBBF24]"
-                >
-                  Open Studies &amp; Notebooks →
-                </Link>
+                {sourceKind === "study" ? (
+                  <Link
+                    data-testid="studio-open-studies-link"
+                    href="/studies"
+                    className="inline-flex items-center px-1 py-0.5 text-[11px] font-medium text-[#94A3B8] transition-colors hover:text-[#FBBF24]"
+                  >
+                    Return to Study →
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="studio-open-studies-link"
+                    disabled={!canSaveToStudy}
+                    title={
+                      canSaveToStudy
+                        ? "Save this position/line as a Study chapter"
+                        : "Play at least one move or load a PGN to save to a Study"
+                    }
+                    onClick={openStudyModal}
+                    className="inline-flex items-center px-1 py-0.5 text-left text-[11px] font-medium text-[#94A3B8] transition-colors hover:text-[#FBBF24] disabled:cursor-not-allowed disabled:text-[#64748B] disabled:hover:text-[#64748B]"
+                  >
+                    Save Position to Study →
+                  </button>
+                )}
               </div>
             </div>
           </aside>

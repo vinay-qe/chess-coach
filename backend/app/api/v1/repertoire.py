@@ -233,7 +233,7 @@ def _is_real_player_header(value: str | None) -> bool:
 def is_played_game_study_chapter(game: chess.pgn.Game) -> bool:
     """Return True when a Study chapter is a recorded actual game rather than an opening theory guide.
 
-    Examples: OTB tournament logs like `[White "Mohammed"] [Black "Nagun"] [Result "0-1"]` or
+    Examples: OTB tournament logs like `[White "PlayerA"] [Black "PlayerB"] [Result "0-1"]` or
     chapters titled `PlayerA vs PlayerB`. Those represent played games (evaluated for deviations),
     NOT canonical repertoire theory to memorize.
     """

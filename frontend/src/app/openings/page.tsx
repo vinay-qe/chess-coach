@@ -243,9 +243,10 @@ export default function OpeningTreePage() {
     dest: Key;
     san: string;
   } | null>(null);
-  const [feedback, setFeedback] = useState<string>(
-    "Play your canonical repertoire moves on the board — the opponent replies automatically.",
-  );
+  const [feedbackState, setFeedbackState] = useState<{
+    targetKey: string;
+    text: string;
+  } | null>(null);
   const [studyWarning, setStudyWarning] = useState<{
     kind: "warning" | "note";
     title: string;
@@ -287,18 +288,14 @@ export default function OpeningTreePage() {
   }, [drillSessionId]);
 
   const resetDrillCounters = useCallback(
-    (label: string, color: "white" | "black") => {
+    (_label: string, _color: "white" | "black") => {
       setStepIdx(0);
       setFirstTryHits(0);
       setStepMissed(false);
       setHintMove(null);
       setLastOutcome(null);
       setStudyWarning(null);
-      setFeedback(
-        color === "white"
-          ? `Drilling ${label} as White — play move 1.`
-          : `Drilling ${label} as Black — opponent moves first…`,
-      );
+      setFeedbackState(null);
       setDrillSessionId((s) => s + 1);
       setSyncToken((t) => t + 1);
     },
@@ -627,6 +624,19 @@ export default function OpeningTreePage() {
     };
   }, [activeNode, nodes, selectedGate, warmupSpec]);
 
+  const activeTargetKey = activeTarget
+    ? `${activeTarget.id}:g${activeTarget.gate ?? 1}`
+    : "";
+
+  const displayedFeedback =
+    feedbackState && feedbackState.targetKey === activeTargetKey
+      ? feedbackState.text
+      : activeTarget
+        ? activeTarget.color === "white"
+          ? `Drilling ${activeTarget.eco} ${activeTarget.name} as White — play move 1.`
+          : `Drilling ${activeTarget.eco} ${activeTarget.name} as Black — opponent moves first…`
+        : "Play your canonical repertoire moves on the board — the opponent replies automatically.";
+
   const activeTargetSm2Node = useMemo(
     () =>
       activeTarget ? nodes.find((n) => n.id === activeTarget.id) ?? null : null,
@@ -752,11 +762,13 @@ export default function OpeningTreePage() {
         const dayText =
           nextDays === 1 ? "in 1 day" : `in ${nextDays} days`;
         showGreenToast(`Line saved — next review ${dayText}`);
-        setFeedback(
-          pct >= 85
-            ? `★ ${pct}% Tournament Gold — next review ${dayText}.`
-            : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${dayText}.`,
-        );
+        setFeedbackState({
+          targetKey: `${target.id}:g${targetGate}`,
+          text:
+            pct >= 85
+              ? `★ ${pct}% Tournament Gold — next review ${dayText}.`
+              : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${dayText}.`,
+        });
       });
     },
     [nodes, showGreenToast, userStepCount],
@@ -776,9 +788,10 @@ export default function OpeningTreePage() {
       if (nextStep >= steps.length) {
         finalizeDrill(firstTryHits, activeTarget);
       } else {
-        setFeedback(
-          `Opponent played ${formatFigurineSan(oppStep.san)} — your move.`,
-        );
+        setFeedbackState({
+          targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+          text: `Opponent played ${formatFigurineSan(oppStep.san)} — your move.`,
+        });
       }
     }, 300);
 
@@ -852,9 +865,10 @@ export default function OpeningTreePage() {
         if (nextStep >= steps.length) {
           finalizeDrill(nextHits, activeTarget);
         } else {
-          setFeedback(
-            `✓ ${formatFigurineSan(expected.san)}${moveNag} — opponent replying…`,
-          );
+          setFeedbackState({
+            targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+            text: `✓ ${formatFigurineSan(expected.san)}${moveNag} — opponent replying…`,
+          });
         }
         return;
       }
@@ -887,23 +901,26 @@ export default function OpeningTreePage() {
           title: `Study Anti-Pattern Warning · Avoid ${playedSanLabel}`,
           body: specificWarning,
         });
-        setFeedback(
-          `Off-repertoire move (${playedSanLabel}) — review the Study warning below or click Hint.`,
-        );
+        setFeedbackState({
+          targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+          text: `Off-repertoire move (${playedSanLabel}) — review the Study warning below or click Hint.`,
+        });
       } else if (canonicalComment) {
         setStudyWarning({
           kind: "warning",
           title: `Study Guidance · Stay on your ${activeTarget.eco} line`,
           body: canonicalComment,
         });
-        setFeedback(
-          `Off-repertoire move (${playedSanLabel}) — check the Study note below or click Hint.`,
-        );
+        setFeedbackState({
+          targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+          text: `Off-repertoire move (${playedSanLabel}) — check the Study note below or click Hint.`,
+        });
       } else {
         setStudyWarning(null);
-        setFeedback(
-          `Off-repertoire move (${playedSanLabel}) — play your canonical ${activeTarget.eco} move or click Hint.`,
-        );
+        setFeedbackState({
+          targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+          text: `Off-repertoire move (${playedSanLabel}) — play your canonical ${activeTarget.eco} move or click Hint.`,
+        });
       }
     },
     [
@@ -1010,7 +1027,10 @@ export default function OpeningTreePage() {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      setFeedback(`Warm-Up URL: ${rel}`);
+      setFeedbackState({
+        targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+        text: `Warm-Up URL: ${rel}`,
+      });
     }
   };
 
@@ -1059,11 +1079,11 @@ export default function OpeningTreePage() {
         activeTarget
           ? activeTarget.isWarmupMode
             ? `Warm-Up · ${activeTarget.eco}`
-            : activeTarget.name
+            : `${activeTarget.eco} · ${activeTarget.name}`
           : undefined
       }
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-3 xl:py-3">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-3 xl:py-2">
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
           <div>
@@ -1336,7 +1356,7 @@ export default function OpeningTreePage() {
           <div
             className={`grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
               warmupSpec || warmupError
-                ? "xl:h-[calc(100dvh-212px)]"
+                ? "xl:h-[calc(100dvh-204px)]"
                 : "xl:h-[calc(100dvh-124px)]"
             }`}
           >
@@ -1562,14 +1582,14 @@ export default function OpeningTreePage() {
                             ) : isGold ? (
                               <span
                                 title={`${node.masteryPct}% Tournament Gold`}
-                                className="shrink-0 font-mono font-bold text-[#FBBF24]"
+                                className="shrink-0 font-mono font-bold tabular-nums text-[#FBBF24]"
                               >
                                 ★ {node.masteryPct}%
                               </span>
                             ) : (
                               <span
                                 title={getOpeningStageMeta(node.gate).tooltip}
-                                className="shrink-0 font-mono font-bold text-[#FBBF24]"
+                                className="shrink-0 font-mono font-bold tabular-nums text-[#FBBF24]"
                               >
                                 {node.masteryPct}%
                               </span>
@@ -1611,7 +1631,7 @@ export default function OpeningTreePage() {
                             </div>
                             <span
                               title={`Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`}
-                              className="shrink-0 text-[10px] text-[#94A3B8]"
+                              className="shrink-0 text-[10px] tabular-nums text-[#94A3B8]"
                             >
                               {verifiedCount} clean
                             </span>
@@ -1628,7 +1648,7 @@ export default function OpeningTreePage() {
                           </div>
 
                           {!node.locked && (
-                            <div className="mt-1 flex items-center justify-between text-[10px] text-[#94A3B8]">
+                            <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-[#94A3B8]">
                               <span className="font-mono">
                                 EF {node.easeFactor.toFixed(2)} ·{" "}
                                 {node.intervalDays > 0
@@ -1668,7 +1688,7 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-3.5">
+            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-3">
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
                 <div className="mx-auto mb-3 w-full max-w-[540px] lg:hidden">
@@ -1694,12 +1714,12 @@ export default function OpeningTreePage() {
                 </div>
               )}
 
-              <div className="mx-auto mb-2 w-full max-w-[540px] xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]">
+              <div className="mx-auto mb-2 w-full max-w-[540px] xl:max-w-[clamp(260px,calc(100dvh-318px),460px)]">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                   <span className="min-w-0 truncate text-[#E2E8F0]">
                     {activeTarget.eco} · {activeTarget.name}
                   </span>
-                  <span className="shrink-0 font-mono text-[#FBBF24]">
+                  <span className="shrink-0 font-mono tabular-nums text-[#FBBF24]">
                     {stepIdx} / {steps.length} plies ({progressPct}%)
                   </span>
                 </div>
@@ -1762,9 +1782,10 @@ export default function OpeningTreePage() {
 
               <div
                 data-testid="openings-board-wrap"
-                className="mx-auto w-full max-w-[540px] xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
+                className="mx-auto w-full max-w-[540px] xl:max-w-[clamp(260px,calc(100dvh-318px),460px)]"
               >
                 <ChessgroundBoard
+                  key={`${activeTarget.id}:g${activeTarget.gate ?? 1}`}
                   fen={currentFen}
                   orientation={activeTarget.color}
                   turnColor={derived.turnColor}
@@ -1852,7 +1873,7 @@ export default function OpeningTreePage() {
                 ) : (
                   <>
                     <div className="rounded-xl bg-[#F59E0B]/10 px-3 py-2 text-xs font-medium text-[#F8FAFC] ring-1 ring-[#F59E0B]/35">
-                      <p>{feedback}</p>
+                      <p>{displayedFeedback}</p>
                     </div>
 
                     {studyWarning && (
@@ -1886,7 +1907,7 @@ export default function OpeningTreePage() {
                             {formatDueLabel(activeTargetSm2Node).label}
                           </strong>
                         </span>
-                        <span className="font-mono">
+                        <span className="font-mono tabular-nums">
                           Sessions {activeTargetSm2Node.repetitions} · Best{" "}
                           {activeTargetSm2Node.masteryPct}%
                         </span>
@@ -1906,9 +1927,10 @@ export default function OpeningTreePage() {
                               setHintMove({ orig, dest, san: exp.san });
                               setStepMissed(true);
                               setSessionStreak(0);
-                              setFeedback(
-                                `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
-                              );
+                              setFeedbackState({
+                                targetKey: `${activeTarget.id}:g${activeTarget.gate ?? 1}`,
+                                text: `Hint: play ${formatFigurineSan(exp.san)} (${orig} → ${dest}).`,
+                              });
                             }
                           }}
                           className="rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60 disabled:opacity-40"
@@ -1966,7 +1988,7 @@ export default function OpeningTreePage() {
                           <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
                             Tournament Gold Verification Gate
                           </span>
-                          <span className="rounded bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-bold text-[#E2E8F0]">
+                          <span className="rounded bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#E2E8F0]">
                             Gate {activeTarget.gate ?? 1}
                             {(activeTarget.gate ?? 1) >= 3 ? "+" : ""}
                           </span>
@@ -1976,7 +1998,7 @@ export default function OpeningTreePage() {
                             <p className="text-[10px] font-semibold uppercase text-[#94A3B8]">
                               Drill Accuracy Target
                             </p>
-                            <p className="mt-0.5 font-mono text-xs font-bold text-[#F8FAFC]">
+                            <p className="mt-0.5 font-mono text-xs font-bold tabular-nums text-[#F8FAFC]">
                               {activeTargetSm2Node?.masteryPct ?? 0}% / ≥ {GOLD_MASTERY_THRESHOLD}%
                             </p>
                           </div>
@@ -1984,7 +2006,7 @@ export default function OpeningTreePage() {
                             <p className="text-[10px] font-semibold uppercase text-[#94A3B8]">
                               Verified Clean Games
                             </p>
-                            <p className="mt-0.5 font-mono text-xs font-bold text-emerald-300">
+                            <p className="mt-0.5 font-mono text-xs font-bold tabular-nums text-emerald-300">
                               {activeTarget.verifiedCleanGames ?? 0} OTB / Online
                             </p>
                           </div>
@@ -1997,8 +2019,8 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
-            <aside className="order-3 hidden min-h-0 min-w-0 flex-col gap-3 xl:flex xl:h-full xl:overflow-y-auto">
-              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
+            <aside className="order-3 hidden min-h-0 min-w-0 flex-col gap-2 xl:flex xl:h-full xl:overflow-y-auto">
+              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                     Memory Review &amp; Drill Status
@@ -2009,7 +2031,7 @@ export default function OpeningTreePage() {
                         type="button"
                         disabled={!isOnline || syncingNow}
                         onClick={handleManualSync}
-                        className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25 disabled:opacity-50"
+                        className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B]/25 disabled:opacity-50"
                       >
                         {syncingNow ? "Sync…" : `Sync ${pendingSyncCount}`}
                       </button>
@@ -2037,7 +2059,7 @@ export default function OpeningTreePage() {
                     </span>
                   </div>
                 </div>
-                <ul className="mt-2.5 space-y-1 border-t border-[#334155] pt-2.5 text-xs text-[#E2E8F0]">
+                <ul className="mt-2 space-y-0.5 border-t border-[#334155] pt-2 text-xs tabular-nums text-[#E2E8F0]">
                   <li className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />Spaced Repetition Review (SM-2)</li>
                   <li className="text-[#CBD5E1]">{dueCount} {dueCount === 1 ? "line" : "lines"} due for review today</li>
                   <li className="text-[#CBD5E1]">{goldCount} / {nodes.length} Tournament Gold lines verified</li>
@@ -2049,21 +2071,21 @@ export default function OpeningTreePage() {
                 <button
                   type="button"
                   onClick={handleNextDueLine}
-                  className="mt-3 w-full rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                  className="mt-2 w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold uppercase tracking-wide tabular-nums text-[#0F172A] hover:bg-[#D97706]"
                 >
                   Start Memory Drill ({dueCount} due)
                 </button>
-                <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setQuickWarmupOpen(true)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                   >
                     ⚡ Quick Warm-Up
                   </button>
                   <Link
                     href="/studies"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                   >
                     Lichess Studies →
                   </Link>
@@ -2071,16 +2093,16 @@ export default function OpeningTreePage() {
               </section>
 
               {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Spar Your Opening</h2>
-                  <p className="mt-1 text-[11px] text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
-                  <p className="mt-2 border-t border-[#334155] pt-2 text-xs text-[#CBD5E1]">
+                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
+                  <p className="mt-1.5 border-t border-[#334155] pt-1.5 text-xs tabular-nums text-[#CBD5E1]">
                     Goal: test repertoire memory across {steps.length} plies against common deviations.
                   </p>
                   <button
                     type="button"
                     onClick={handleAnalyzeInStudio}
-                    className="mt-2.5 w-full rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                    className="mt-2 w-full rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
                   >
                     Spar This Variation
                   </button>
@@ -2088,9 +2110,9 @@ export default function OpeningTreePage() {
               )}
 
               {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs">
+                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
-                  <ul className="mt-2 space-y-1.5 border-t border-[#334155] pt-2 text-xs text-[#E2E8F0]">
+                  <ul className="mt-1.5 space-y-1 border-t border-[#334155] pt-1.5 text-xs tabular-nums text-[#E2E8F0]">
                     <li>Lock Level: Gate {activeTarget.gate ?? 1}{(activeTarget.gate ?? 1) >= 3 ? "+" : ""}</li>
                     <li className={(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "text-emerald-300" : "text-[#FBBF24]"}>
                       {(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "✓" : "○"} Drill accuracy ≥ {GOLD_MASTERY_THRESHOLD}% (Current: {activeTargetSm2Node?.masteryPct ?? 0}%)
@@ -2099,7 +2121,7 @@ export default function OpeningTreePage() {
                       {(activeTarget.verifiedCleanGames ?? 0) >= 1 ? "✓" : "○"} Verified clean game ≥ 1 ({activeTarget.verifiedCleanGames ?? 0} played clean)
                     </li>
                   </ul>
-                  <p className="mt-2 text-[11px] text-[#94A3B8]">
+                  <p className="mt-1.5 text-[11px] text-[#94A3B8]">
                     Play a game in this line without opening blunders to unlock the next gate.
                   </p>
                 </section>

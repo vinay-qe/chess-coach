@@ -467,6 +467,10 @@ test("buildBlunderDnaReport matches synced recent losses without mutating caller
   const report = buildBlunderDnaReport(items, games);
   assert.equal(report.sampleSize, 2);
   assert.equal(report.lossesSampled, 2);
+  assert.equal(report.scopeLabel, "Last 2 Losses");
   assert.equal(report.severityLadder.clear_blunder, 1);
   assert.equal(report.severityLadder.decisive_collapse, 1);
+
+  const noGamesReport = buildBlunderDnaReport(items, []);
+  assert.equal(noGamesReport.scopeLabel, "2 Recent Mistakes");
 });
