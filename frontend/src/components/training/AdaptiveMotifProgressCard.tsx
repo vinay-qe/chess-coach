@@ -55,11 +55,38 @@ export function AdaptiveMotifProgressCard({
               · {plan.motifLabel}
             </span>
           </h3>
-          <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[#94A3B8]">
-            {completedCount > 0
-              ? `${completedCount} / ${availableSlotCount} Complete`
-              : `Step ${activeSlotNumber} Active`}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[10px] tabular-nums">
+            <span
+              data-testid="adaptive-motif-elo-badge"
+              title={`Adaptive motif rating (${plan.targetElo} Elo · +45 on clean solve / -35 on retry · ${plan.targetPlies}-ply target)`}
+              className="rounded border border-[#334155] bg-[#0F172A]/85 px-1.5 py-px font-semibold text-[#E2E8F0]"
+            >
+              {plan.targetElo}
+              {plan.lastEloDelta !== null && (
+                <span
+                  className={
+                    plan.lastEloDelta >= 0
+                      ? "ml-1 text-emerald-300"
+                      : "ml-1 text-rose-300"
+                  }
+                >
+                  {plan.lastEloDelta >= 0
+                    ? `+${plan.lastEloDelta}`
+                    : plan.lastEloDelta}
+                </span>
+              )}
+              {plan.targetPlies > 2 && (
+                <span className="ml-1 text-[#FBBF24]">
+                  +{plan.targetPlies}p
+                </span>
+              )}
+            </span>
+            <span className="text-[#94A3B8]">
+              {completedCount > 0
+                ? `${completedCount}/${availableSlotCount}`
+                : `Step ${activeSlotNumber}`}
+            </span>
+          </div>
         </div>
 
         <div

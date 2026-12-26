@@ -171,6 +171,93 @@ export function resolvePrimaryMotif(
   };
 }
 
+export const ADAPTIVE_ELO_STEP_WIN = 45;
+export const ADAPTIVE_ELO_STEP_RETRY = 35;
+export const DEFAULT_MOTIF_ELO = 1500;
+export const MOTIF_ELO_STORAGE_KEY = "vyuham_motif_elo_v1";
+
+export interface MotifEloState {
+  rating: number;
+  streak: number;
+  solvedCount: number;
+  retryCount: number;
+  targetPlies: number;
+  lastDelta: number | null;
+  updatedAt: string;
+}
+
+export interface LichessPuzzleEntry extends MistakePuzzleItem {
+  rating?: number;
+  plyCount?: number;
+}
+
+export function applyAdaptiveEloResult(
+  prev: MotifEloState | undefined,
+  outcome: "success" | "retry",
+  nowIso: string = new Date().toISOString(),
+): MotifEloState {
+  const baseRating = prev?.rating ?? DEFAULT_MOTIF_ELO;
+  const baseStreak = prev?.streak ?? 0;
+  const baseSolved = prev?.solvedCount ?? 0;
+  const baseRetry = prev?.retryCount ?? 0;
+
+  if (outcome === "success") {
+    const streak = baseStreak + 1;
+    return {
+      rating: Math.min(2600, baseRating + ADAPTIVE_ELO_STEP_WIN),
+      streak,
+      solvedCount: baseSolved + 1,
+      retryCount: baseRetry,
+      targetPlies: Math.min(6, 2 + Math.floor(streak / 2) * 2),
+      lastDelta: ADAPTIVE_ELO_STEP_WIN,
+      updatedAt: nowIso,
+    };
+  }
+
+  return {
+    rating: Math.max(800, baseRating - ADAPTIVE_ELO_STEP_RETRY),
+    streak: 0,
+    solvedCount: baseSolved,
+    retryCount: baseRetry + 1,
+    targetPlies: 2,
+    lastDelta: -ADAPTIVE_ELO_STEP_RETRY,
+    updatedAt: nowIso,
+  };
+}
+
+export function loadMotifEloMap(): Record<string, MotifEloState> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(MOTIF_ELO_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, MotifEloState>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveMotifEloUpdate(
+  motifKey: string,
+  outcome: "success" | "retry",
+): Record<string, MotifEloState> {
+  const current = loadMotifEloMap();
+  const next: Record<string, MotifEloState> = {
+    ...current,
+    [motifKey]: applyAdaptiveEloResult(current[motifKey], outcome),
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(MOTIF_ELO_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
 export type AdaptiveDrillSource =
   | "exact"
   | "user_game"
@@ -181,11 +268,18 @@ export interface AdaptiveMotifSlot {
   slotNumber: 1 | 2 | 3 | 4;
   label: "1. Exact" | "2. Drill 1" | "3. Drill 2" | "4. Drill 3";
   source: AdaptiveDrillSource | null;
-  sourceLabel: "Exact blunder" | "Your game" | "Related" | "Practice bank" | null;
+  sourceLabel:
+    | "Exact blunder"
+    | "Your game"
+    | "Related"
+    | "Lichess bank"
+    | "Practice bank"
+    | null;
   sourceTooltip: string;
   item: MistakePuzzleItem | null;
   available: boolean;
   matchedMotifLabel?: string;
+  puzzleRating?: number;
 }
 
 export interface AdaptiveMotifRampPlan {
@@ -194,6 +288,9 @@ export interface AdaptiveMotifRampPlan {
   family: MistakeFamily;
   availableDrillCount: number;
   ratioLabel: string;
+  targetElo: number;
+  targetPlies: number;
+  lastEloDelta: number | null;
   slots: [
     AdaptiveMotifSlot,
     AdaptiveMotifSlot,
@@ -745,12 +842,17 @@ export function selectAdaptiveMotifDrills(
   options?: {
     classificationsById?: ReadonlyMap<string, BlunderClassificationResult>;
     puzzleBank?: readonly MistakePuzzleItem[];
+    lichessPuzzles?: readonly LichessPuzzleEntry[];
+    eloState?: MotifEloState;
   },
 ): AdaptiveMotifRampPlan {
   const activeCls =
     options?.classificationsById?.get(activeItem.id) ??
     classifyMistakeItem(activeItem);
   const activeMotif = resolvePrimaryMotif(activeItem, activeCls);
+  const targetElo = options?.eloState?.rating ?? DEFAULT_MOTIF_ELO;
+  const targetPlies = options?.eloState?.targetPlies ?? 2;
+  const lastEloDelta = options?.eloState?.lastDelta ?? null;
 
   const seenIds = new Set<string>([activeItem.id]);
   const seenFens = new Set<string>([normalizeFenPositionKey(activeItem.fen)]);
@@ -778,9 +880,10 @@ export function selectAdaptiveMotifDrills(
   const selected: Array<{
     item: MistakePuzzleItem;
     source: Exclude<AdaptiveDrillSource, "exact">;
-    sourceLabel: "Your game" | "Related" | "Practice bank";
+    sourceLabel: "Your game" | "Related" | "Lichess bank" | "Practice bank";
     sourceTooltip: string;
     matchedMotifLabel: string;
+    puzzleRating?: number;
   }> = [];
 
   // Tier 1: Exact same primary motif from the user's unsolved queue
@@ -844,7 +947,46 @@ export function selectAdaptiveMotifDrills(
     }
   }
 
-  // Tier 3: Seeded local motif puzzle bank (same motif only)
+  // Tier 3a: Lichess puzzle bank ranked by proximity to adaptive targetElo
+  if (selected.length < 3 && options?.lichessPuzzles?.length) {
+    const tier3Lichess = options.lichessPuzzles
+      .map((item) => {
+        const normalized = normalizeMotifToken(item.tacticalMotif);
+        const cls = classifyMistakeItem(item);
+        const motif = resolvePrimaryMotif(item, cls);
+        const matches =
+          motif.key === activeMotif.key ||
+          motif.family === activeMotif.key ||
+          motif.family === activeMotif.family ||
+          normalized === activeMotif.key ||
+          normalized === activeMotif.family;
+        const eloDiff = Math.abs((item.rating ?? targetElo) - targetElo);
+        return { item, matches, eloDiff };
+      })
+      .filter((entry) => entry.matches)
+      .sort((a, b) => {
+        if (a.eloDiff !== b.eloDiff) return a.eloDiff - b.eloDiff;
+        return a.item.id.localeCompare(b.item.id);
+      });
+
+    for (const entry of tier3Lichess) {
+      if (selected.length >= 3) break;
+      if (!canTake(entry.item)) continue;
+      take(entry.item);
+      const ratingText =
+        typeof entry.item.rating === "number" ? ` · ${entry.item.rating} Elo` : "";
+      selected.push({
+        item: entry.item,
+        source: "practice_bank",
+        sourceLabel: "Lichess bank",
+        sourceTooltip: `Lichess puzzle bank · ${activeMotif.label}${ratingText} (${entry.item.opening})`,
+        matchedMotifLabel: activeMotif.label,
+        puzzleRating: entry.item.rating,
+      });
+    }
+  }
+
+  // Tier 3b: Seeded local motif puzzle bank (same motif only, offline/Guest Demo safe)
   if (selected.length < 3) {
     const bank = options?.puzzleBank ?? getSeededMotifPuzzleBank();
     const tier3 = bank
@@ -913,6 +1055,7 @@ export function selectAdaptiveMotifDrills(
       item: pick.item,
       available: true,
       matchedMotifLabel: pick.matchedMotifLabel,
+      puzzleRating: pick.puzzleRating,
     };
   });
 
@@ -923,6 +1066,9 @@ export function selectAdaptiveMotifDrills(
     family: activeMotif.family,
     availableDrillCount,
     ratioLabel: `1:${availableDrillCount}`,
+    targetElo,
+    targetPlies,
+    lastEloDelta,
     slots: [exactSlot, drillSlots[0], drillSlots[1], drillSlots[2]],
   };
 }

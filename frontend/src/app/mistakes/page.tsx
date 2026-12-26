@@ -42,8 +42,12 @@ import {
 import { AdaptiveMotifProgressCard } from "@/components/training/AdaptiveMotifProgressCard";
 import { BatchMistakeExtractorModal } from "@/components/training/BatchMistakeExtractorModal";
 import {
+  loadMotifEloMap,
+  saveMotifEloUpdate,
   selectAdaptiveMotifDrills,
   type AdaptiveMotifSlot,
+  type LichessPuzzleEntry,
+  type MotifEloState,
 } from "@/lib/chess/adaptiveMotifRamp";
 import {
   COGNITIVE_FAILURE_TAG_META,
@@ -157,6 +161,13 @@ function MistakeQueueContent() {
     item: MistakePuzzleItem;
   } | null>(null);
   const [solvedRampKeys, setSolvedRampKeys] = useState<string[]>([]);
+  const [motifEloMapOverride, setMotifEloMapOverride] = useState<
+    Record<string, MotifEloState> | null
+  >(null);
+  const [penalizedMissKeys, setPenalizedMissKeys] = useState<string[]>([]);
+  const [lichessMotifPuzzles, setLichessMotifPuzzles] = useState<
+    Record<string, LichessPuzzleEntry[]>
+  >({});
   const [theme] = useBoardTheme();
 
   const isOnline =
@@ -477,13 +488,95 @@ function MistakeQueueContent() {
     [activeId, items, requestedId, sourceScoped],
   );
 
-  const motifRamp = useMemo(
-    () =>
-      current
-        ? selectAdaptiveMotifDrills(current, allItems, { classificationsById })
-        : null,
-    [allItems, classificationsById, current],
-  );
+  const motifEloMap = useMemo(() => {
+    if (motifEloMapOverride) return motifEloMapOverride;
+    if (!isClient) return {};
+    return loadMotifEloMap();
+  }, [isClient, motifEloMapOverride]);
+
+  const motifRamp = useMemo(() => {
+    if (!current) return null;
+    const basePlan = selectAdaptiveMotifDrills(current, allItems, {
+      classificationsById,
+    });
+    const eloState = motifEloMap[basePlan.motifKey];
+    const lichessList = lichessMotifPuzzles[basePlan.motifKey];
+    if (!eloState && !lichessList?.length) return basePlan;
+    return selectAdaptiveMotifDrills(current, allItems, {
+      classificationsById,
+      eloState,
+      lichessPuzzles: lichessList,
+    });
+  }, [allItems, classificationsById, current, lichessMotifPuzzles, motifEloMap]);
+
+  const activeMotifKey = motifRamp?.motifKey ?? null;
+  const activeMotifTargetElo = motifRamp?.targetElo ?? 1500;
+  const activeMotifTargetPlies = motifRamp?.targetPlies ?? 2;
+
+  useEffect(() => {
+    if (!isClient || !isOnline || !activeMotifKey) return;
+    if (activeMotifKey in lichessMotifPuzzles) return;
+    const apiBase = process.env.NEXT_PUBLIC_API_URL;
+    if (!apiBase) return;
+    let cancelled = false;
+    const url = `${apiBase.replace(/\/$/, "")}/api/v1/puzzles/motif?motif=${encodeURIComponent(
+      activeMotifKey,
+    )}&rating=${activeMotifTargetElo}&min_plies=${Math.max(1, activeMotifTargetPlies - 1)}&limit=6`;
+
+    fetch(url)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.puzzles)) return;
+        const mapped: LichessPuzzleEntry[] = data.puzzles.map(
+          (p: Record<string, unknown>) => ({
+            id: String(p.id ?? ""),
+            sourceGame: "Lichess Puzzle Bank",
+            sourceType: "online" as const,
+            sourceDetail: "Lichess",
+            opening: String(p.opening ?? "Lichess Puzzle"),
+            eco: "A00",
+            severity: "mistake" as const,
+            sideToMove: p.side_to_move === "black" ? "black" : "white",
+            fen: String(p.fen ?? ""),
+            playedSan: String(p.setup_san ?? "…"),
+            playedUci: String(p.setup_uci ?? ""),
+            bestSan: String(p.best_san ?? ""),
+            acceptedUci: Array.isArray(p.accepted_uci)
+              ? p.accepted_uci.map(String)
+              : [],
+            coachExplanation: `Lichess puzzle (${String(p.rating ?? activeMotifTargetElo)} Elo) — find ${String(p.best_san ?? "the best continuation")}.`,
+            evalBeforeAfter: `${String(p.rating ?? activeMotifTargetElo)} Elo`,
+            solved: false,
+            tacticalMotif: String(p.primary_motif ?? activeMotifKey),
+            rating: typeof p.rating === "number" ? p.rating : undefined,
+            plyCount: typeof p.ply_count === "number" ? p.ply_count : undefined,
+          }),
+        );
+        setLichessMotifPuzzles((prev) => ({
+          ...prev,
+          [activeMotifKey]: mapped,
+        }));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLichessMotifPuzzles((prev) => ({
+            ...prev,
+            [activeMotifKey]: [],
+          }));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeMotifKey,
+    activeMotifTargetElo,
+    activeMotifTargetPlies,
+    isClient,
+    isOnline,
+    lichessMotifPuzzles,
+  ]);
 
   const activeRampOverride =
     current && rampDrillOverride && rampDrillOverride.anchorId === current.id
@@ -750,6 +843,10 @@ function MistakeQueueContent() {
           next.add(`${current.id}:${activeBoardItem.id}`);
           return [...next];
         });
+        const missKey = `${current.id}:${activeBoardItem.id}`;
+        if (activeMotifKey && !penalizedMissKeys.includes(missKey)) {
+          setMotifEloMapOverride(saveMotifEloUpdate(activeMotifKey, "success"));
+        }
         setHintStep(0);
         setSyncToken((t) => t + 1);
         if (activeRampSource !== "practice_bank") {
@@ -757,6 +854,11 @@ function MistakeQueueContent() {
           setRefreshTick((t) => t + 1);
         }
         return;
+      }
+      const missKey = `${current.id}:${activeBoardItem.id}`;
+      if (activeMotifKey && !penalizedMissKeys.includes(missKey)) {
+        setPenalizedMissKeys((prev) => [...prev, missKey]);
+        setMotifEloMapOverride(saveMotifEloUpdate(activeMotifKey, "retry"));
       }
       setInteraction({
         itemId: activeBoardItem.id,
@@ -768,12 +870,14 @@ function MistakeQueueContent() {
     },
     [
       activeBoardItem,
+      activeMotifKey,
       activeRampSlotNumber,
       activeRampSource,
       boardFen,
       current,
       firstInstinct,
       labMode,
+      penalizedMissKeys,
       threatLabLocked,
     ],
   );

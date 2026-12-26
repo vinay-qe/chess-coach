@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { Chess } from "chess.js";
 import type { MistakePuzzleItem } from "../training/hub.ts";
 import {
+  DEFAULT_MOTIF_ELO,
   MOTIF_FAMILIES,
+  applyAdaptiveEloResult,
   getSeededMotifPuzzleBank,
   normalizeFenPositionKey,
   selectAdaptiveMotifDrills,
+  type LichessPuzzleEntry,
 } from "./adaptiveMotifRamp.ts";
 import { isAcceptedMistakeMove, resolveBestMove } from "./mistakeMove.ts";
 
@@ -248,4 +251,81 @@ test("selection is deterministic regardless of queue input order", () => {
     plan1.slots.map((s) => s.item?.id ?? null),
     plan2.slots.map((s) => s.item?.id ?? null),
   );
+});
+
+test("applyAdaptiveEloResult applies +45/-35, clamps [800, 2600], and scales +2 plies on streak", () => {
+  const s1 = applyAdaptiveEloResult(undefined, "success", "2026-12-26T00:00:00Z");
+  assert.equal(s1.rating, DEFAULT_MOTIF_ELO + 45);
+  assert.equal(s1.streak, 1);
+  assert.equal(s1.targetPlies, 2);
+  assert.equal(s1.lastDelta, 45);
+
+  const s2 = applyAdaptiveEloResult(s1, "success", "2026-12-26T00:01:00Z");
+  assert.equal(s2.rating, DEFAULT_MOTIF_ELO + 90);
+  assert.equal(s2.streak, 2);
+  assert.equal(s2.targetPlies, 4);
+
+  const s3 = applyAdaptiveEloResult(s2, "success");
+  const s4 = applyAdaptiveEloResult(s3, "success");
+  assert.equal(s4.targetPlies, 6);
+
+  const r1 = applyAdaptiveEloResult(s4, "retry");
+  assert.equal(r1.rating, s4.rating - 35);
+  assert.equal(r1.streak, 0);
+  assert.equal(r1.targetPlies, 2);
+  assert.equal(r1.lastDelta, -35);
+
+  const lowClamp = applyAdaptiveEloResult({ ...r1, rating: 810 }, "retry");
+  assert.equal(lowClamp.rating, 800);
+  const highClamp = applyAdaptiveEloResult({ ...s4, rating: 2590 }, "success");
+  assert.equal(highClamp.rating, 2600);
+});
+
+test("Tier 3 prefers Lichess bank puzzles ranked by Elo proximity before local seeded bank", () => {
+  const active = makeItem({
+    id: "lic-active",
+    fen: fenFromMoves(["e4", "e5"]),
+    tacticalMotif: "hanging_material",
+  });
+  const farPuzzle: LichessPuzzleEntry = {
+    ...makeItem({
+      id: "lic-far",
+      fen: fenFromMoves(["e4", "e5", "Nf3", "Nc6"]),
+      tacticalMotif: "hanging_material",
+      sourceGame: "Lichess",
+    }),
+    rating: 1850,
+    plyCount: 2,
+  };
+  const closePuzzle: LichessPuzzleEntry = {
+    ...makeItem({
+      id: "lic-close",
+      fen: fenFromMoves(["d4", "d5", "c4", "e6"]),
+      tacticalMotif: "hanging_material",
+      sourceGame: "Lichess",
+    }),
+    rating: 1515,
+    plyCount: 4,
+  };
+
+  const plan = selectAdaptiveMotifDrills(active, [], {
+    lichessPuzzles: [farPuzzle, closePuzzle],
+    eloState: {
+      rating: 1520,
+      streak: 0,
+      solvedCount: 0,
+      retryCount: 0,
+      targetPlies: 2,
+      lastDelta: null,
+      updatedAt: "2026-12-26T00:00:00Z",
+    },
+  });
+
+  assert.equal(plan.targetElo, 1520);
+  assert.equal(plan.slots[1].item?.id, "lic-close");
+  assert.equal(plan.slots[1].sourceLabel, "Lichess bank");
+  assert.equal(plan.slots[1].puzzleRating, 1515);
+  assert.equal(plan.slots[2].item?.id, "lic-far");
+  assert.equal(plan.slots[2].sourceLabel, "Lichess bank");
+  assert.equal(plan.slots[3].sourceLabel, "Practice bank");
 });
