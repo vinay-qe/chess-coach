@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -10,6 +10,8 @@ import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
+import { resolveNavBreadcrumb } from "@/lib/navigation/navConfig";
+import { BlunderDnaMatrixView } from "@/components/training/BlunderDnaMatrixView";
 import {
   GoldButton,
   PaginationBar,
@@ -123,6 +125,8 @@ export default function MistakeQueuePage() {
 
 function MistakeQueueContent() {
   const isClient = useIsClient();
+  const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [onlyMine, setOnlyMine] = useState(true);
   const [impactGatedOnly, setImpactGatedOnly] = useState(true);
@@ -160,9 +164,7 @@ function MistakeQueueContent() {
   }, []);
   const [batchOpen, setBatchOpen] = useState(false);
   const [avdOverlayOn, setAvdOverlayOn] = useState(false);
-  const [labModeOverride, setLabModeOverride] = useState<
-    "quick" | "threat-lab" | "endurance" | undefined
-  >(undefined);
+  const [focusQueueDrawerOpen, setFocusQueueDrawerOpen] = useState(false);
   const [threatLabStep, setThreatLabStep] = useState<ThreatLabStep>(1);
   const [firstInstinct, setFirstInstinct] = useState<{ uci: string; san: string } | null>(null);
   const [highlightedThreatSqs, setHighlightedThreatSqs] = useState<Key[]>([]);
@@ -264,8 +266,60 @@ function MistakeQueueContent() {
     };
   }, [searchParams]);
 
-  const deficitOpen = deficitOpenOverride ?? urlParams.view === "dna";
-  const labMode = labModeOverride ?? urlParams.mode;
+  const isDnaMatrix = urlParams.view === "dna";
+  const labMode = urlParams.mode;
+  const activeLayout: "matrix" | "focus" | "queue" = isDnaMatrix
+    ? "matrix"
+    : labMode === "threat-lab" || labMode === "endurance"
+      ? "focus"
+      : "queue";
+  const deficitOpen = deficitOpenOverride ?? false;
+
+  const navigateMistakesMode = useCallback(
+    (next: {
+      mode?: "quick" | "threat-lab" | "endurance";
+      view?: "dna" | null;
+      family?: MistakeFamily | null;
+      severityTier?: SeverityTier | null;
+    }) => {
+      const sp = new URLSearchParams(searchParams.toString());
+      if (next.view === "dna") {
+        sp.set("view", "dna");
+        sp.delete("mode");
+      } else if (next.view === null) {
+        sp.delete("view");
+      }
+      if (next.mode === "quick") {
+        sp.delete("mode");
+        sp.delete("view");
+      } else if (next.mode === "threat-lab" || next.mode === "endurance") {
+        sp.set("mode", next.mode);
+        sp.delete("view");
+      }
+      if (next.family !== undefined) {
+        if (next.family) {
+          sp.set("family", next.family);
+          setFamilyFilter(next.family);
+        } else {
+          sp.delete("family");
+          setFamilyFilter(null);
+        }
+      }
+      if (next.severityTier !== undefined) {
+        if (next.severityTier) {
+          sp.set("severityTier", next.severityTier);
+          setSeverityTierFilter(next.severityTier);
+        } else {
+          sp.delete("severityTier");
+          setSeverityTierFilter(null);
+        }
+      }
+      setFocusQueueDrawerOpen(false);
+      const qs = sp.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
 
   const requestedId = urlParams.id;
   const sourceFilter = sourceFilterOverride ?? urlParams.source;
@@ -1198,14 +1252,46 @@ function MistakeQueueContent() {
     }
   }
 
+  const currentIdx = current
+    ? taggedItems.findIndex((m) => m.id === current.id)
+    : -1;
+  const activeBoardForLeaf = activeBoardItem ?? current;
+  const queueLeafLabel =
+    !isDnaMatrix && labMode === "quick" && activeBoardForLeaf
+      ? `${activeBoardForLeaf.eco} · ${formatFigurineSan(activeBoardForLeaf.playedSan)}`
+      : undefined;
+  const breadcrumbSegments = useMemo(
+    () =>
+      resolveNavBreadcrumb(
+        "mistakes",
+        pathname,
+        searchParams.toString(),
+        queueLeafLabel,
+      ),
+    [pathname, queueLeafLabel, searchParams],
+  );
+
+  function jumpToPrevItem() {
+    if (!current || taggedItems.length === 0) return;
+    const idx = taggedItems.findIndex((m) => m.id === current.id);
+    const prev = taggedItems[(idx - 1 + taggedItems.length) % taggedItems.length];
+    if (prev) selectItem(prev);
+  }
+
   return (
     <AppShell
       section="mistakes"
-      breadcrumb="Mistake Queue & Pattern Mastery"
-      subBreadcrumb={current?.opening}
+      breadcrumb="Mistakes"
+      breadcrumbSegments={breadcrumbSegments}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2">
+      <main
+        data-testid="mistakes-workspace"
+        data-layout={activeLayout}
+        className={`mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2 ${
+          activeLayout === "queue" ? "xl:max-w-[1760px]" : "xl:max-w-[1480px]"
+        }`}
+      >
         {!isOnline && (
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>
@@ -1216,7 +1302,25 @@ function MistakeQueueContent() {
           </div>
         )}
 
-        {!current && (!isClient || (hydrating && allItems.length === 0)) ? (
+        {activeLayout === "matrix" ? (
+          <BlunderDnaMatrixView
+            items={allItems}
+            classificationsById={classificationsById}
+            onBackToQueue={() =>
+              navigateMistakesMode({ view: null, mode: "quick" })
+            }
+            onDrillSlice={({ family, severityTier }) => {
+              setQueueTab("due");
+              setPage(1);
+              navigateMistakesMode({
+                view: null,
+                mode: "quick",
+                family: family ?? null,
+                severityTier: severityTier ?? null,
+              });
+            }}
+          />
+        ) : !current && labMode !== "endurance" && (!isClient || (hydrating && allItems.length === 0)) ? (
           <div
             data-testid="mistakes-loading-skeleton"
             className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-112px)] xl:items-stretch xl:overflow-hidden"
@@ -1240,7 +1344,7 @@ function MistakeQueueContent() {
               ))}
             </div>
           </div>
-        ) : !current ? (
+        ) : !current && labMode !== "endurance" ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
               {allItems.length > 0 && hasDrillSlice
@@ -1271,6 +1375,12 @@ function MistakeQueueContent() {
                       setCognitiveTag(null);
                       setQueueTab("due");
                       setPage(1);
+                      navigateMistakesMode({
+                        mode: "quick",
+                        view: null,
+                        family: null,
+                        severityTier: null,
+                      });
                     }}
                   >
                     Clear Filters
@@ -1300,61 +1410,196 @@ function MistakeQueueContent() {
               >
                 Import Study →
               </Link>
+              <button
+                type="button"
+                onClick={() => navigateMistakesMode({ mode: "endurance", view: null })}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-bold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+              >
+                Try Endurance 90s →
+              </button>
             </div>
           </VyuhamCard>
         ) : (
-          <div
-            className={`grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
-              !isOnline
-                ? "xl:h-[calc(100dvh-188px)]"
-                : "xl:h-[calc(100dvh-124px)]"
-            }`}
-          >
-            {/* Column 1: Board & Action Controls */}
-            <div className="min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden">
-              <VyuhamCard className="p-3.5 sm:p-4">
-                <div
-                  data-testid="mistakes-board-wrap"
-                  className="mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
-                >
-                  <div className="relative">
-                    <ChessgroundBoard
-                      key={
+          <>
+            {activeLayout === "focus" && (
+              <div
+                data-testid="focus-queue-strip"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                    {labMode === "endurance"
+                      ? "Endurance 90s · Deep Calculation"
+                      : "Threat Lab · 6-Step Anti-Hope Loop"}
+                  </span>
+                  {labMode === "threat-lab" && current && (
+                    <span className="font-mono text-[11px] tabular-nums text-[#CBD5E1]">
+                      Item {currentIdx >= 0 ? currentIdx + 1 : 1} of {Math.max(taggedItems.length, 1)}
+                    </span>
+                  )}
+                  <div className="hidden items-center gap-1 rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10px] font-semibold sm:flex">
+                    <button
+                      type="button"
+                      data-testid="mode-quick-solve-btn"
+                      aria-pressed={labMode === "quick"}
+                      onClick={() => navigateMistakesMode({ mode: "quick", view: null })}
+                      className="rounded px-2 py-1 text-[#CBD5E1] hover:text-[#F8FAFC]"
+                    >
+                      Quick Solve
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mode-threat-lab-btn"
+                      aria-pressed={labMode === "threat-lab"}
+                      onClick={() => {
+                        setThreatLabStep(1);
+                        setFirstInstinct(null);
+                        setHighlightedThreatSqs([]);
+                        navigateMistakesMode({ mode: "threat-lab", view: null });
+                      }}
+                      className={`rounded px-2 py-1 ${
+                        labMode === "threat-lab"
+                          ? "bg-[#F59E0B] font-bold text-[#0F172A]"
+                          : "text-[#FBBF24] hover:bg-[#1E293B]"
+                      }`}
+                    >
+                      Threat Lab
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mode-endurance-btn"
+                      aria-pressed={labMode === "endurance"}
+                      onClick={() => {
+                        setHighlightedThreatSqs([]);
+                        resetEndurancePuzzle();
+                        navigateMistakesMode({ mode: "endurance", view: null });
+                      }}
+                      className={`rounded px-2 py-1 ${
                         labMode === "endurance"
-                          ? `endurance:${activeEndurancePuzzle.id}`
-                          : undefined
-                      }
-                      fen={
-                        labMode === "endurance"
-                          ? enduranceBoardFen
-                          : (boardFen ?? (activeBoardItem ?? current).fen)
-                      }
-                      orientation={
-                        labMode === "endurance"
-                          ? activeEndurancePuzzle.orientation
-                          : (activeBoardItem ?? current).sideToMove
-                      }
-                      turnColor={derived.turnColor}
-                      dests={derived.dests}
-                      lastMove={
-                        labMode === "endurance"
-                          ? enduranceLastMove
-                          : solutionLastMove
-                      }
-                      inCheck={derived.inCheck}
-                      theme={theme}
-                      autoShapes={autoShapes}
-                      syncToken={syncToken}
-                      onMove={handleMove}
-                    />
-                    {labMode !== "endurance" && avdOverlayOn && boardVision && (
-                      <AttackersDefendersOverlay
-                        vision={boardVision}
-                        orientation={(activeBoardItem ?? current).sideToMove}
-                      />
-                    )}
+                          ? "bg-[#F59E0B] font-bold text-[#0F172A]"
+                          : "text-[#FBBF24] hover:bg-[#1E293B]"
+                      }`}
+                    >
+                      Endurance 90s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateMistakesMode({ view: "dna" })}
+                      className="rounded px-2 py-1 text-[#CBD5E1] hover:text-[#F8FAFC]"
+                    >
+                      Blunder DNA
+                    </button>
                   </div>
                 </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {labMode === "threat-lab" && current && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={jumpToPrevItem}
+                        className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                      >
+                        ← Prev
+                      </button>
+                      <button
+                        type="button"
+                        onClick={jumpToNextUnsolved}
+                        className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                      >
+                        Next Unsolved →
+                      </button>
+                    </>
+                  )}
+                  {current && (
+                    <button
+                      type="button"
+                      data-testid="focus-queue-drawer-btn"
+                      onClick={() => setFocusQueueDrawerOpen((v) => !v)}
+                      aria-expanded={focusQueueDrawerOpen}
+                      className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                    >
+                      Queue Drawer ({items.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="focus-back-to-queue-btn"
+                    onClick={() => navigateMistakesMode({ mode: "quick", view: null })}
+                    className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#475569]"
+                  >
+                    ← Back to Queue
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div
+              className={
+                activeLayout === "focus"
+                  ? "grid items-start gap-5 pb-6 lg:grid-cols-12 xl:grid-cols-[minmax(440px,1.02fr)_minmax(440px,1fr)]"
+                  : `grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+                      !isOnline
+                        ? "xl:h-[calc(100dvh-188px)]"
+                        : "xl:h-[calc(100dvh-124px)]"
+                    }`
+              }
+            >
+              {/* Column 1: Board & Action Controls */}
+              <div
+                className={
+                  activeLayout === "focus"
+                    ? "min-w-0 lg:col-span-6 xl:col-span-1 xl:sticky xl:top-24"
+                    : "min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
+                }
+              >
+                <VyuhamCard className="p-3.5 sm:p-4">
+                  <div
+                    data-testid="mistakes-board-wrap"
+                    className={
+                      activeLayout === "focus"
+                        ? "mx-auto w-full max-w-[520px] xl:max-w-[500px]"
+                        : "mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
+                    }
+                  >
+                    <div className="relative">
+                      <ChessgroundBoard
+                        key={
+                          labMode === "endurance"
+                            ? `endurance:${activeEndurancePuzzle.id}`
+                            : undefined
+                        }
+                        fen={
+                          labMode === "endurance"
+                            ? enduranceBoardFen
+                            : (boardFen ?? (activeBoardItem ?? current)!.fen)
+                        }
+                        orientation={
+                          labMode === "endurance"
+                            ? activeEndurancePuzzle.orientation
+                            : (activeBoardItem ?? current)!.sideToMove
+                        }
+                        turnColor={derived.turnColor}
+                        dests={derived.dests}
+                        lastMove={
+                          labMode === "endurance"
+                            ? enduranceLastMove
+                            : solutionLastMove
+                        }
+                        inCheck={derived.inCheck}
+                        theme={theme}
+                        autoShapes={autoShapes}
+                        syncToken={syncToken}
+                        onMove={handleMove}
+                      />
+                      {labMode !== "endurance" && avdOverlayOn && boardVision && current && (
+                        <AttackersDefendersOverlay
+                          vision={boardVision}
+                          orientation={(activeBoardItem ?? current).sideToMove}
+                        />
+                      )}
+                    </div>
+                  </div>
 
                 {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
                 {labMode !== "endurance" && (
@@ -1472,8 +1717,17 @@ function MistakeQueueContent() {
             </div>
 
             {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp + Collapsible Deficit Profile */}
-            <div className="min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5">
-              {/* Active Error Summary Card */}
+            <div
+              data-testid="mistakes-center-rail"
+              className={
+                activeLayout === "focus"
+                  ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1"
+                  : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
+              }
+            >
+              {/* Active Error Summary Card (hidden only in Endurance mode when personal queue is empty) */}
+              {current && labMode !== "endurance" && (
+              <>
               <VyuhamCard className="p-3 sm:p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#F8FAFC]">
@@ -1659,15 +1913,22 @@ function MistakeQueueContent() {
                   )}
               </div>
 
-              {/* Drill Mode Switcher: Quick Solve vs Threat Lab vs Endurance 90s */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold">
+              </>
+              )}
+
+              {/* Drill Mode Switcher: hidden on sm+ Focus layout where Focus Top Strip owns mode switching */}
+              <div
+                className={`grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold ${
+                  activeLayout === "focus" ? "sm:hidden" : ""
+                }`}
+              >
                 <button
                   type="button"
                   data-testid="mode-quick-solve-btn"
                   aria-pressed={labMode === "quick"}
                   onClick={() => {
-                    setLabModeOverride("quick");
                     setHighlightedThreatSqs([]);
+                    navigateMistakesMode({ mode: "quick", view: null });
                   }}
                   className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "quick"
@@ -1682,10 +1943,10 @@ function MistakeQueueContent() {
                   data-testid="mode-threat-lab-btn"
                   aria-pressed={labMode === "threat-lab"}
                   onClick={() => {
-                    setLabModeOverride("threat-lab");
                     setThreatLabStep(1);
                     setFirstInstinct(null);
                     setHighlightedThreatSqs([]);
+                    navigateMistakesMode({ mode: "threat-lab", view: null });
                   }}
                   className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "threat-lab"
@@ -1700,9 +1961,9 @@ function MistakeQueueContent() {
                   data-testid="mode-endurance-btn"
                   aria-pressed={labMode === "endurance"}
                   onClick={() => {
-                    setLabModeOverride("endurance");
                     setHighlightedThreatSqs([]);
                     resetEndurancePuzzle();
+                    navigateMistakesMode({ mode: "endurance", view: null });
                   }}
                   className={`whitespace-nowrap rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "endurance"
@@ -1789,7 +2050,7 @@ function MistakeQueueContent() {
                     )
                   }
                 />
-              ) : labMode === "threat-lab" && boardVision ? (
+              ) : labMode === "threat-lab" && boardVision && current ? (
                 <ThreatLabDrill
                   key={(activeBoardItem ?? current).id}
                   item={activeBoardItem ?? current}
@@ -1830,7 +2091,7 @@ function MistakeQueueContent() {
                     </span>
                   </span>
                   <Link
-                    href="/dashboard#blunder-dna"
+                    href="/mistakes?view=dna"
                     data-testid="mistakes-view-in-dna-link"
                     className="shrink-0 whitespace-nowrap font-semibold text-[#FBBF24] hover:underline"
                   >
@@ -1856,8 +2117,25 @@ function MistakeQueueContent() {
               </div>
             </div>
 
-            {/* Column 3: Pinned Queue Controller + Internally Scrollable List + Pinned Footer */}
-            <div className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden">
+            {/* Focus Mode Queue Drawer Backdrop */}
+            {activeLayout === "focus" && focusQueueDrawerOpen && current && (
+              <div
+                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs"
+                aria-hidden="true"
+                onClick={() => setFocusQueueDrawerOpen(false)}
+              />
+            )}
+
+            {/* Column 3: Pinned Queue Controller (Queue mode) or Slide-Over Drawer (Focus mode) */}
+            {current && (activeLayout === "queue" || focusQueueDrawerOpen) && (
+            <div
+              data-testid={activeLayout === "focus" ? "focus-queue-drawer" : "queue-controller-panel"}
+              className={
+                activeLayout === "focus"
+                  ? "fixed inset-y-0 right-0 z-50 flex w-96 max-w-[92vw] flex-col border-l border-[#334155] bg-[#1E293B] p-3.5 shadow-2xl"
+                  : "flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden"
+              }
+            >
               {/* Pinned Top */}
               <div className="shrink-0 space-y-1.5 border-b border-[#334155]/70 pb-2">
                 <div className="flex items-center justify-between gap-1.5">
@@ -1870,6 +2148,16 @@ function MistakeQueueContent() {
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
+                    {activeLayout === "focus" && (
+                      <button
+                        type="button"
+                        aria-label="Close Queue Drawer"
+                        onClick={() => setFocusQueueDrawerOpen(false)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                      >
+                        ✕
+                      </button>
+                    )}
                     <button
                       id="open-batch-extract-btn"
                       type="button"
@@ -2290,7 +2578,9 @@ function MistakeQueueContent() {
                 </GoldButton>
               </div>
             </div>
+            )}
           </div>
+          </>
         )}
 
         {/* Non-blocking right-side slide-over Tactical Deficit Profile drawer */}

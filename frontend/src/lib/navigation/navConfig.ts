@@ -203,3 +203,54 @@ export function isSubItemActive(
 
   return SIBLING_VIEW_PARAMS.every((key) => !actual.has(key));
 }
+
+export interface BreadcrumbSegment {
+  label: string;
+  href?: string;
+}
+
+const BREADCRUMB_LABEL_OVERRIDES: Partial<Record<string, string>> = {
+  "mistakes-threat-lab": "Threat Lab (6-Step)",
+};
+
+/**
+ * Resolves breadcrumb segments directly from VYUHAM_NAV + pathname + search query.
+ * Example outputs:
+ * - `/mistakes` + leaf `"B20 · 10. Qf3??"` -> `[{label:"Mistakes", href:"/mistakes"}, {label:"Queue & Due Drills", href:"/mistakes"}, {label:"B20 · 10. Qf3??"}]`
+ * - `/mistakes?mode=threat-lab` -> `[{label:"Mistakes", href:"/mistakes"}, {label:"Threat Lab (6-Step)", href:"/mistakes?mode=threat-lab"}]`
+ * - `/mistakes?view=dna` -> `[{label:"Mistakes", href:"/mistakes"}, {label:"Blunder DNA & Calibration", href:"/mistakes?view=dna"}]`
+ */
+export function resolveNavBreadcrumb(
+  section: NavSection,
+  pathname: string,
+  searchQuery: string,
+  leafLabel?: string,
+): BreadcrumbSegment[] {
+  const navItem = VYUHAM_NAV.find((item) => item.id === section);
+  if (!navItem) {
+    return leafLabel ? [{ label: leafLabel }] : [];
+  }
+
+  const segments: BreadcrumbSegment[] = [
+    {
+      label: navItem.shortLabel === "Home" ? "Dashboard" : navItem.shortLabel,
+      href: navItem.href,
+    },
+  ];
+
+  const matchedChild = navItem.children?.find((child) =>
+    isSubItemActive(child.href, pathname, searchQuery),
+  );
+  if (matchedChild) {
+    segments.push({
+      label: BREADCRUMB_LABEL_OVERRIDES[matchedChild.id] ?? matchedChild.label,
+      href: matchedChild.href,
+    });
+  }
+
+  if (leafLabel && leafLabel.trim().length > 0) {
+    segments.push({ label: leafLabel.trim() });
+  }
+
+  return segments;
+}

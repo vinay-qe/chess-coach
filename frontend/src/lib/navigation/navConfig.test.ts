@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VYUHAM_NAV, isSubItemActive } from "./navConfig.ts";
+import { VYUHAM_NAV, isSubItemActive, resolveNavBreadcrumb } from "./navConfig.ts";
 
 test("VYUHAM_NAV exposes 8 unique top-level routes including Learn and Games", () => {
   assert.equal(VYUHAM_NAV.length, 8);
@@ -65,4 +65,36 @@ test("isSubItemActive distinguishes base routes from parameterized submenu route
   assert.equal(isSubItemActive("/learn", "/learn", "tab=endgame"), false);
   assert.equal(isSubItemActive("/learn?tab=endgame", "/learn", "tab=endgame"), true);
   assert.equal(isSubItemActive("/learn/vision", "/learn/vision", ""), true);
+});
+
+test("resolveNavBreadcrumb maps /mistakes modes and views to exact segments", () => {
+  assert.deepEqual(
+    resolveNavBreadcrumb("mistakes", "/mistakes", "", "B20 · 10. Qf3??"),
+    [
+      { label: "Mistakes", href: "/mistakes" },
+      { label: "Queue & Due Drills", href: "/mistakes" },
+      { label: "B20 · 10. Qf3??" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("mistakes", "/mistakes", "mode=threat-lab"),
+    [
+      { label: "Mistakes", href: "/mistakes" },
+      { label: "Threat Lab (6-Step)", href: "/mistakes?mode=threat-lab" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("mistakes", "/mistakes", "mode=endurance"),
+    [
+      { label: "Mistakes", href: "/mistakes" },
+      { label: "Endurance 90s", href: "/mistakes?mode=endurance" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("mistakes", "/mistakes", "view=dna"),
+    [
+      { label: "Mistakes", href: "/mistakes" },
+      { label: "Blunder DNA & Calibration", href: "/mistakes?view=dna" },
+    ],
+  );
 });

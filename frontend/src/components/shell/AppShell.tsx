@@ -15,6 +15,7 @@ import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
 import {
   VYUHAM_NAV,
+  type BreadcrumbSegment,
   type NavSection,
   type NavSubItem,
 } from "@/lib/navigation/navConfig";
@@ -59,6 +60,8 @@ interface AppShellProps {
   section: NavSection;
   breadcrumb: string;
   subBreadcrumb?: string;
+  /** Optional multi-segment breadcrumb derived from VYUHAM_NAV + query params. */
+  breadcrumbSegments?: BreadcrumbSegment[];
   /** "dark" renders the Wireframe Executive Slate canvas; "alabaster" preserves legacy light pages awaiting Phase 2. */
   surface?: "dark" | "alabaster";
   children: ReactNode;
@@ -137,6 +140,7 @@ export function AppShell({
   section,
   breadcrumb,
   subBreadcrumb,
+  breadcrumbSegments,
   surface = "dark",
   children,
 }: AppShellProps) {
@@ -969,30 +973,78 @@ export function AppShell({
                 >
                   /
                 </span>
-                <span
-                  className={`min-w-0 truncate font-semibold ${
-                    isDark ? "text-[#F8FAFC]" : "text-[#0F172A]"
-                  }`}
-                >
-                  {breadcrumb}
-                </span>
-                {subBreadcrumb && (
+                {breadcrumbSegments && breadcrumbSegments.length > 0 ? (
+                  breadcrumbSegments.map((seg, idx) => {
+                    const isLast = idx === breadcrumbSegments.length - 1;
+                    return (
+                      <span key={`${seg.label}-${idx}`} className="flex min-w-0 items-center gap-1.5">
+                        {idx > 0 && (
+                          <span
+                            className={`hidden shrink-0 md:inline ${
+                              isDark ? "text-[#475569]" : "text-slate-300"
+                            }`}
+                            aria-hidden="true"
+                          >
+                            /
+                          </span>
+                        )}
+                        {!isLast && seg.href ? (
+                          <Link
+                            href={seg.href}
+                            className={`shrink-0 font-medium transition-colors ${
+                              idx > 0 ? "hidden md:inline " : ""
+                            }${
+                              isDark
+                                ? "text-[#94A3B8] hover:text-[#F8FAFC]"
+                                : "text-slate-500 hover:text-slate-800"
+                            }`}
+                          >
+                            {seg.label}
+                          </Link>
+                        ) : (
+                          <span
+                            className={`min-w-0 truncate ${
+                              idx > 0 ? "hidden md:inline " : ""
+                            }${
+                              isLast ? "font-semibold " : "font-medium "
+                            }${
+                              isDark ? (isLast ? "text-[#F8FAFC]" : "text-[#94A3B8]") : isLast ? "text-[#0F172A]" : "text-slate-500"
+                            }`}
+                          >
+                            {seg.label}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })
+                ) : (
                   <>
                     <span
-                      className={`hidden shrink-0 md:inline ${
-                        isDark ? "text-[#475569]" : "text-slate-300"
-                      }`}
-                      aria-hidden="true"
-                    >
-                      /
-                    </span>
-                    <span
-                      className={`hidden min-w-0 truncate text-xs font-medium md:inline ${
-                        isDark ? "text-[#94A3B8]" : "text-slate-500"
+                      className={`min-w-0 truncate font-semibold ${
+                        isDark ? "text-[#F8FAFC]" : "text-[#0F172A]"
                       }`}
                     >
-                      {subBreadcrumb}
+                      {breadcrumb}
                     </span>
+                    {subBreadcrumb && (
+                      <>
+                        <span
+                          className={`hidden shrink-0 md:inline ${
+                            isDark ? "text-[#475569]" : "text-slate-300"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          /
+                        </span>
+                        <span
+                          className={`hidden min-w-0 truncate text-xs font-medium md:inline ${
+                            isDark ? "text-[#94A3B8]" : "text-slate-500"
+                          }`}
+                        >
+                          {subBreadcrumb}
+                        </span>
+                      </>
+                    )}
                   </>
                 )}
               </nav>
@@ -1459,21 +1511,54 @@ export function AppShell({
           </nav>
 
           {/* Desktop breadcrumb row (>=1280px) — navigation context only */}
-          <div
+          <nav
+            aria-label="Desktop breadcrumb"
+            data-testid="desktop-breadcrumb"
             className={`hidden items-center gap-2 border-t px-8 py-2.5 text-sm xl:flex ${
               isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
             }`}
           >
-            <Link href="/dashboard" className="text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
-            <span className="text-[#475569]" aria-hidden="true">/</span>
-            <span className="font-semibold text-[#F8FAFC]">{breadcrumb}</span>
-            {subBreadcrumb && (
+            <Link href="/dashboard" className="shrink-0 text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
+            {breadcrumbSegments && breadcrumbSegments.length > 0 ? (
+              breadcrumbSegments.map((seg, idx) => {
+                const isLast = idx === breadcrumbSegments.length - 1;
+                return (
+                  <span key={`${seg.label}-${idx}`} className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 text-[#475569]" aria-hidden="true">/</span>
+                    {!isLast && seg.href ? (
+                      <Link
+                        href={seg.href}
+                        className="shrink-0 text-[#94A3B8] transition-colors hover:text-[#F8FAFC]"
+                      >
+                        {seg.label}
+                      </Link>
+                    ) : (
+                      <span
+                        className={`min-w-0 truncate ${
+                          isLast
+                            ? "font-semibold text-[#F8FAFC]"
+                            : "font-medium text-[#94A3B8]"
+                        }`}
+                      >
+                        {seg.label}
+                      </span>
+                    )}
+                  </span>
+                );
+              })
+            ) : (
               <>
                 <span className="text-[#475569]" aria-hidden="true">/</span>
-                <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
+                <span className="font-semibold text-[#F8FAFC]">{breadcrumb}</span>
+                {subBreadcrumb && (
+                  <>
+                    <span className="text-[#475569]" aria-hidden="true">/</span>
+                    <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
+                  </>
+                )}
               </>
             )}
-          </div>
+          </nav>
         </header>
 
         <InstallPwaBanner />
