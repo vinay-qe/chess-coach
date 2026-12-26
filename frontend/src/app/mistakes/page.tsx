@@ -524,9 +524,6 @@ function MistakeQueueContent() {
     if (avdOverlayOn && boardVision) {
       shapes.push(...buildVisionAutoShapes(boardVision));
     }
-    for (const sq of highlightedThreatSqs) {
-      shapes.push({ orig: sq, brush: "yellow" });
-    }
     if (status === "solved") {
       if (resolvedBest) {
         shapes.push({
@@ -552,6 +549,25 @@ function MistakeQueueContent() {
       });
       return shapes;
     }
+    if (labMode === "threat-lab") {
+      if (highlightedThreatSqs.length >= 2) {
+        shapes.push({
+          orig: highlightedThreatSqs[0],
+          dest: highlightedThreatSqs[1],
+          brush: "red",
+        });
+        shapes.push({
+          orig: highlightedThreatSqs[1],
+          brush: "yellow",
+        });
+      } else if (highlightedThreatSqs.length === 1) {
+        shapes.push({ orig: highlightedThreatSqs[0], brush: "yellow" });
+      }
+      return shapes;
+    }
+    for (const sq of highlightedThreatSqs) {
+      shapes.push({ orig: sq, brush: "yellow" });
+    }
     if (current.playedUci.length >= 4) {
       shapes.push({
         orig: current.playedUci.slice(0, 2) as Key,
@@ -560,7 +576,7 @@ function MistakeQueueContent() {
       });
     }
     return shapes;
-  }, [avdOverlayOn, boardVision, current, highlightedThreatSqs, hintStep, resolvedBest, status]);
+  }, [avdOverlayOn, boardVision, current, highlightedThreatSqs, hintStep, labMode, resolvedBest, status]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
@@ -593,6 +609,7 @@ function MistakeQueueContent() {
             recordedAt: new Date().toISOString(),
           });
         }
+        setActiveId(current.id);
         setInteraction({
           itemId: current.id,
           boardFen: accepted.afterFen,
@@ -618,6 +635,7 @@ function MistakeQueueContent() {
 
   const revealSolution = useCallback(() => {
     if (!current) return;
+    setActiveId(current.id);
     setInteraction({
       itemId: current.id,
       boardFen: resolvedBest ? resolvedBest.afterFen : current.fen,
@@ -656,7 +674,7 @@ function MistakeQueueContent() {
       subBreadcrumb={current?.opening}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2.5">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2">
         {!isOnline && (
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>
@@ -749,12 +767,12 @@ function MistakeQueueContent() {
           <div
             className={`grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
               !isOnline
-                ? "xl:h-[calc(100dvh-184px)]"
-                : "xl:h-[calc(100dvh-120px)]"
+                ? "xl:h-[calc(100dvh-188px)]"
+                : "xl:h-[calc(100dvh-124px)]"
             }`}
           >
             {/* Column 1: Board & Action Controls */}
-            <div className="min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto">
+            <div className="min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden">
               <VyuhamCard className="p-3.5 sm:p-4">
                 <div
                   data-testid="mistakes-board-wrap"
@@ -869,9 +887,9 @@ function MistakeQueueContent() {
             </div>
 
             {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp + Collapsible Deficit Profile */}
-            <div className="min-w-0 space-y-3 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5">
+            <div className="min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5">
               {/* Active Error Summary Card */}
-              <VyuhamCard className="p-3.5 sm:p-4">
+              <VyuhamCard className="p-3 sm:p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#F8FAFC]">
                     Active Error
@@ -881,7 +899,7 @@ function MistakeQueueContent() {
                   </StatusPill>
                 </div>
 
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 text-xs">
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-1.5 text-xs">
                   <span className="font-mono text-sm font-bold text-[#F8FAFC]">
                     {formatFigurineSan(current.playedSan)}
                   </span>
@@ -902,7 +920,7 @@ function MistakeQueueContent() {
                   )}
                 </div>
 
-                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
                   <span className="truncate font-semibold text-[#FBBF24]">
                     {current.eco} · {current.opening}
                   </span>
@@ -910,7 +928,7 @@ function MistakeQueueContent() {
                 </div>
 
                 {activeClassification && (
-                  <div className="mt-2.5 space-y-1.5 border-t border-[#334155]/80 pt-2">
+                  <div className="mt-2 space-y-1 border-t border-[#334155]/80 pt-1.5">
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                       <span
                         data-testid="active-mistake-family"
@@ -948,7 +966,7 @@ function MistakeQueueContent() {
                 role="status"
                 aria-live="polite"
                 data-testid="socratic-diagnosis-card"
-                className={`rounded-2xl border p-3.5 text-xs leading-relaxed sm:p-4 ${
+                className={`rounded-2xl border p-3 text-xs leading-relaxed ${
                   status === "solved"
                     ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
                     : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"

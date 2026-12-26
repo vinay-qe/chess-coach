@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -23,6 +24,7 @@ import {
   type StockfishEvalResult,
 } from "@/lib/chess/stockfishWorker";
 import {
+  buildChapterMainlinePgn,
   buildStudyChapterFromMoves,
   loadStoredStudies,
   persistStoredStudies,
@@ -376,14 +378,18 @@ function parseTextToTimeline(rawText: string): {
   try {
     parsed.loadPgn(trimmed);
   } catch {
-    // Fallback for loosely formatted OTB scoresheets (missing blank line after headers, etc.)
+    // Fallback for loosely formatted OTB scoresheets or nested RAV variations
     const normalized = trimmed.replace(/\r\n/g, "\n");
     const lines = normalized.split("\n");
     const moveLines = lines.filter((l) => !l.trim().startsWith("["));
-    const tokens = moveLines
-      .join(" ")
-      .replace(/\{[^}]*\}/g, " ")
-      .replace(/\([^)]*\)/g, " ")
+    let stripped = moveLines.join(" ").replace(/\{[^}]*\}/g, " ");
+    let prev = "";
+    while (stripped !== prev) {
+      prev = stripped;
+      stripped = stripped.replace(/\([^()]*\)/g, " ");
+    }
+    const tokens = stripped
+      .replace(/\$\d+/g, " ")
       .replace(/\d+\.+/g, " ")
       .split(/\s+/)
       .filter((t) => t && !["1-0", "0-1", "1/2-1/2", "*"].includes(t));
@@ -483,7 +489,119 @@ interface ScoresheetBackup {
 
 const EMPTY_TIMELINE: PlySnapshot[] = [{ fen: DEFAULT_POSITION }];
 
-export default function StudioPage() {
+function parseHandoffTimeline(
+  pgn: string,
+  fallbackPgn?: string,
+): ReturnType<typeof parseTextToTimeline> {
+  let primary: ReturnType<typeof parseTextToTimeline> | null = null;
+  let primaryErr: unknown = null;
+  if (pgn.trim()) {
+    try {
+      primary = parseTextToTimeline(pgn);
+    } catch (err) {
+      primaryErr = err;
+    }
+  }
+  if (primary && primary.timeline.length > 1) {
+    return primary;
+  }
+  if (fallbackPgn && fallbackPgn.trim()) {
+    try {
+      const fb = parseTextToTimeline(fallbackPgn);
+      if (fb.timeline.length > 1 || !primary) {
+        return fb;
+      }
+    } catch {
+      // ignore fallback error if primary succeeded with 1 ply
+    }
+  }
+  if (primary) return primary;
+  throw primaryErr instanceof Error
+    ? primaryErr
+    : new Error("Could not parse PGN.");
+}
+
+interface ResolvedHandoffState {
+  timeline: PlySnapshot[];
+  meta: GameMeta;
+  sourceKind: StudioSourceKind;
+  orientation: Color | null;
+}
+
+function resolveStudyChapterFromParams(
+  studyId: string | null,
+  chapterParam: string | null,
+): ResolvedHandoffState | null {
+  if (!studyId) return null;
+  const studies = loadStoredStudies();
+  const study = studies.find(
+    (s) => s.local_id === studyId || s.lichess_study_id === studyId,
+  );
+  if (!study || study.chapters.length === 0) return null;
+
+  let chapter = study.chapters[0];
+  if (chapterParam !== null && chapterParam !== "") {
+    const asNum = Number(chapterParam);
+    if (
+      Number.isInteger(asNum) &&
+      asNum >= 0 &&
+      asNum < study.chapters.length
+    ) {
+      chapter = study.chapters[asNum];
+    } else {
+      const byIndex = study.chapters.find(
+        (c) => String(c.index) === chapterParam,
+      );
+      if (byIndex) chapter = byIndex;
+    }
+  }
+
+  const rawPgn = chapter.pgn?.trim() || "";
+  const fallbackPgn = buildChapterMainlinePgn(study.name, chapter);
+  const parsed = parseHandoffTimeline(rawPgn || fallbackPgn, fallbackPgn);
+  const rawHeaders = extractRawPgnHeaders(rawPgn);
+  const resolvedWhite = !isPlaceholderName(parsed.meta.white)
+    ? parsed.meta.white
+    : !isPlaceholderName(rawHeaders.White)
+      ? rawHeaders.White.trim()
+      : "White";
+  const resolvedBlack = !isPlaceholderName(parsed.meta.black)
+    ? parsed.meta.black
+    : !isPlaceholderName(rawHeaders.Black)
+      ? rawHeaders.Black.trim()
+      : "Black";
+  const resolvedResult =
+    parsed.meta.result && parsed.meta.result !== "*"
+      ? parsed.meta.result
+      : rawHeaders.Result || "*";
+  const resolvedDate =
+    parsed.meta.date ||
+    (rawHeaders.Date && !rawHeaders.Date.includes("?") ? rawHeaders.Date : "");
+
+  return {
+    timeline: parsed.timeline,
+    meta: {
+      ...parsed.meta,
+      title: `${study.name} · ${chapter.name}`,
+      white: resolvedWhite,
+      black: resolvedBlack,
+      result: resolvedResult,
+      date: resolvedDate,
+      eco: parsed.meta.eco || chapter.eco || "",
+      openingName: parsed.meta.openingName || chapter.opening || "",
+    },
+    sourceKind: "study",
+    orientation: chapter.orientation === "black" ? "black" : "white",
+  };
+}
+
+function StudioContent({
+  studyParam,
+  chapterParam,
+}: {
+  studyParam: string | null;
+  chapterParam: string | null;
+}) {
   const isClient = useIsClient();
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
@@ -505,12 +623,71 @@ export default function StudioPage() {
     dest: Key;
   } | null>(null);
 
-  const initialHandoff = useMemo(() => {
+  const initialHandoff = useMemo<ResolvedHandoffState | null>(() => {
     if (!isClient) return null;
     const handoff = peekStudioHandoff();
-    if (!handoff?.pgn) return null;
+
+    if (studyParam) {
+      const handoffMatchesRoute =
+        Boolean(handoff?.pgn || handoff?.fallbackPgn) &&
+        handoff?.studyId === studyParam &&
+        (chapterParam === null ||
+          chapterParam === "" ||
+          String(handoff?.chapterIndex ?? "") === chapterParam);
+      if (handoffMatchesRoute && handoff) {
+        try {
+          const parsed = parseHandoffTimeline(
+            handoff.pgn || handoff.fallbackPgn || "",
+            handoff.fallbackPgn,
+          );
+          const resolvedWhite = !isPlaceholderName(parsed.meta.white)
+            ? parsed.meta.white
+            : !isPlaceholderName(handoff.white)
+              ? handoff.white!.trim()
+              : "White";
+          const resolvedBlack = !isPlaceholderName(parsed.meta.black)
+            ? parsed.meta.black
+            : !isPlaceholderName(handoff.black)
+              ? handoff.black!.trim()
+              : "Black";
+          const resolvedResult =
+            parsed.meta.result && parsed.meta.result !== "*"
+              ? parsed.meta.result
+              : handoff.result || "*";
+          const resolvedDate = parsed.meta.date || handoff.date || "";
+          return {
+            timeline: parsed.timeline,
+            meta: {
+              ...parsed.meta,
+              title: handoff.title || parsed.meta.title,
+              white: resolvedWhite,
+              black: resolvedBlack,
+              result: resolvedResult,
+              date: resolvedDate,
+              eco: parsed.meta.eco || handoff.eco || "",
+              openingName: parsed.meta.openingName || handoff.openingName || "",
+            },
+            sourceKind: (handoff.source ?? "study") as StudioSourceKind,
+            orientation: handoff.orientation ?? null,
+          };
+        } catch {
+          // fall through to stored study lookup
+        }
+      }
+      try {
+        const resolved = resolveStudyChapterFromParams(studyParam, chapterParam);
+        if (resolved) return resolved;
+      } catch {
+        // fall through to generic handoff if present
+      }
+    }
+
+    if (!handoff?.pgn && !handoff?.fallbackPgn) return null;
     try {
-      const parsed = parseTextToTimeline(handoff.pgn);
+      const parsed = parseHandoffTimeline(
+        handoff.pgn || handoff.fallbackPgn || "",
+        handoff.fallbackPgn,
+      );
       const resolvedWhite = !isPlaceholderName(parsed.meta.white)
         ? parsed.meta.white
         : !isPlaceholderName(handoff.white)
@@ -544,7 +721,7 @@ export default function StudioPage() {
     } catch {
       return null;
     }
-  }, [isClient]);
+  }, [isClient, studyParam, chapterParam]);
 
   const timeline = timelineOverride ?? initialHandoff?.timeline ?? EMPTY_TIMELINE;
   const meta = metaOverride ?? initialHandoff?.meta ?? DEFAULT_META;
@@ -606,15 +783,21 @@ export default function StudioPage() {
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (initialHandoff) {
-      clearStudioHandoff();
-    }
+    // Defer clearing so React StrictMode double-mounts never drop the handoff before initialHandoff commits.
+    const clearTimer = initialHandoff
+      ? window.setTimeout(() => {
+          clearStudioHandoff();
+        }, 0)
+      : null;
 
     function loadHandoffIfPresent() {
       const handoff = consumeStudioHandoff();
-      if (handoff?.pgn) {
+      if (handoff?.pgn || handoff?.fallbackPgn) {
         try {
-          const parsed = parseTextToTimeline(handoff.pgn);
+          const parsed = parseHandoffTimeline(
+            handoff.pgn || handoff.fallbackPgn || "",
+            handoff.fallbackPgn,
+          );
           const resolvedWhite = !isPlaceholderName(parsed.meta.white)
             ? parsed.meta.white
             : !isPlaceholderName(handoff.white)
@@ -655,6 +838,7 @@ export default function StudioPage() {
 
     window.addEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
     return () => {
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
       window.removeEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
     };
   }, [initialHandoff, showToast]);
@@ -2776,5 +2960,27 @@ export default function StudioPage() {
         )}
       </main>
     </AppShell>
+  );
+}
+
+function StudioRouteShell() {
+  const searchParams = useSearchParams();
+  const studyParam = searchParams.get("study");
+  const chapterParam = searchParams.get("chapter");
+  const routeKey = `${studyParam ?? ""}:${chapterParam ?? ""}`;
+  return (
+    <StudioContent
+      key={routeKey}
+      studyParam={studyParam}
+      chapterParam={chapterParam}
+    />
+  );
+}
+
+export default function StudioPage() {
+  return (
+    <Suspense fallback={<StudioContent studyParam={null} chapterParam={null} />}>
+      <StudioRouteShell />
+    </Suspense>
   );
 }

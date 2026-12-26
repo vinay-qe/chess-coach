@@ -1375,40 +1375,8 @@ export default function DashboardPage() {
             filters={dnaFilters}
             onFiltersChange={setDnaFilters}
             syncStale={syncStale}
+            threatLabFooter={threatLabStats}
           />
-          <div
-            data-testid="dashboard-threat-lab-strip"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs text-[#F8FAFC]"
-          >
-            <div className="min-w-0">
-              <p className="font-bold text-[#F8FAFC]">
-                Threat Lab · 6-Step Anti-Hope Loop
-              </p>
-              <p className="mt-0.5 text-[#CBD5E1]">
-                {threatLabStats.totalSessions > 0 ? (
-                  <>
-                    <span className="font-mono font-bold tabular-nums text-[#FBBF24]">
-                      {threatLabStats.blundersPrevented}
-                    </span>{" "}
-                    /{" "}
-                    <span className="font-mono tabular-nums">
-                      {threatLabStats.totalSessions}
-                    </span>{" "}
-                    blunder{threatLabStats.blundersPrevented === 1 ? "" : "s"} prevented via post-scan check ({threatLabStats.preventionRatePct}%)
-                  </>
-                ) : (
-                  "Lock your first instinct, run the 10-second safety check, and prevent hope-chess blunders."
-                )}
-              </p>
-            </div>
-            <Link
-              href="/mistakes?mode=threat-lab"
-              data-testid="open-threat-lab-link"
-              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] whitespace-nowrap transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F8FAFC]"
-            >
-              Open Threat Lab →
-            </Link>
-          </div>
         </div>
 
         {/* (4) Recent Games + Executive Actions & Offline Readiness */}

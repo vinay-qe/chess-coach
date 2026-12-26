@@ -20,6 +20,7 @@ import {
   toDests,
 } from "@/lib/chess/workbench";
 import {
+  buildChapterMainlinePgn,
   buildLineFromNode,
   chapterProgressKey,
   extractPgnResult,
@@ -714,31 +715,41 @@ export default function StudiesPage() {
   }
 
   function openChapterInStudio() {
-    if (!currentStudy || !currentChapter) return;
+    const study = currentStudy;
+    const chapter = currentChapter;
+    const chapterArrayIdx = selectedChapterIdx;
+    if (!study || !chapter) return;
+    const rawPgn = chapter.pgn?.trim() || "";
+    const fallbackPgn = buildChapterMainlinePgn(study.name, chapter);
     const white =
-      currentChapter.pgn.match(/\[White\s+"([^"]*)"\]/i)?.[1]?.trim() ||
+      chapter.pgn.match(/\[White\s+"([^"]*)"\]/i)?.[1]?.trim() ||
       "White";
     const black =
-      currentChapter.pgn.match(/\[Black\s+"([^"]*)"\]/i)?.[1]?.trim() ||
+      chapter.pgn.match(/\[Black\s+"([^"]*)"\]/i)?.[1]?.trim() ||
       "Black";
     const result =
-      currentChapter.pgn.match(/\[Result\s+"([^"]*)"\]/i)?.[1]?.trim() || "*";
+      chapter.pgn.match(/\[Result\s+"([^"]*)"\]/i)?.[1]?.trim() || "*";
     const date =
-      currentChapter.pgn.match(/\[Date\s+"([^"]*)"\]/i)?.[1]?.trim() || "";
+      chapter.pgn.match(/\[Date\s+"([^"]*)"\]/i)?.[1]?.trim() || "";
     setStudioHandoff({
-      pgn: currentChapter.pgn,
-      title: `${currentStudy.name} · ${currentChapter.name}`,
+      pgn: rawPgn || fallbackPgn,
+      fallbackPgn,
+      title: `${study.name} · ${chapter.name}`,
       white,
       black,
       result,
       date: date.includes("?") ? "" : date,
-      eco: currentChapter.eco ?? undefined,
-      openingName: currentChapter.opening ?? undefined,
-      orientation: currentChapter.orientation,
+      eco: chapter.eco ?? undefined,
+      openingName: chapter.opening ?? undefined,
+      orientation: chapter.orientation,
       source: "study",
-      sourceGameId: `${currentStudy.local_id}-${currentChapter.index}`,
+      sourceGameId: `${study.local_id}-${chapter.index}`,
+      studyId: study.local_id,
+      chapterIndex: chapterArrayIdx,
     });
-    router.push("/studio");
+    router.push(
+      `/studio?study=${encodeURIComponent(study.local_id)}&chapter=${chapterArrayIdx}`,
+    );
   }
 
   const currentChapterResult = useMemo(

@@ -29,6 +29,11 @@ export interface BlunderDnaCardProps {
     reason?: string | null;
     lastSyncedAt?: string | null;
   };
+  threatLabFooter?: {
+    totalSessions: number;
+    blundersPrevented: number;
+    preventionRatePct: number;
+  };
 }
 
 const CALIBRATION_BADGE_CLASS: Record<CalibrationBadgeKind, string> = {
@@ -94,6 +99,7 @@ export function BlunderDnaCard({
   filters,
   onFiltersChange,
   syncStale,
+  threatLabFooter,
 }: BlunderDnaCardProps) {
   const totalSeverity = Math.max(
     1,
@@ -202,6 +208,7 @@ export function BlunderDnaCard({
           >
             {WINDOW_OPTIONS.map((opt) => {
               const active = filters.window === opt.id;
+              const isDefault = opt.id === "all";
               return (
                 <button
                   key={opt.id}
@@ -210,7 +217,9 @@ export function BlunderDnaCard({
                   onClick={() => onFiltersChange({ ...filters, window: opt.id })}
                   className={`rounded-lg px-2 py-1 font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     active
-                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      ? isDefault
+                        ? "bg-[#334155] text-[#F8FAFC] ring-1 ring-[#475569]/60"
+                        : "bg-[#F59E0B] text-[#0F172A]"
                       : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
                   }`}
                 >
@@ -227,6 +236,7 @@ export function BlunderDnaCard({
           >
             {SIDE_OPTIONS.map((opt) => {
               const active = filters.side === opt.id;
+              const isDefault = opt.id === "both";
               return (
                 <button
                   key={opt.id}
@@ -235,7 +245,9 @@ export function BlunderDnaCard({
                   onClick={() => onFiltersChange({ ...filters, side: opt.id })}
                   className={`rounded-lg px-2 py-1 font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     active
-                      ? "bg-[#334155] text-[#F8FAFC]"
+                      ? isDefault
+                        ? "bg-[#334155] text-[#F8FAFC] ring-1 ring-[#475569]/60"
+                        : "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/50"
                       : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
                   }`}
                 >
@@ -252,6 +264,7 @@ export function BlunderDnaCard({
           >
             {CONTROL_OPTIONS.map((opt) => {
               const active = filters.timeControl === opt.id;
+              const isDefault = opt.id === "all";
               return (
                 <button
                   key={opt.id}
@@ -262,7 +275,9 @@ export function BlunderDnaCard({
                   }
                   className={`rounded-lg px-2 py-1 font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     active
-                      ? "bg-[#334155] text-[#FBBF24]"
+                      ? isDefault
+                        ? "bg-[#334155] text-[#F8FAFC] ring-1 ring-[#475569]/60"
+                        : "bg-[#F59E0B]/20 text-[#FBBF24] ring-1 ring-[#F59E0B]/50"
                       : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
                   }`}
                 >
@@ -537,6 +552,43 @@ export function BlunderDnaCard({
             )}
         </div>
       </div>
+
+      {/* Compact 1-Line Threat Lab Strip (folded in to avoid stacked Dashboard banners) */}
+      {!compact && threatLabFooter && (
+        <div
+          data-testid="dashboard-threat-lab-strip"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155]/80 pt-2.5 text-[11px]"
+        >
+          <p className="flex min-w-0 items-center gap-2 truncate text-[#CBD5E1]">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]"
+              aria-hidden="true"
+            />
+            <span className="shrink-0 font-bold text-[#F8FAFC]">
+              Threat Lab
+            </span>
+            <span className="truncate">
+              {threatLabFooter.totalSessions > 0 ? (
+                <>
+                  <span className="font-mono font-bold tabular-nums text-[#FBBF24]">
+                    {threatLabFooter.blundersPrevented}/{threatLabFooter.totalSessions}
+                  </span>{" "}
+                  blunder{threatLabFooter.blundersPrevented === 1 ? "" : "s"} prevented ({threatLabFooter.preventionRatePct}%)
+                </>
+              ) : (
+                "6-Step Anti-Hope Loop · 10s safety scan before moving"
+              )}
+            </span>
+          </p>
+          <Link
+            href="/mistakes?mode=threat-lab"
+            data-testid="open-threat-lab-link"
+            className="inline-flex min-h-[28px] shrink-0 items-center rounded-lg border border-[#F59E0B]/45 bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] whitespace-nowrap transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+          >
+            Open Threat Lab →
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

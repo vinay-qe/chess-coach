@@ -882,7 +882,7 @@ export function AppShell({
               : "border-slate-200/80 bg-white/92"
           }`}
         >
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8 xl:max-w-none xl:py-0">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-2.5 sm:px-5 lg:px-6 xl:max-w-none xl:gap-2 xl:px-4 xl:py-0 2xl:gap-3 2xl:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
@@ -895,21 +895,21 @@ export function AppShell({
 
               <Link
                 href="/dashboard"
-                className="hidden shrink-0 items-center gap-2.5 xl:flex"
+                className="hidden shrink-0 items-center gap-2 xl:flex 2xl:gap-2.5"
                 title="Vyuham Chess — Structured Chess Mastery"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B]">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B] 2xl:h-9 2xl:w-9">
                   <CrownedKingEmblem className="h-4 w-4" />
                 </span>
                 <span className="leading-tight">
-                  <span className="block text-sm font-extrabold tracking-wide text-[#F8FAFC]">VYUHAM</span>
+                  <span className="block text-[13px] font-extrabold tracking-wide text-[#F8FAFC] 2xl:text-sm">VYUHAM</span>
                   <span className="hidden text-[10px] text-[#94A3B8] 2xl:block">Structured Chess Mastery</span>
                 </span>
               </Link>
 
               <nav
                 aria-label="Primary navigation"
-                className="no-scrollbar ml-2 hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex"
+                className="no-scrollbar ml-1.5 hidden min-w-0 items-center gap-0 overflow-x-auto xl:flex 2xl:ml-2 2xl:gap-0.5"
               >
                 {navItems.map((item) => {
                   const active = section === item.id;
@@ -918,14 +918,15 @@ export function AppShell({
                       key={`topnav-${item.id}`}
                       id={`topnav-${item.id}`}
                       href={item.href}
-                      className={`relative whitespace-nowrap px-2.5 py-5 text-[13px] font-medium transition-colors ${
+                      title={item.label}
+                      className={`relative whitespace-nowrap px-2 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${
                         active
                           ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
                       }`}
                     >
-                      <span className="2xl:hidden">{item.shortLabel === "Home" ? "Dashboard" : item.shortLabel}</span>
-                      <span className="hidden 2xl:inline">{item.label}</span>
+                      <span className="min-[1800px]:hidden">{item.shortLabel === "Home" ? "Dashboard" : item.shortLabel}</span>
+                      <span className="hidden min-[1800px]:inline">{item.label}</span>
                       {item.badge !== undefined ? ` (${item.badge})` : ""}
                     </Link>
                   );
@@ -982,14 +983,14 @@ export function AppShell({
             </div>
 
             {/* Right: Cmd+K Search + Sync State + Linked Handle + Gold Scan CTA + Profile Menu + Mobile Menu */}
-            <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="relative flex shrink-0 items-center gap-1.5 2xl:gap-2">
               <button
                 id="global-cmdk-btn"
                 type="button"
                 onClick={() => setCmdkOpen(true)}
                 title="Quick Search & Jump (⌘K) — hubs, openings, studies, games"
                 aria-label="Quick search hubs, openings, studies, or games"
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium transition-colors 2xl:px-2.5 ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:border-[#F59E0B]/50 hover:text-[#F8FAFC]"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300"
@@ -1012,7 +1013,7 @@ export function AppShell({
                 onClick={() => setAgentDrawerOpen(true)}
                 title="Open AI Agent Coach (Open Agentic Web / BYOK)"
                 aria-label="Open AI Agent Coach"
-                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-1 text-[11.5px] font-semibold transition-colors 2xl:px-2.5 2xl:text-xs ${
                   isDark
                     ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
                     : "border-indigo-300 bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
@@ -1065,7 +1066,7 @@ export function AppShell({
                 />
               ) : lichessHandle ? (
                 <div
-                  className={`flex items-center whitespace-nowrap rounded-full border text-xs transition-colors ${
+                  className={`flex items-center whitespace-nowrap rounded-full border text-[11.5px] transition-colors 2xl:text-xs ${
                     isDark
                       ? "border-[#334155] bg-[#1E293B] hover:border-[#475569]"
                       : "border-slate-200 bg-slate-50/90 hover:border-indigo-300"
@@ -1090,7 +1091,7 @@ export function AppShell({
                               syncData?.username ?? lichessHandle,
                             )
                     }
-                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1.5 pl-2.5 pr-1.5 sm:pl-3 sm:pr-2"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1 pl-2 pr-1.5 2xl:py-1.5 2xl:pl-3 2xl:pr-2"
                   >
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1115,7 +1116,7 @@ export function AppShell({
                     </svg>
                     <span className="sr-only">Lichess account</span>
                     <span
-                      className={`max-w-[6.5rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[8rem] ${
+                      className={`max-w-[5.75rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[6.75rem] 2xl:max-w-[8.5rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >
@@ -1152,7 +1153,7 @@ export function AppShell({
                     onClick={handleManualSync}
                     title="Sync Games"
                     aria-label="Sync Games"
-                    className={`mr-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:opacity-60 ${
+                    className={`mr-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors disabled:opacity-60 2xl:h-7 2xl:w-7 ${
                       isDark
                         ? "text-[#94A3B8] hover:bg-[#334155] hover:text-[#FBBF24]"
                         : "text-slate-500 hover:bg-indigo-50 hover:text-[#4338CA]"
@@ -1198,10 +1199,11 @@ export function AppShell({
                 id="import-scan-cta-btn"
                 type="button"
                 onClick={() => setImportModalOpen(true)}
-                className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] sm:px-3.5 sm:py-2"
+                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
               >
                 <span className="sm:hidden">+ Scan</span>
-                <span className="hidden sm:inline">+ Import / Scan OTB</span>
+                <span className="hidden sm:inline 2xl:hidden">+ Import OTB</span>
+                <span className="hidden 2xl:inline">+ Import / Scan OTB</span>
               </button>
 
               {/* Compact User Avatar / Profile Dropdown Menu (Desktop & Tablet) */}
@@ -1209,7 +1211,7 @@ export function AppShell({
                 {!isClient || (!profileLoaded && !initial) ? (
                   <div
                     data-testid="shell-avatar-skeleton"
-                    className="h-9 w-9 shrink-0 animate-pulse rounded-full border border-[#334155]/60 bg-[#1E293B]/70"
+                    className="h-8 w-8 shrink-0 animate-pulse rounded-full border border-[#334155]/60 bg-[#1E293B]/70 2xl:h-9 2xl:w-9"
                     aria-hidden="true"
                   />
                 ) : (
@@ -1229,7 +1231,7 @@ export function AppShell({
                         ? `${resolvedUserLabel} · Pro Tier`
                         : "Account menu"
                     }
-                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
+                    className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors 2xl:h-9 2xl:w-9 ${
                       isDark
                         ? "border-[#334155] bg-[#1E293B] text-[#FBBF24] hover:border-[#F59E0B]/60"
                         : "border-slate-200 bg-slate-100 text-slate-800 hover:border-indigo-300"

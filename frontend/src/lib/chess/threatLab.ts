@@ -329,12 +329,14 @@ export function analyzeBoardVision(fen: string): BoardVisionReport {
       const attSq = attackersList[0];
       const attPiece = board.get(attSq);
       if (attPiece) {
+        const attackerName = PIECE_NAMES[attPiece.type];
+        const attackerLabel = attackerName.charAt(0).toUpperCase() + attackerName.slice(1);
         opponentThreats.push({
           fromSquare: attSq,
           targetSquare: sq,
           attackerPiece: attPiece.type,
           targetPiece: piece.type,
-          label: `${attPiece.type.toUpperCase()} on ${attSq} targets ${PIECE_NAMES[piece.type]} on ${sq}`,
+          label: `${attackerLabel} on ${attSq} targets ${PIECE_NAMES[piece.type]} on ${sq}`,
         });
       }
     }

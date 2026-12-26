@@ -61,7 +61,8 @@ export function ThreatLabDrill({
 }: ThreatLabDrillProps) {
   const [countdown, setCountdown] = useState<number>(10);
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
-  const [threatConfirmed, setThreatConfirmed] = useState<boolean>(false);
+  const [selectedThreatKey, setSelectedThreatKey] = useState<string | null>(null);
+  const [noThreatConfirmed, setNoThreatConfirmed] = useState<boolean>(false);
   const [selectedCandidates, setSelectedCandidates] = useState<string[]>([]);
   const [replyConfirmed, setReplyConfirmed] = useState<boolean>(false);
   const [prophylaxisGoal, setProphylaxisGoal] = useState<ProphylaxisGoal | null>(null);
@@ -110,15 +111,17 @@ export function ThreatLabDrill({
   }
 
   const boardLocked = step < 6 && status !== "solved";
+  const threatConfirmed = Boolean(selectedThreatKey) || noThreatConfirmed;
+  const step1Ready = Boolean(firstInstinctUci) && threatConfirmed;
 
   return (
     <section
       data-testid="threat-lab-drill"
       aria-label="Threat Lab 6-Step Anti-Hope Decision Loop"
-      className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 text-xs text-[#F8FAFC] sm:p-4"
+      className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 text-xs text-[#F8FAFC]"
     >
       {/* Header */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
             Threat Lab · 6-Step Anti-Hope Loop
@@ -137,7 +140,7 @@ export function ThreatLabDrill({
       </div>
 
       {/* 6-Step Progress Stepper */}
-      <div className="mb-3 grid grid-cols-6 gap-1">
+      <div className="mb-2 grid grid-cols-6 gap-1">
         {STEP_LABELS.map((s) => {
           const active = step === s.id;
           const done = step > s.id || status === "solved";
@@ -165,9 +168,9 @@ export function ThreatLabDrill({
 
       {/* Step 1: Safety Scan + 10-Second Check + First Instinct */}
       {step === 1 && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {/* First Instinct Capture */}
-          <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5">
+          <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2">
             <label
               htmlFor="first-instinct-select"
               className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#CBD5E1]"
@@ -182,7 +185,7 @@ export function ThreatLabDrill({
                 const found = allLegalMoves.find((m) => m.uci === uci);
                 if (found) onFirstInstinctChange(found.uci, found.san);
               }}
-              className="w-full rounded-lg border border-[#475569] bg-[#1E293B] px-2.5 py-1.5 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+              className="w-full rounded-lg border border-[#475569] bg-[#1E293B] px-2.5 py-1 text-xs text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
             >
               <option value="">Choose your first instinct move…</option>
               {allLegalMoves.map((mv) => (
@@ -194,8 +197,8 @@ export function ThreatLabDrill({
           </div>
 
           {/* 10-Second Safety Check */}
-          <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#CBD5E1]">
                 1b. 10-Second Safety Check
               </span>
@@ -239,46 +242,61 @@ export function ThreatLabDrill({
           </div>
 
           {/* Threat Identification Gate */}
-          <div className="space-y-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2.5">
+          <div className="space-y-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#CBD5E1]">
               1c. Click Opponent&apos;s Key Threat To Unlock Step 2
             </p>
             {vision.opponentThreats.length > 0 ? (
               <div className="space-y-1">
-                {vision.opponentThreats.slice(0, 3).map((th) => (
-                  <button
-                    key={`${th.fromSquare}-${th.targetSquare}`}
-                    type="button"
-                    data-testid="threat-select-btn"
-                    onClick={() => {
-                      setThreatConfirmed(true);
-                      onHighlightSquares?.([th.fromSquare, th.targetSquare]);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-                      threatConfirmed
-                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
-                        : "border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]"
-                    }`}
-                  >
-                    <span className="truncate">{th.label}</span>
-                    <span className="ml-2 shrink-0 text-[10px] font-bold text-[#FBBF24]">
-                      {threatConfirmed ? "✓" : "Flag"}
-                    </span>
-                  </button>
-                ))}
+                {vision.opponentThreats.slice(0, 3).map((th) => {
+                  const key = `${th.fromSquare}-${th.targetSquare}`;
+                  const isSelected = selectedThreatKey === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      data-testid="threat-select-btn"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setSelectedThreatKey(key);
+                        setNoThreatConfirmed(false);
+                        onHighlightSquares?.([th.fromSquare, th.targetSquare]);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                        isSelected
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                          : "border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]"
+                      }`}
+                    >
+                      <span className="truncate">{th.label}</span>
+                      <span
+                        className={`ml-2 shrink-0 text-[10px] font-bold ${
+                          isSelected ? "text-emerald-300" : "text-[#FBBF24]"
+                        }`}
+                      >
+                        {isSelected ? "✓ Flagged" : "Flag"}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <button
                 type="button"
                 data-testid="threat-select-btn"
-                onClick={() => setThreatConfirmed(true)}
+                aria-pressed={noThreatConfirmed}
+                onClick={() => {
+                  setNoThreatConfirmed(true);
+                  setSelectedThreatKey(null);
+                  onHighlightSquares?.([]);
+                }}
                 className={`w-full rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                  threatConfirmed
+                  noThreatConfirmed
                     ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
                     : "border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]"
                 }`}
               >
-                {threatConfirmed
+                {noThreatConfirmed
                   ? "✓ Confirmed: No immediate direct threat"
                   : "Confirm: No direct hanging threat"}
               </button>
@@ -288,9 +306,14 @@ export function ThreatLabDrill({
           <button
             type="button"
             data-testid="threat-lab-next-2"
-            disabled={!threatConfirmed}
+            disabled={!step1Ready}
+            title={
+              step1Ready
+                ? "Proceed to Step 2: Candidate List"
+                : "Complete 1a (first instinct) and 1c (flag threat) to unlock Step 2"
+            }
             onClick={() => onStepChange(2)}
-            className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+            className="w-full rounded-xl border border-[#F59E0B] bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#0F172A] disabled:text-[#64748B] disabled:opacity-100"
           >
             Continue to Step 2: Candidate List →
           </button>
@@ -343,7 +366,7 @@ export function ThreatLabDrill({
             data-testid="threat-lab-next-3"
             disabled={selectedCandidates.length < 2}
             onClick={() => onStepChange(3)}
-            className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+            className="w-full rounded-xl border border-[#F59E0B] bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#0F172A] disabled:text-[#64748B] disabled:opacity-100"
           >
             Continue to Step 3: Opponent Best Reply →
           </button>
@@ -415,7 +438,7 @@ export function ThreatLabDrill({
             data-testid="threat-lab-next-5"
             disabled={!prophylaxisGoal}
             onClick={() => onStepChange(5)}
-            className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+            className="w-full rounded-xl border border-[#F59E0B] bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#0F172A] disabled:text-[#64748B] disabled:opacity-100"
           >
             Continue to Step 5: Blunder Check →
           </button>
@@ -466,7 +489,7 @@ export function ThreatLabDrill({
             data-testid="threat-lab-unlock-btn"
             disabled={!pickedSafeUci}
             onClick={() => onStepChange(6)}
-            className="w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-45"
+            className="w-full rounded-xl border border-[#F59E0B] bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] disabled:cursor-not-allowed disabled:border-[#334155] disabled:bg-[#0F172A] disabled:text-[#64748B] disabled:opacity-100"
           >
             Unlock Board &amp; Play Safe Move →
           </button>

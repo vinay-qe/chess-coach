@@ -1634,6 +1634,7 @@ export type StudioSourceKind =
 
 export interface StudioHandoffPayload {
   pgn: string;
+  fallbackPgn?: string;
   title?: string;
   white?: string;
   black?: string;
@@ -1644,6 +1645,8 @@ export interface StudioHandoffPayload {
   orientation?: "white" | "black";
   source?: StudioSourceKind;
   sourceGameId?: string;
+  studyId?: string;
+  chapterIndex?: number;
 }
 
 export function setStudioHandoff(payload: StudioHandoffPayload): void {

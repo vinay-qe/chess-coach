@@ -1,4 +1,4 @@
-import { DEFAULT_POSITION } from "chess.js";
+import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Key } from "@lichess-org/chessground/types";
 
@@ -317,4 +317,54 @@ export function buildStudyChapterFromMoves(params: {
     variation_count: 0,
     comment_count: commentCount,
   };
+}
+
+function extractTagFromPgn(pgn: string | undefined, tag: string): string | undefined {
+  if (!pgn) return undefined;
+  const re = new RegExp(`\\[${tag}\\s+"([^"]*)"\\]`, "i");
+  const val = pgn.match(re)?.[1]?.trim();
+  return val || undefined;
+}
+
+/**
+ * Reconstruct a clean, variation-free mainline PGN from a chapter's node tree.
+ * Serves as a reliable fallback when raw chapter PGN contains nested RAV variations
+ * or formatting quirks that break PGN parsers.
+ */
+export function buildChapterMainlinePgn(
+  studyName: string,
+  chapter: StudyChapterData,
+): string {
+  const initialFen = chapter.initial_fen || DEFAULT_POSITION;
+  const chess = new Chess(initialFen);
+  const event = `${studyName} · ${chapter.name}`;
+  const white = extractTagFromPgn(chapter.pgn, "White") ?? "White";
+  const black = extractTagFromPgn(chapter.pgn, "Black") ?? "Black";
+  const result = extractTagFromPgn(chapter.pgn, "Result") ?? "*";
+  const date = extractTagFromPgn(chapter.pgn, "Date");
+
+  chess.setHeader("Event", event);
+  chess.setHeader("White", white);
+  chess.setHeader("Black", black);
+  chess.setHeader("Result", result);
+  if (date && !date.includes("?")) chess.setHeader("Date", date);
+  if (chapter.eco) chess.setHeader("ECO", chapter.eco);
+  if (chapter.opening) chess.setHeader("Opening", chapter.opening);
+  if (initialFen !== DEFAULT_POSITION) {
+    chess.setHeader("SetUp", "1");
+    chess.setHeader("FEN", initialFen);
+  }
+
+  const lineIds = buildLineFromNode(chapter.nodes, chapter.root_id);
+  for (let i = 1; i < lineIds.length; i++) {
+    const san = chapter.nodes[lineIds[i]]?.san;
+    if (!san) break;
+    try {
+      const moved = chess.move(san);
+      if (!moved) break;
+    } catch {
+      break;
+    }
+  }
+  return chess.pgn();
 }
