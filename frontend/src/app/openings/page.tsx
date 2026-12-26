@@ -1083,7 +1083,7 @@ export default function OpeningTreePage() {
           : undefined
       }
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-3 xl:py-2">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2 xl:py-2">
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
           <div>
@@ -1228,9 +1228,9 @@ export default function OpeningTreePage() {
 
         {/* Active Pre-Round Warm-Up Banner (when `?eco=&moves=` is active) */}
         {warmupSpec && (
-          <section className="rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-amber-950/45 via-[#1E293B] to-[#1E293B] p-4 shadow-md">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+          <section className="rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-amber-950/45 via-[#1E293B] to-[#1E293B] px-3.5 py-2.5 shadow-md">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0F172A]">
                     Pre-Round Warm-Up
@@ -1249,7 +1249,7 @@ export default function OpeningTreePage() {
                     </span>
                   )}
                 </div>
-                <h2 className="truncate text-base font-bold text-[#F8FAFC]">
+                <h2 className="truncate text-sm font-bold text-[#F8FAFC]">
                   {warmupSpec.name}
                 </h2>
                 <p className="truncate font-mono text-[11px] text-[#CBD5E1]">
@@ -1266,21 +1266,21 @@ export default function OpeningTreePage() {
                 <button
                   type="button"
                   onClick={handleFlipWarmupColor}
-                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
                 >
                   Side: {warmupSpec.color === "white" ? "White ♔" : "Black ♚"} (Flip)
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyWarmupLink}
-                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1 text-xs font-semibold text-[#E2E8F0] hover:bg-[#334155]/60"
                 >
                   {copiedLink ? "✓ Link Copied" : "Copy Link"}
                 </button>
                 <button
                   type="button"
                   onClick={handleExitWarmup}
-                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155]/60"
+                  className="rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155]/60"
                 >
                   Exit Warm-Up
                 </button>
@@ -1354,7 +1354,7 @@ export default function OpeningTreePage() {
           </section>
         ) : (
           <div
-            className={`grid items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+            className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4 ${
               warmupSpec || warmupError
                 ? "xl:h-[calc(100dvh-204px)]"
                 : "xl:h-[calc(100dvh-124px)]"
@@ -1688,10 +1688,10 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-3">
+            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5">
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
-                <div className="mx-auto mb-3 w-full max-w-[540px] lg:hidden">
+                <div className="mx-auto mb-3 w-full max-w-[540px] shrink-0 lg:hidden">
                   <label htmlFor="mobile-opening-select" className="sr-only">
                     Select opening line
                   </label>
@@ -1714,7 +1714,13 @@ export default function OpeningTreePage() {
                 </div>
               )}
 
-              <div className="mx-auto mb-2 w-full max-w-[540px] xl:max-w-[clamp(260px,calc(100dvh-318px),460px)]">
+              <div
+                className={`mx-auto mb-2 w-full max-w-[540px] shrink-0 ${
+                  warmupSpec || warmupError
+                    ? "xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
+                    : "xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                }`}
+              >
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                   <span className="min-w-0 truncate text-[#E2E8F0]">
                     {activeTarget.eco} · {activeTarget.name}
@@ -1782,7 +1788,11 @@ export default function OpeningTreePage() {
 
               <div
                 data-testid="openings-board-wrap"
-                className="mx-auto w-full max-w-[540px] xl:max-w-[clamp(260px,calc(100dvh-318px),460px)]"
+                className={`mx-auto aspect-square min-h-0 w-full max-w-[540px] ${
+                  warmupSpec || warmupError
+                    ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
+                    : "xl:max-h-[calc(100dvh-318px)] xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                }`}
               >
                 <ChessgroundBoard
                   key={`${activeTarget.id}:g${activeTarget.gate ?? 1}`}
@@ -1799,7 +1809,13 @@ export default function OpeningTreePage() {
                 />
               </div>
 
-              <div className="mx-auto mt-2.5 w-full max-w-[540px] space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]">
+              <div
+                className={`mx-auto w-full max-w-[540px] shrink-0 ${
+                  warmupSpec || warmupError
+                    ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
+                    : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
+                }`}
+              >
                 {isCompleted ? (
                   <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/15 p-4 shadow-2xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">

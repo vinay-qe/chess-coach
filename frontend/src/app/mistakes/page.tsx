@@ -39,6 +39,11 @@ import {
   ThreatLabDrill,
   type ThreatLabStep,
 } from "@/components/training/ThreatLabDrill";
+import { AdaptiveMotifProgressCard } from "@/components/training/AdaptiveMotifProgressCard";
+import {
+  selectAdaptiveMotifDrills,
+  type AdaptiveMotifSlot,
+} from "@/lib/chess/adaptiveMotifRamp";
 import {
   analyzeBoardVision,
   computeBlunderPrevented,
@@ -139,6 +144,13 @@ function MistakeQueueContent() {
     blunderPrevented: boolean;
   } | null>(null);
   const [syncToken, setSyncToken] = useState(0);
+  const [rampDrillOverride, setRampDrillOverride] = useState<{
+    anchorId: string;
+    slotNumber: 1 | 2 | 3 | 4;
+    source: AdaptiveMotifSlot["source"];
+    item: MistakePuzzleItem;
+  } | null>(null);
+  const [solvedRampKeys, setSolvedRampKeys] = useState<string[]>([]);
   const [theme] = useBoardTheme();
 
   const isOnline =
@@ -220,6 +232,7 @@ function MistakeQueueContent() {
 
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
+    setRampDrillOverride(null);
     setHintStep(0);
     setThreatLabStep(1);
     setFirstInstinct(null);
@@ -458,14 +471,60 @@ function MistakeQueueContent() {
     [activeId, items, requestedId, sourceScoped],
   );
 
+  const motifRamp = useMemo(
+    () =>
+      current
+        ? selectAdaptiveMotifDrills(current, allItems, { classificationsById })
+        : null,
+    [allItems, classificationsById, current],
+  );
+
+  const activeRampOverride =
+    current && rampDrillOverride && rampDrillOverride.anchorId === current.id
+      ? rampDrillOverride
+      : null;
+
+  const activeRampSlotNumber: 1 | 2 | 3 | 4 = activeRampOverride
+    ? activeRampOverride.slotNumber
+    : 1;
+  const activeRampSource: AdaptiveMotifSlot["source"] = activeRampOverride
+    ? activeRampOverride.source
+    : "exact";
+  const activeBoardItem: MistakePuzzleItem | null = activeRampOverride
+    ? activeRampOverride.item
+    : current;
+
+  const solvedRampSlotNumbers = useMemo(() => {
+    const set = new Set<number>();
+    if (!current || !motifRamp) return set;
+    for (const slot of motifRamp.slots) {
+      if (!slot.available || !slot.item) continue;
+      if (
+        solvedRampKeys.includes(`${current.id}:slot:${slot.slotNumber}`) ||
+        solvedRampKeys.includes(`${current.id}:${slot.item.id}`) ||
+        (slot.source !== "practice_bank" && slot.item.solved)
+      ) {
+        set.add(slot.slotNumber);
+      }
+    }
+    if (
+      activeRampOverride &&
+      interaction?.itemId === activeRampOverride.item.id &&
+      interaction.status === "solved"
+    ) {
+      set.add(activeRampOverride.slotNumber);
+    }
+    return set;
+  }, [activeRampOverride, current, interaction, motifRamp, solvedRampKeys]);
+
   const resolvedBest = useMemo(
-    () => (current ? resolveBestMove(current) : null),
-    [current],
+    () => (activeBoardItem ? resolveBestMove(activeBoardItem) : null),
+    [activeBoardItem],
   );
 
   const activeClassification = useMemo(
-    () => (current ? classifyMistakeItem(current) : null),
-    [current],
+    () => (activeBoardItem ? classifyMistakeItem(activeBoardItem) : null),
+    [activeBoardItem],
   );
 
   const blunderDna = useMemo(
@@ -474,27 +533,31 @@ function MistakeQueueContent() {
   );
 
   const activeInteraction =
-    current && interaction && interaction.itemId === current.id
+    activeBoardItem && interaction && interaction.itemId === activeBoardItem.id
       ? interaction
       : null;
 
   const boardFen = activeInteraction
     ? activeInteraction.boardFen
-    : current
-      ? current.solved && resolvedBest
+    : activeBoardItem
+      ? activeBoardItem.solved &&
+        activeRampSource !== "practice_bank" &&
+        resolvedBest
         ? resolvedBest.afterFen
-        : current.fen
+        : activeBoardItem.fen
       : null;
 
   const status: "prompt" | "miss" | "solved" = activeInteraction
     ? activeInteraction.status
-    : current?.solved
+    : activeBoardItem?.solved && activeRampSource !== "practice_bank"
       ? "solved"
       : "prompt";
 
   const solutionLastMove: [Key, Key] | undefined = activeInteraction
     ? activeInteraction.solutionLastMove
-    : current?.solved && resolvedBest
+    : activeBoardItem?.solved &&
+        activeRampSource !== "practice_bank" &&
+        resolvedBest
       ? [resolvedBest.from, resolvedBest.to]
       : undefined;
 
@@ -527,7 +590,7 @@ function MistakeQueueContent() {
   }, [boardFen, status, threatLabLocked]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
-    if (!current) return [];
+    if (!activeBoardItem) return [];
     const shapes: DrawShape[] = [];
     if (avdOverlayOn && boardVision) {
       shapes.push(...buildVisionAutoShapes(boardVision));
@@ -576,20 +639,71 @@ function MistakeQueueContent() {
     for (const sq of highlightedThreatSqs) {
       shapes.push({ orig: sq, brush: "yellow" });
     }
-    if (current.playedUci.length >= 4) {
+    if (activeBoardItem.playedUci.length >= 4) {
       shapes.push({
-        orig: current.playedUci.slice(0, 2) as Key,
-        dest: current.playedUci.slice(2, 4) as Key,
+        orig: activeBoardItem.playedUci.slice(0, 2) as Key,
+        dest: activeBoardItem.playedUci.slice(2, 4) as Key,
         brush: "red",
       });
     }
     return shapes;
-  }, [avdOverlayOn, boardVision, current, highlightedThreatSqs, hintStep, labMode, resolvedBest, status]);
+  }, [
+    activeBoardItem,
+    avdOverlayOn,
+    boardVision,
+    highlightedThreatSqs,
+    hintStep,
+    labMode,
+    resolvedBest,
+    status,
+  ]);
+
+  const handleSelectRampSlot = useCallback(
+    (slot: AdaptiveMotifSlot) => {
+      if (!current || !slot.available || !slot.item) return;
+      if (slot.slotNumber === 1) {
+        setRampDrillOverride(null);
+      } else {
+        setRampDrillOverride({
+          anchorId: current.id,
+          slotNumber: slot.slotNumber,
+          source: slot.source,
+          item: slot.item,
+        });
+      }
+      setHintStep(0);
+      setThreatLabStep(1);
+      setFirstInstinct(null);
+      setHighlightedThreatSqs([]);
+      const slotAlreadySolved =
+        solvedRampKeys.includes(`${current.id}:slot:${slot.slotNumber}`) ||
+        solvedRampKeys.includes(`${current.id}:${slot.item.id}`) ||
+        (slot.source !== "practice_bank" && slot.item.solved);
+      if (slotAlreadySolved) {
+        const best = resolveBestMove(slot.item);
+        setInteraction({
+          itemId: slot.item.id,
+          boardFen: best ? best.afterFen : slot.item.fen,
+          status: "solved",
+          solutionLastMove: best ? [best.from, best.to] : undefined,
+        });
+      } else {
+        setInteraction({
+          itemId: slot.item.id,
+          boardFen: slot.item.fen,
+          status: "prompt",
+          solutionLastMove: undefined,
+        });
+      }
+      setSyncToken((t) => t + 1);
+    },
+    [current, solvedRampKeys],
+  );
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
-      if (!current || threatLabLocked) return;
-      const accepted = isAcceptedMistakeMove(current, orig, dest);
+      if (!current || !activeBoardItem || threatLabLocked) return;
+      const accepted = isAcceptedMistakeMove(activeBoardItem, orig, dest);
       if (accepted) {
         if (labMode === "threat-lab" && firstInstinct) {
           const finalUci = `${orig}${dest}`;
@@ -597,17 +711,17 @@ function MistakeQueueContent() {
           const outcome = computeBlunderPrevented({
             firstInstinctUci: firstInstinct.uci,
             finalUci,
-            playedBlunderUci: current.playedUci,
-            acceptedUci: current.acceptedUci,
+            playedBlunderUci: activeBoardItem.playedUci,
+            acceptedUci: activeBoardItem.acceptedUci,
           });
           setLastComparison({
-            itemId: current.id,
+            itemId: activeBoardItem.id,
             firstInstinctSan: firstInstinct.san,
             finalSan,
             blunderPrevented: outcome.blunderPrevented,
           });
           recordThreatLabSession({
-            itemId: current.id,
+            itemId: activeBoardItem.id,
             firstInstinctUci: firstInstinct.uci,
             firstInstinctSan: firstInstinct.san,
             finalUci,
@@ -619,42 +733,75 @@ function MistakeQueueContent() {
         }
         setActiveId(current.id);
         setInteraction({
-          itemId: current.id,
+          itemId: activeBoardItem.id,
           boardFen: accepted.afterFen,
           status: "solved",
           solutionLastMove: [accepted.from, accepted.to],
         });
+        setSolvedRampKeys((prev) => {
+          const next = new Set(prev);
+          next.add(`${current.id}:slot:${activeRampSlotNumber}`);
+          next.add(`${current.id}:${activeBoardItem.id}`);
+          return [...next];
+        });
         setHintStep(0);
         setSyncToken((t) => t + 1);
-        markMistakeSolved(current.id);
-        setRefreshTick((t) => t + 1);
+        if (activeRampSource !== "practice_bank") {
+          markMistakeSolved(activeBoardItem.id);
+          setRefreshTick((t) => t + 1);
+        }
         return;
       }
       setInteraction({
-        itemId: current.id,
-        boardFen: boardFen ?? current.fen,
+        itemId: activeBoardItem.id,
+        boardFen: boardFen ?? activeBoardItem.fen,
         status: "miss",
         solutionLastMove: undefined,
       });
       setSyncToken((t) => t + 1);
     },
-    [boardFen, current, firstInstinct, labMode, threatLabLocked],
+    [
+      activeBoardItem,
+      activeRampSlotNumber,
+      activeRampSource,
+      boardFen,
+      current,
+      firstInstinct,
+      labMode,
+      threatLabLocked,
+    ],
   );
 
   const revealSolution = useCallback(() => {
-    if (!current) return;
+    if (!current || !activeBoardItem) return;
     setActiveId(current.id);
     setInteraction({
-      itemId: current.id,
-      boardFen: resolvedBest ? resolvedBest.afterFen : current.fen,
+      itemId: activeBoardItem.id,
+      boardFen: resolvedBest ? resolvedBest.afterFen : activeBoardItem.fen,
       status: "solved",
-      solutionLastMove: resolvedBest ? [resolvedBest.from, resolvedBest.to] : undefined,
+      solutionLastMove: resolvedBest
+        ? [resolvedBest.from, resolvedBest.to]
+        : undefined,
+    });
+    setSolvedRampKeys((prev) => {
+      const next = new Set(prev);
+      next.add(`${current.id}:slot:${activeRampSlotNumber}`);
+      next.add(`${current.id}:${activeBoardItem.id}`);
+      return [...next];
     });
     setHintStep(0);
     setSyncToken((t) => t + 1);
-    markMistakeSolved(current.id);
-    setRefreshTick((t) => t + 1);
-  }, [current, resolvedBest]);
+    if (activeRampSource !== "practice_bank") {
+      markMistakeSolved(activeBoardItem.id);
+      setRefreshTick((t) => t + 1);
+    }
+  }, [
+    activeBoardItem,
+    activeRampSlotNumber,
+    activeRampSource,
+    current,
+    resolvedBest,
+  ]);
 
   const handleRequestHint = useCallback(() => {
     setHintStep((prev) => (prev === 0 ? 1 : 2));
@@ -788,8 +935,8 @@ function MistakeQueueContent() {
                 >
                   <div className="relative">
                     <ChessgroundBoard
-                      fen={boardFen ?? current.fen}
-                      orientation={current.sideToMove}
+                      fen={boardFen ?? (activeBoardItem ?? current).fen}
+                      orientation={(activeBoardItem ?? current).sideToMove}
                       turnColor={derived.turnColor}
                       dests={derived.dests}
                       lastMove={solutionLastMove}
@@ -802,7 +949,7 @@ function MistakeQueueContent() {
                     {avdOverlayOn && boardVision && (
                       <AttackersDefendersOverlay
                         vision={boardVision}
-                        orientation={current.sideToMove}
+                        orientation={(activeBoardItem ?? current).sideToMove}
                       />
                     )}
                   </div>
@@ -844,9 +991,10 @@ function MistakeQueueContent() {
                     </GoldButton>
                     <SlateButton
                       onClick={() => {
+                        const target = activeBoardItem ?? current;
                         setInteraction({
-                          itemId: current.id,
-                          boardFen: current.fen,
+                          itemId: target.id,
+                          boardFen: target.fen,
                           status: "prompt",
                           solutionLastMove: undefined,
                         });
@@ -874,9 +1022,10 @@ function MistakeQueueContent() {
                     <SlateButton
                       className="col-span-2 sm:col-span-1"
                       onClick={() => {
+                        const target = activeBoardItem ?? current;
                         setInteraction({
-                          itemId: current.id,
-                          boardFen: current.fen,
+                          itemId: target.id,
+                          boardFen: target.fen,
                           status: "prompt",
                           solutionLastMove: undefined,
                         });
@@ -902,37 +1051,51 @@ function MistakeQueueContent() {
                   <h2 className="text-sm font-bold text-[#F8FAFC]">
                     Active Error
                   </h2>
-                  <StatusPill tone={formatSourceBadge(current).tone}>
-                    {formatSourceBadge(current).label}
+                  <StatusPill
+                    tone={
+                      activeRampSource === "practice_bank"
+                        ? "slate"
+                        : activeRampSource === "related"
+                          ? "gold"
+                          : formatSourceBadge(activeBoardItem ?? current).tone
+                    }
+                  >
+                    {activeRampSource === "practice_bank"
+                      ? "Practice bank"
+                      : activeRampSource === "related"
+                        ? "Related · Your queue"
+                        : formatSourceBadge(activeBoardItem ?? current).label}
                   </StatusPill>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-1.5 text-xs">
                   <span className="font-mono text-sm font-bold text-[#F8FAFC]">
-                    {formatFigurineSan(current.playedSan)}
+                    {formatFigurineSan((activeBoardItem ?? current).playedSan)}
                   </span>
                   <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold capitalize text-[#F87171]">
-                    {current.tacticalMotif === "opening_deviation"
+                    {(activeBoardItem ?? current).tacticalMotif === "opening_deviation"
                       ? "Opening Deviation"
-                      : current.severity}
+                      : (activeBoardItem ?? current).severity}
                   </span>
-                  {current.cognitiveCause && (
+                  {(activeBoardItem ?? current).cognitiveCause && (
                     <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/40">
-                      {current.cognitiveCause}
+                      {(activeBoardItem ?? current).cognitiveCause}
                     </span>
                   )}
-                  {current.evalBeforeAfter && (
+                  {(activeBoardItem ?? current).evalBeforeAfter && (
                     <span className="font-mono text-[11px] text-[#94A3B8]">
-                      ({current.evalBeforeAfter})
+                      ({(activeBoardItem ?? current).evalBeforeAfter})
                     </span>
                   )}
                 </div>
 
                 <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
                   <span className="truncate font-semibold text-[#FBBF24]">
-                    {current.eco} · {current.opening}
+                    {(activeBoardItem ?? current).eco} · {(activeBoardItem ?? current).opening}
                   </span>
-                  <span className="shrink-0 truncate">{current.sourceGame}</span>
+                  <span className="shrink-0 truncate">
+                    {(activeBoardItem ?? current).sourceGame}
+                  </span>
                 </div>
 
                 {activeClassification && (
@@ -982,18 +1145,18 @@ function MistakeQueueContent() {
               >
                 <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                   {status === "solved"
-                    ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : current.bestSan)}`
+                    ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : (activeBoardItem ?? current).bestSan)}`
                     : "Socratic Diagnosis · Why It Failed"}
                 </p>
                 {status === "solved" ? (
                   <p className="whitespace-pre-line text-[#E2E8F0]">
-                    {current.coachExplanation}
+                    {(activeBoardItem ?? current).coachExplanation}
                   </p>
                 ) : hintStep === 1 ? (
                   <p>
                     {resolvedBest
-                      ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()} — find its strongest move instead of ${formatFigurineSan(current.playedSan)}. Click Hint again to reveal the target square.`
-                      : `Hint 1/2: Look for a stronger tactical resource than ${formatFigurineSan(current.playedSan)}.`}
+                      ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()} — find its strongest move instead of ${formatFigurineSan((activeBoardItem ?? current).playedSan)}. Click Hint again to reveal the target square.`
+                      : `Hint 1/2: Look for a stronger tactical resource than ${formatFigurineSan((activeBoardItem ?? current).playedSan)}.`}
                   </p>
                 ) : hintStep === 2 ? (
                   <p>
@@ -1011,36 +1174,36 @@ function MistakeQueueContent() {
                         <span className="font-mono font-bold text-[#FBBF24]">
                           {formatFigurineSan(resolvedBest.san)}
                         </span>
-                        ) instead of {formatFigurineSan(current.playedSan)}.
+                        ) instead of {formatFigurineSan((activeBoardItem ?? current).playedSan)}.
                       </>
                     ) : (
-                      `Hint 2/2: Avoid ${formatFigurineSan(current.playedSan)} and click Show Solution to inspect the answer.`
+                      `Hint 2/2: Avoid ${formatFigurineSan((activeBoardItem ?? current).playedSan)} and click Show Solution to inspect the answer.`
                     )}
                   </p>
                 ) : status === "miss" ? (
                   <p>
                     Not the strongest reply — avoid the red arrow (
-                    {formatFigurineSan(current.playedSan)}) and try again, or
+                    {formatFigurineSan((activeBoardItem ?? current).playedSan)}) and try again, or
                     request a hint.
                   </p>
                 ) : (
                   <p>
                     {formatMistakeDiagnosis({
-                      sideToMove: current.sideToMove,
-                      playedMove: formatFigurineSan(current.playedSan),
-                      playedUci: current.playedUci,
-                      fen: current.fen,
-                      evalTransition: current.evalBeforeAfter,
-                      motif: current.tacticalMotif,
-                      cognitiveCause: current.cognitiveCause,
-                      severity: current.severity,
+                      sideToMove: (activeBoardItem ?? current).sideToMove,
+                      playedMove: formatFigurineSan((activeBoardItem ?? current).playedSan),
+                      playedUci: (activeBoardItem ?? current).playedUci,
+                      fen: (activeBoardItem ?? current).fen,
+                      evalTransition: (activeBoardItem ?? current).evalBeforeAfter,
+                      motif: (activeBoardItem ?? current).tacticalMotif,
+                      cognitiveCause: (activeBoardItem ?? current).cognitiveCause,
+                      severity: (activeBoardItem ?? current).severity,
                     })}
                   </p>
                 )}
 
                 {status === "solved" &&
-                  current.topLinesSan &&
-                  current.topLinesSan.length > 0 && (
+                  (activeBoardItem ?? current).topLinesSan &&
+                  (activeBoardItem ?? current).topLinesSan!.length > 0 && (
                     <div
                       data-testid="mistake-top-lines"
                       className="mt-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]"
@@ -1049,7 +1212,7 @@ function MistakeQueueContent() {
                         Top Lines:{" "}
                       </span>
                       <span className="font-mono">
-                        {current.topLinesSan.join(" · ")}
+                        {(activeBoardItem ?? current).topLinesSan!.join(" · ")}
                       </span>
                     </div>
                   )}
@@ -1095,8 +1258,8 @@ function MistakeQueueContent() {
 
               {labMode === "threat-lab" && boardVision ? (
                 <ThreatLabDrill
-                  key={current.id}
-                  item={current}
+                  key={(activeBoardItem ?? current).id}
+                  item={activeBoardItem ?? current}
                   vision={boardVision}
                   status={status}
                   step={threatLabStep}
@@ -1109,46 +1272,20 @@ function MistakeQueueContent() {
                     setHighlightedThreatSqs(sqs as Key[])
                   }
                   lastComparison={
-                    lastComparison && lastComparison.itemId === current.id
+                    lastComparison &&
+                    lastComparison.itemId === (activeBoardItem ?? current).id
                       ? lastComparison
                       : null
                   }
                 />
-              ) : (
-                /* 1:3 Adaptive Motif Ramp */
-                <VyuhamCard className="p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                      1:3 Adaptive Motif Progress
-                    </h3>
-                    <span className="font-mono text-[10px] text-[#94A3B8]">
-                      {status === "solved" ? "1 / 4 Complete" : "Step 1 Active"}
-                    </span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-4 gap-1.5 text-center text-[10px] font-semibold">
-                    <div
-                      className={`rounded-lg border px-1.5 py-1.5 ${
-                        status === "solved"
-                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-                          : "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                      }`}
-                    >
-                      1. Exact
-                    </div>
-                    {[2, 3, 4].map((slot) => (
-                      <div
-                        key={slot}
-                        className="rounded-lg border border-[#334155] bg-[#0F172A]/70 px-1.5 py-1.5 text-[#94A3B8]"
-                      >
-                        {slot}. Motif
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-[#94A3B8]">
-                    Solve the exact position first, then reinforce the pattern across upcoming variations in your queue.
-                  </p>
-                </VyuhamCard>
-              )}
+              ) : motifRamp ? (
+                <AdaptiveMotifProgressCard
+                  plan={motifRamp}
+                  activeSlotNumber={activeRampSlotNumber}
+                  solvedSlotNumbers={solvedRampSlotNumbers}
+                  onSelectSlot={handleSelectRampSlot}
+                />
+              ) : null}
 
               {/* Compact 1-Line Blunder DNA Context Pill + Deficit Drawer Trigger */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-[11px]">
