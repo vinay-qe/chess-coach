@@ -49,6 +49,15 @@ import {
   type PersonalTrapRecord,
   type PersonalTrapVaultStore,
 } from "@/lib/chess/trapVault";
+import { MiddlegamePlanCard } from "@/components/training/MiddlegamePlanCard";
+import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
+import {
+  MAIA_ELO_TIERS,
+  MaiaSparringClient,
+  selectCalibratedMaiaMove,
+  type MaiaEloTier,
+  type MaiaMoveResult,
+} from "@/lib/chess/maiaSparring";
 import {
   flushPendingOpeningSync,
   hydrateOpeningsFromOfflineAndCloud,
@@ -166,6 +175,17 @@ export default function OpeningTreePage() {
   >("idle");
   const [trapHintVisible, setTrapHintVisible] = useState(false);
   const [trapMissedOnce, setTrapMissedOnce] = useState(false);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [maiaElo, setMaiaElo] = useState<MaiaEloTier>(1500);
+  const [sparringActive, setSparringActive] = useState(false);
+  const [sparringFen, setSparringFen] = useState<string>(DEFAULT_POSITION);
+  const [sparringLastMove, setSparringLastMove] = useState<[Key, Key] | undefined>(undefined);
+  const [sparringThinking, setSparringThinking] = useState(false);
+  const [sparringLastMoveInfo, setSparringLastMoveInfo] = useState<MaiaMoveResult | null>(null);
+  const [sparringTopLinesVisible, setSparringTopLinesVisible] = useState(false);
+  const [sparringMovesPlayed, setSparringMovesPlayed] = useState(0);
+  const [sparringStatusText, setSparringStatusText] = useState("");
+  const maiaClientRef = useRef<MaiaSparringClient | null>(null);
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpecOverride, setWarmupSpec] = useState<WarmupSpec | null | undefined>(
@@ -251,16 +271,24 @@ export default function OpeningTreePage() {
       : initialClientSnapshot.isOnline;
 
   useEffect(() => {
-    if (!focusDrawerOpen && !quickWarmupOpen) return;
+    return () => {
+      maiaClientRef.current?.dispose();
+      maiaClientRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusDrawerOpen && !quickWarmupOpen && !planModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setFocusDrawerOpen(false);
         setQuickWarmupOpen(false);
+        setPlanModalOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focusDrawerOpen, quickWarmupOpen]);
+  }, [focusDrawerOpen, planModalOpen, quickWarmupOpen]);
 
   // Interactive Drill Board state
   const [stepIdx, setStepIdx] = useState(0);
@@ -333,6 +361,9 @@ export default function OpeningTreePage() {
   const selectOpeningNode = useCallback(
     (node: OpeningMasteryNode, options?: { clearWarmupUrl?: boolean }) => {
       if (node.locked) return;
+      setSparringActive(false);
+      setSparringThinking(false);
+      setSparringTopLinesVisible(false);
       setWarmupSpec(null);
       setWarmupError(null);
       setSelectedId(node.id);
@@ -351,6 +382,9 @@ export default function OpeningTreePage() {
 
   const activateWarmupSpec = useCallback(
     (spec: WarmupSpec, options?: { syncUrl?: boolean }) => {
+      setSparringActive(false);
+      setSparringThinking(false);
+      setSparringTopLinesVisible(false);
       setWarmupError(null);
       setWarmupSpec(spec);
       if (spec.matchedNodeId) {
@@ -799,12 +833,88 @@ export default function OpeningTreePage() {
     }
   }, [activeTrap, trapDrillStatus]);
 
+  const activeMiddlegamePlan = useMemo(
+    () =>
+      resolveMiddlegamePlan({
+        eco: activeTarget?.eco,
+        openingName: activeTarget?.name,
+        pgn: activeTarget?.keyLinePgn,
+      }),
+    [activeTarget?.eco, activeTarget?.keyLinePgn, activeTarget?.name],
+  );
+
+  const sparringDerived = useMemo(() => {
+    if (!sparringActive) return null;
+    try {
+      const chess = new Chess(sparringFen);
+      const turnColor: Color = chess.turn() === "w" ? "white" : "black";
+      const isUsersTurn = !chess.isGameOver() && turnColor === userColor;
+      const hintMove = sparringTopLinesVisible && isUsersTurn
+        ? selectCalibratedMaiaMove(sparringFen, 2200)
+        : null;
+      return {
+        turnColor,
+        isUsersTurn,
+        isGameOver: chess.isGameOver(),
+        inCheck: chess.inCheck(),
+        dests: isUsersTurn && !sparringThinking ? toDests(chess) : new Map<Key, Key[]>(),
+        hintMove,
+      };
+    } catch {
+      return null;
+    }
+  }, [sparringActive, sparringFen, sparringThinking, sparringTopLinesVisible, userColor]);
+
+  // Trigger Maia reply automatically when it's Maia's turn during Spar Your Opening
+  useEffect(() => {
+    if (!sparringActive || !sparringDerived || sparringDerived.isGameOver || sparringDerived.isUsersTurn) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      setSparringThinking(true);
+      try {
+        if (!maiaClientRef.current) {
+          maiaClientRef.current = new MaiaSparringClient(maiaElo);
+          await maiaClientRef.current.init(maiaElo);
+        } else if (maiaClientRef.current.getElo() !== maiaElo) {
+          await maiaClientRef.current.init(maiaElo);
+        }
+        const reply = await maiaClientRef.current.chooseMove(sparringFen);
+        if (cancelled || !reply) return;
+        const board = new Chess(sparringFen);
+        const applied = board.move({
+          from: reply.from,
+          to: reply.to,
+          promotion: reply.promotion as "q" | "r" | "b" | "n" | undefined,
+        });
+        if (!applied) return;
+        setSparringFen(board.fen());
+        setSparringLastMove([applied.from as Key, applied.to as Key]);
+        setSparringLastMoveInfo(reply);
+        setSparringMovesPlayed((c) => c + 1);
+        setSparringStatusText(
+          `Maia (${maiaElo}) played ${formatFigurineSan(applied.san)} — your move.`,
+        );
+        setSyncToken((t) => t + 1);
+      } finally {
+        if (!cancelled) setSparringThinking(false);
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [maiaElo, sparringActive, sparringDerived, sparringFen]);
+
   // Start response timer whenever it becomes the player's turn on a new ply
   useEffect(() => {
-    if (!activeTrap && derived.isUsersTurn && !isCompleted) {
+    if (!sparringActive && !activeTrap && derived.isUsersTurn && !isCompleted) {
       turnStartedAtRef.current = Date.now();
     }
-  }, [activeTrap, derived.isUsersTurn, isCompleted, stepIdx, activeTarget?.id]);
+  }, [activeTrap, derived.isUsersTurn, isCompleted, sparringActive, stepIdx, activeTarget?.id]);
 
   const finalizeDrill = useCallback(
     (hits: number, target: ActiveDrillTarget) => {
@@ -894,7 +1004,7 @@ export default function OpeningTreePage() {
 
   // Auto-play opponent's book replies
   useEffect(() => {
-    if (activeTrap || !activeTarget || isCompleted || derived.isUsersTurn) return;
+    if (sparringActive || activeTrap || !activeTarget || isCompleted || derived.isUsersTurn) return;
     const oppStep = steps[stepIdx];
     if (!oppStep) return;
 
@@ -915,6 +1025,7 @@ export default function OpeningTreePage() {
 
     return () => window.clearTimeout(timer);
   }, [
+    sparringActive,
     activeTrap,
     activeTarget,
     derived.isUsersTurn,
@@ -926,6 +1037,18 @@ export default function OpeningTreePage() {
   ]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
+    if (sparringActive) {
+      if (sparringDerived?.hintMove) {
+        return [
+          {
+            orig: sparringDerived.hintMove.from as Key,
+            dest: sparringDerived.hintMove.to as Key,
+            brush: "green",
+          },
+        ];
+      }
+      return [];
+    }
     if (activeTrap) {
       const shapes: DrawShape[] = [];
       if (trapDrillStatus !== "passed" && activeTrap.playedUci.length >= 4) {
@@ -949,10 +1072,39 @@ export default function OpeningTreePage() {
     }
     if (!hintMove || isCompleted) return [];
     return [{ orig: hintMove.orig, dest: hintMove.dest, brush: "green" }];
-  }, [activeTrap, hintMove, isCompleted, trapDrillStatus, trapHintVisible]);
+  }, [
+    activeTrap,
+    hintMove,
+    isCompleted,
+    sparringActive,
+    sparringDerived,
+    trapDrillStatus,
+    trapHintVisible,
+  ]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
+      if (sparringActive) {
+        if (sparringThinking) return;
+        try {
+          const board = new Chess(sparringFen);
+          const mv = board.move({ from: orig, to: dest, promotion: "q" });
+          if (!mv) return;
+          setSparringFen(board.fen());
+          setSparringLastMove([orig, dest]);
+          setSparringMovesPlayed((c) => c + 1);
+          setSparringStatusText(
+            board.isGameOver()
+              ? "Game over — spar again or review in Studio."
+              : `You played ${formatFigurineSan(mv.san)} — Maia (${maiaElo}) thinking…`,
+          );
+          setSyncToken((t) => t + 1);
+        } catch {
+          setSyncToken((t) => t + 1);
+        }
+        return;
+      }
+
       if (activeTrap) {
         if (trapDrillStatus === "passed") return;
         const uci = `${orig}${dest}`;
@@ -1108,6 +1260,10 @@ export default function OpeningTreePage() {
       trapHintVisible,
       trapMissedOnce,
       trapVaultStore,
+      maiaElo,
+      sparringActive,
+      sparringFen,
+      sparringThinking,
     ],
   );
 
@@ -1224,6 +1380,9 @@ export default function OpeningTreePage() {
   };
 
   const handleDrillTrap = useCallback((trap: PersonalTrapRecord) => {
+    setSparringActive(false);
+    setSparringThinking(false);
+    setSparringTopLinesVisible(false);
     setWarmupSpec(null);
     setWarmupError(null);
     setActiveTrap(trap);
@@ -1233,6 +1392,38 @@ export default function OpeningTreePage() {
     setLeftTab("traps");
     setSyncToken((t) => t + 1);
   }, []);
+
+  const handleStartMaiaSparring = useCallback(() => {
+    const startFen =
+      steps.length > 0 ? steps[steps.length - 1].fenAfter : DEFAULT_POSITION;
+    setActiveTrap(null);
+    setTrapDrillStatus("idle");
+    setTrapHintVisible(false);
+    setSparringFen(startFen);
+    setSparringLastMove(undefined);
+    setSparringLastMoveInfo(null);
+    setSparringTopLinesVisible(false);
+    setSparringMovesPlayed(0);
+    setSparringThinking(false);
+    setSparringStatusText(
+      `Sparring vs. Maia (${maiaElo}) from end of ${activeTarget?.eco ?? "opening"} line.`,
+    );
+    setSparringActive(true);
+    setSyncToken((t) => t + 1);
+  }, [activeTarget?.eco, maiaElo, steps]);
+
+  const handleSparInStudio = useCallback(() => {
+    if (!activeTarget) return;
+    setStudioHandoff({
+      pgn: activeTarget.keyLinePgn,
+      title: `${activeTarget.eco} · ${activeTarget.name}`,
+      eco: activeTarget.eco,
+      openingName: activeTarget.name,
+      orientation: activeTarget.color,
+      source: "opening",
+    });
+    router.push(`/studio?spar=1&elo=${maiaElo}`);
+  }, [activeTarget, maiaElo, router]);
 
   const handleAnalyzeTrapInStudio = useCallback(
     (trap: PersonalTrapRecord) => {
@@ -1986,7 +2177,37 @@ export default function OpeningTreePage() {
                 </div>
               )}
 
-              {activeTrap && activeTrapDerived ? (
+              {sparringActive && sparringDerived ? (
+                <div
+                  data-testid="openings-maia-header"
+                  className="mx-auto mb-2 w-full max-w-[540px] shrink-0 xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span className="min-w-0 truncate text-[#F8FAFC]">
+                      Spar vs. Maia {maiaElo} · {activeTarget.eco}
+                    </span>
+                    <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#FBBF24]">
+                      {sparringMovesPlayed} moves
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                    <span>
+                      {sparringDerived.isGameOver
+                        ? "Game over"
+                        : sparringThinking
+                          ? `Maia (${maiaElo}) thinking…`
+                          : sparringDerived.isUsersTurn
+                            ? `Your turn (${userColor})`
+                            : `Maia (${maiaElo}) to move`}
+                    </span>
+                    <span className="font-mono text-[#CBD5E1]">
+                      {sparringLastMoveInfo
+                        ? `Last: ${sparringLastMoveInfo.san}`
+                        : activeMiddlegamePlan.structureName}
+                    </span>
+                  </div>
+                </div>
+              ) : activeTrap && activeTrapDerived ? (
                 <div
                   data-testid="trap-drill-header"
                   className="mx-auto mb-2 w-full max-w-[540px] shrink-0 xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
@@ -2093,27 +2314,47 @@ export default function OpeningTreePage() {
               >
                 <ChessgroundBoard
                   key={
-                    activeTrap
-                      ? `trap:${activeTrap.trapKey}`
-                      : `${activeTarget.id}:g${activeTarget.gate ?? 1}`
+                    sparringActive
+                      ? `spar:${activeTarget.id}:${maiaElo}`
+                      : activeTrap
+                        ? `trap:${activeTrap.trapKey}`
+                        : `${activeTarget.id}:g${activeTarget.gate ?? 1}`
                   }
-                  fen={activeTrap && activeTrapDerived ? activeTrapDerived.fen : currentFen}
+                  fen={
+                    sparringActive
+                      ? sparringFen
+                      : activeTrap && activeTrapDerived
+                        ? activeTrapDerived.fen
+                        : currentFen
+                  }
                   orientation={activeTrap ? activeTrap.sideToMove : activeTarget.color}
                   turnColor={
-                    activeTrap && activeTrapDerived
-                      ? activeTrapDerived.turnColor
-                      : derived.turnColor
+                    sparringActive && sparringDerived
+                      ? sparringDerived.turnColor
+                      : activeTrap && activeTrapDerived
+                        ? activeTrapDerived.turnColor
+                        : derived.turnColor
                   }
                   dests={
-                    activeTrap && activeTrapDerived
-                      ? activeTrapDerived.dests
-                      : derived.dests
+                    sparringActive && sparringDerived
+                      ? sparringDerived.dests
+                      : activeTrap && activeTrapDerived
+                        ? activeTrapDerived.dests
+                        : derived.dests
                   }
-                  lastMove={activeTrap ? undefined : lastMove}
+                  lastMove={
+                    sparringActive
+                      ? sparringLastMove
+                      : activeTrap
+                        ? undefined
+                        : lastMove
+                  }
                   inCheck={
-                    activeTrap && activeTrapDerived
-                      ? activeTrapDerived.inCheck
-                      : derived.inCheck
+                    sparringActive && sparringDerived
+                      ? sparringDerived.inCheck
+                      : activeTrap && activeTrapDerived
+                        ? activeTrapDerived.inCheck
+                        : derived.inCheck
                   }
                   theme={boardTheme}
                   autoShapes={autoShapes}
@@ -2129,7 +2370,58 @@ export default function OpeningTreePage() {
                     : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
                 }`}
               >
-                {activeTrap ? (
+                {sparringActive ? (
+                  <div
+                    data-testid="openings-maia-controls"
+                    className="rounded-xl border border-[#F59E0B]/40 bg-[#0F172A]/90 p-2.5 text-xs"
+                  >
+                    <p className="text-[11px] font-semibold text-[#F8FAFC]">
+                      {sparringStatusText || `Playing Maia (${maiaElo}) from leaf node.`}
+                    </p>
+                    {sparringTopLinesVisible && sparringDerived?.hintMove && (
+                      <p className="mt-1 font-mono text-[10px] text-emerald-300">
+                        Top Lines Hint: {formatFigurineSan(sparringDerived.hintMove.san)} ({sparringDerived.hintMove.uci})
+                      </p>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="openings-maia-hint-btn"
+                        aria-pressed={sparringTopLinesVisible}
+                        onClick={() => setSparringTopLinesVisible((v) => !v)}
+                        className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:bg-[#D97706]"
+                      >
+                        {sparringTopLinesVisible ? "Hide Top Lines Hint" : "Top Lines Hint"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlanModalOpen(true)}
+                        className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[10px] font-semibold text-[#FBBF24] hover:border-[#F59E0B]"
+                      >
+                        Middlegame Plan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleStartMaiaSparring}
+                        className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]"
+                      >
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="exit-maia-spar-btn"
+                        onClick={() => {
+                          setSparringActive(false);
+                          setSparringThinking(false);
+                          setSparringTopLinesVisible(false);
+                        }}
+                        className="ml-auto text-[10px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                      >
+                        Exit Spar
+                      </button>
+                    </div>
+                  </div>
+                ) : activeTrap ? (
                   <div
                     data-testid="trap-drill-controls"
                     className={`rounded-xl border p-3 text-xs ${
@@ -2479,18 +2771,57 @@ export default function OpeningTreePage() {
 
               {!activeTarget.isWarmupMode && (
                 <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">Spar Your Opening</h2>
-                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">Practice this line against the built-in engine in Analysis Studio.</p>
-                  <p className="mt-1.5 border-t border-[#334155] pt-1.5 text-xs tabular-nums text-[#CBD5E1]">
-                    Goal: test repertoire memory across {steps.length} plies against common deviations.
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                      Spar Your Opening
+                    </h2>
+                    <span className="rounded bg-[#0F172A] px-1.5 py-px font-mono text-[9px] font-bold text-[#FBBF24]">
+                      Maia ONNX
+                    </span>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-4 gap-1">
+                    {MAIA_ELO_TIERS.map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        data-testid={`openings-maia-elo-${tier}`}
+                        aria-pressed={maiaElo === tier}
+                        onClick={() => setMaiaElo(tier)}
+                        className={`rounded-md py-1 font-mono text-[10px] font-bold tabular-nums transition-colors ${
+                          maiaElo === tier
+                            ? "bg-[#F59E0B] text-[#0F172A]"
+                            : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B]/50"
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
-                    onClick={handleAnalyzeInStudio}
+                    data-testid="openings-spar-maia-btn"
+                    onClick={handleStartMaiaSparring}
                     className="mt-2 w-full rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
                   >
-                    Spar This Variation
+                    Spar vs. Maia {maiaElo}
                   </button>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="openings-middlegame-plan-btn"
+                      onClick={() => setPlanModalOpen(true)}
+                      className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2 py-1 text-[10px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                    >
+                      Middlegame Plan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSparInStudio}
+                      className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      Spar in Studio →
+                    </button>
+                  </div>
                 </section>
               )}
 
@@ -2779,6 +3110,37 @@ export default function OpeningTreePage() {
                 </div>
               </form>
             </section>
+          </div>
+        )}
+
+        {planModalOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/75 p-4 backdrop-blur-xs"
+            onClick={() => setPlanModalOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Structure-Linked Middlegame Plan"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88dvh] w-full max-w-3xl overflow-y-auto"
+            >
+              <MiddlegamePlanCard
+                plan={activeMiddlegamePlan}
+                onClose={() => setPlanModalOpen(false)}
+                onLoadDrillFen={(fen, title) => {
+                  setPlanModalOpen(false);
+                  setActiveTrap(null);
+                  setSparringFen(fen);
+                  setSparringLastMove(undefined);
+                  setSparringLastMoveInfo(null);
+                  setSparringMovesPlayed(0);
+                  setSparringStatusText(`Sparring "${title}" vs. Maia (${maiaElo}).`);
+                  setSparringActive(true);
+                  setSyncToken((t) => t + 1);
+                }}
+              />
+            </div>
           </div>
         )}
 

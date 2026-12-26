@@ -41,6 +41,14 @@ import {
   isRedundantEngineComment,
 } from "@/lib/chess/coachExplanation";
 import { resolveOpeningInfo } from "@/lib/chess/openingResolver";
+import { MiddlegamePlanCard } from "@/components/training/MiddlegamePlanCard";
+import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
+import {
+  MAIA_ELO_TIERS,
+  MaiaSparringClient,
+  type MaiaEloTier,
+  type MaiaMoveResult,
+} from "@/lib/chess/maiaSparring";
 import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
@@ -598,14 +606,30 @@ function resolveStudyChapterFromParams(
 function StudioContent({
   studyParam,
   chapterParam,
+  sparParam = null,
+  eloParam = null,
 }: {
   studyParam: string | null;
   chapterParam: string | null;
+  sparParam?: string | null;
+  eloParam?: string | null;
 }) {
   const isClient = useIsClient();
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
     useState<MobileInspectorTab>("coach");
+  const initialMaiaElo: MaiaEloTier = (() => {
+    const parsed = Number(eloParam);
+    return (MAIA_ELO_TIERS as readonly number[]).includes(parsed)
+      ? (parsed as MaiaEloTier)
+      : 1500;
+  })();
+  const [studioMaiaActive, setStudioMaiaActive] = useState(sparParam === "1");
+  const [studioMaiaElo, setStudioMaiaElo] = useState<MaiaEloTier>(initialMaiaElo);
+  const [studioMaiaThinking, setStudioMaiaThinking] = useState(false);
+  const [studioMaiaLastInfo, setStudioMaiaLastInfo] = useState<MaiaMoveResult | null>(null);
+  const [studioPlanModalOpen, setStudioPlanModalOpen] = useState(false);
+  const studioMaiaRef = useRef<MaiaSparringClient | null>(null);
   const [directLoadInput, setDirectLoadInput] = useState("");
   const [directLoadError, setDirectLoadError] = useState<string | null>(null);
   const [directLoadDrawerOpen, setDirectLoadDrawerOpen] = useState(false);
@@ -742,6 +766,31 @@ function StudioContent({
       }),
     [meta.eco, meta.openingName, timeline],
   );
+
+  const activeMiddlegamePlan = useMemo(
+    () =>
+      resolveMiddlegamePlan({
+        eco: resolvedOpening.eco || meta.eco,
+        openingName: resolvedOpening.name || meta.openingName,
+      }),
+    [meta.eco, meta.openingName, resolvedOpening.eco, resolvedOpening.name],
+  );
+
+  useEffect(() => {
+    return () => {
+      studioMaiaRef.current?.dispose();
+      studioMaiaRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!studioPlanModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setStudioPlanModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [studioPlanModalOpen]);
 
   const setTimeline = useCallback(
     (next: PlySnapshot[] | ((prev: PlySnapshot[]) => PlySnapshot[])) => {
@@ -1121,6 +1170,63 @@ function StudioContent({
     },
     [applyMove, currentSnap.fen],
   );
+
+  useEffect(() => {
+    if (!studioMaiaActive) return;
+    let cancelled = false;
+    try {
+      const board = new Chess(currentSnap.fen);
+      const turnColor: Color = board.turn() === "w" ? "white" : "black";
+      // Maia plays the opposite side from the board orientation
+      if (board.isGameOver() || turnColor === orientation) return;
+
+      const timer = window.setTimeout(async () => {
+        if (cancelled) return;
+        setStudioMaiaThinking(true);
+        try {
+          if (!studioMaiaRef.current) {
+            studioMaiaRef.current = new MaiaSparringClient(studioMaiaElo);
+            await studioMaiaRef.current.init(studioMaiaElo);
+          } else if (studioMaiaRef.current.getElo() !== studioMaiaElo) {
+            await studioMaiaRef.current.init(studioMaiaElo);
+          }
+          const topLines = (activeSfResult?.lines ?? [])
+            .filter((l) => Boolean(l.bestMoveUci) && typeof l.score.cp === "number")
+            .map((l) => ({
+              uci: l.bestMoveUci!,
+              cp: l.score.cp ?? 0,
+            }));
+          const reply = await studioMaiaRef.current.chooseMove(
+            currentSnap.fen,
+            topLines,
+          );
+          if (cancelled || !reply) return;
+          setStudioMaiaLastInfo(reply);
+          applyMove(
+            reply.from as Key,
+            reply.to as Key,
+            reply.promotion as "q" | "r" | "b" | "n" | undefined,
+          );
+        } finally {
+          if (!cancelled) setStudioMaiaThinking(false);
+        }
+      }, 360);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+      };
+    } catch {
+      return;
+    }
+  }, [
+    activeSfResult?.lines,
+    applyMove,
+    currentSnap.fen,
+    orientation,
+    studioMaiaActive,
+    studioMaiaElo,
+  ]);
 
   function handleDirectLoad(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -2037,6 +2143,53 @@ function StudioContent({
               </button>
             </div>
 
+            {/* Compact Maia ONNX Sparring Bar */}
+            <div
+              data-testid="studio-maia-bar"
+              className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1 text-[10px]"
+            >
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="studio-spar-maia-btn"
+                  aria-pressed={studioMaiaActive}
+                  onClick={() => setStudioMaiaActive((v) => !v)}
+                  className={`rounded-md px-2 py-0.5 font-bold transition-colors ${
+                    studioMaiaActive
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                  }`}
+                >
+                  {studioMaiaActive ? "Sparring Maia" : "Spar vs. Maia"}
+                </button>
+                <div className="inline-flex rounded-md border border-[#334155] bg-[#1E293B] p-0.5 font-mono font-bold tabular-nums">
+                  {MAIA_ELO_TIERS.map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setStudioMaiaElo(tier)}
+                      className={`rounded px-1.5 py-px transition-colors ${
+                        studioMaiaElo === tier
+                          ? "bg-[#F59E0B] text-[#0F172A]"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <span className="truncate font-mono text-[#CBD5E1]">
+                {studioMaiaActive
+                  ? studioMaiaThinking
+                    ? `Maia ${studioMaiaElo} thinking…`
+                    : studioMaiaLastInfo
+                      ? `Maia: ${studioMaiaLastInfo.san}`
+                      : "Your move"
+                  : "Top Lines assist ready"}
+              </span>
+            </div>
+
             <div className="flex flex-1 flex-col justify-center">
               <div
                 data-testid="studio-board-grid"
@@ -2938,6 +3091,14 @@ function StudioContent({
                 >
                   <span>Explore Opening →</span>
                 </Link>
+                <button
+                  type="button"
+                  data-testid="studio-middlegame-plan-btn"
+                  onClick={() => setStudioPlanModalOpen(true)}
+                  className="inline-flex items-center justify-between rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                >
+                  <span>Middlegame Plan &amp; 3 Drills →</span>
+                </button>
                 {sourceKind === "study" ? (
                   <Link
                     data-testid="studio-open-studies-link"
@@ -2967,6 +3128,40 @@ function StudioContent({
           </aside>
         </div>
 
+        {studioPlanModalOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/75 p-4 backdrop-blur-xs"
+            onClick={() => setStudioPlanModalOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Structure-Linked Middlegame Plan"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88dvh] w-full max-w-3xl overflow-y-auto"
+            >
+              <MiddlegamePlanCard
+                plan={activeMiddlegamePlan}
+                onClose={() => setStudioPlanModalOpen(false)}
+                onLoadDrillFen={(fen, title, side) => {
+                  try {
+                    const next = parseTextToTimeline(fen);
+                    setTimeline(next.timeline);
+                    setMeta({ ...next.meta, title });
+                    setOrientation(side);
+                    setCurrentPly(0);
+                    setSourceKind("scratchpad");
+                    setStudioPlanModalOpen(false);
+                    showToast(`Loaded "${title}" on board`);
+                  } catch {
+                    showToast("Could not load drill position");
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {toast && (
           <div
             role="status"
@@ -2984,12 +3179,16 @@ function StudioRouteShell() {
   const searchParams = useSearchParams();
   const studyParam = searchParams.get("study");
   const chapterParam = searchParams.get("chapter");
-  const routeKey = `${studyParam ?? ""}:${chapterParam ?? ""}`;
+  const sparParam = searchParams.get("spar");
+  const eloParam = searchParams.get("elo");
+  const routeKey = `${studyParam ?? ""}:${chapterParam ?? ""}:${sparParam ?? ""}:${eloParam ?? ""}`;
   return (
     <StudioContent
       key={routeKey}
       studyParam={studyParam}
       chapterParam={chapterParam}
+      sparParam={sparParam}
+      eloParam={eloParam}
     />
   );
 }
