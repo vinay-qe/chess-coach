@@ -58,6 +58,17 @@ import {
   computeBlunderPrevented,
   recordThreatLabSession,
 } from "@/lib/chess/threatLab";
+import { DeepCalculationEnduranceCard } from "@/components/training/DeepCalculationEnduranceCard";
+import {
+  ENDURANCE_CLOCK_SECONDS,
+  buildEndurancePuzzles,
+  detectCalculationCutoff,
+  evaluateCctSelection,
+  loadEnduranceRuns,
+  recordEnduranceRun,
+  summarizeEnduranceMetrics,
+  type EnduranceRunRecord,
+} from "@/lib/chess/enduranceMode";
 import {
   isAcceptedMistakeMove,
   resolveBestMove,
@@ -143,7 +154,9 @@ function MistakeQueueContent() {
   const [deficitOpen, setDeficitOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [avdOverlayOn, setAvdOverlayOn] = useState(false);
-  const [labModeOverride, setLabModeOverride] = useState<"quick" | "threat-lab" | undefined>(undefined);
+  const [labModeOverride, setLabModeOverride] = useState<
+    "quick" | "threat-lab" | "endurance" | undefined
+  >(undefined);
   const [threatLabStep, setThreatLabStep] = useState<ThreatLabStep>(1);
   const [firstInstinct, setFirstInstinct] = useState<{ uci: string; san: string } | null>(null);
   const [highlightedThreatSqs, setHighlightedThreatSqs] = useState<Key[]>([]);
@@ -153,6 +166,24 @@ function MistakeQueueContent() {
     finalSan: string;
     blunderPrevented: boolean;
   } | null>(null);
+  const endurancePuzzles = useMemo(() => buildEndurancePuzzles(), []);
+  const [enduranceIdx, setEnduranceIdx] = useState(0);
+  const [endurancePlyIdx, setEndurancePlyIdx] = useState(0);
+  const [enduranceSecondsLeft, setEnduranceSecondsLeft] = useState(
+    ENDURANCE_CLOCK_SECONDS,
+  );
+  const [enduranceStatus, setEnduranceStatus] = useState<
+    "running" | "wrong" | "solved" | "timeout"
+  >("running");
+  const [enduranceCctChecks, setEnduranceCctChecks] = useState<string[]>([]);
+  const [enduranceCctCaptures, setEnduranceCctCaptures] = useState<string[]>([]);
+  const [enduranceThreatScanned, setEnduranceThreatScanned] = useState(false);
+  const [enduranceCctUnlockedSec, setEnduranceCctUnlockedSec] = useState<
+    number | null
+  >(null);
+  const [enduranceRunsOverride, setEnduranceRunsOverride] = useState<
+    EnduranceRunRecord[] | null
+  >(null);
   const [syncToken, setSyncToken] = useState(0);
   const [rampDrillOverride, setRampDrillOverride] = useState<{
     anchorId: string;
@@ -207,8 +238,12 @@ function MistakeQueueContent() {
     const side: "white" | "black" | null =
       rawSide === "white" || rawSide === "black" ? rawSide : null;
     const rawMode = searchParams.get("mode");
-    const mode: "quick" | "threat-lab" =
-      rawMode === "threat-lab" ? "threat-lab" : "quick";
+    const mode: "quick" | "threat-lab" | "endurance" =
+      rawMode === "threat-lab"
+        ? "threat-lab"
+        : rawMode === "endurance"
+          ? "endurance"
+          : "quick";
     return {
       id: searchParams.get("id"),
       source,
@@ -665,10 +700,152 @@ function MistakeQueueContent() {
     [boardFen],
   );
 
+  const activeEndurancePuzzle =
+    endurancePuzzles[enduranceIdx % Math.max(1, endurancePuzzles.length)];
+
+  const enduranceCctEval = useMemo(
+    () =>
+      evaluateCctSelection(
+        activeEndurancePuzzle.cct,
+        enduranceCctChecks,
+        enduranceCctCaptures,
+        enduranceThreatScanned,
+      ),
+    [
+      activeEndurancePuzzle,
+      enduranceCctCaptures,
+      enduranceCctChecks,
+      enduranceThreatScanned,
+    ],
+  );
+
+  const enduranceRuns = useMemo(() => {
+    if (enduranceRunsOverride) return enduranceRunsOverride;
+    if (!isClient) return [];
+    return loadEnduranceRuns();
+  }, [enduranceRunsOverride, isClient]);
+
+  const enduranceMetrics = useMemo(
+    () => summarizeEnduranceMetrics(enduranceRuns),
+    [enduranceRuns],
+  );
+
+  const resetEndurancePuzzle = useCallback((nextIdx?: number) => {
+    if (typeof nextIdx === "number") {
+      setEnduranceIdx(nextIdx);
+    }
+    setEndurancePlyIdx(0);
+    setEnduranceSecondsLeft(ENDURANCE_CLOCK_SECONDS);
+    setEnduranceStatus("running");
+    setEnduranceCctChecks([]);
+    setEnduranceCctCaptures([]);
+    setEnduranceThreatScanned(false);
+    setEnduranceCctUnlockedSec(null);
+    setSyncToken((t) => t + 1);
+  }, []);
+
+  const enduranceBoardFen = useMemo(() => {
+    if (endurancePlyIdx >= activeEndurancePuzzle.steps.length) {
+      return (
+        activeEndurancePuzzle.steps[activeEndurancePuzzle.steps.length - 1]
+          ?.fenAfter ?? activeEndurancePuzzle.startFen
+      );
+    }
+    return (
+      activeEndurancePuzzle.steps[endurancePlyIdx]?.fenBefore ??
+      activeEndurancePuzzle.startFen
+    );
+  }, [activeEndurancePuzzle, endurancePlyIdx]);
+
+  const enduranceLastMove: [Key, Key] | undefined = useMemo(() => {
+    if (endurancePlyIdx <= 0) return undefined;
+    const prev = activeEndurancePuzzle.steps[endurancePlyIdx - 1];
+    if (!prev || prev.uci.length < 4) return undefined;
+    return [prev.uci.slice(0, 2) as Key, prev.uci.slice(2, 4) as Key];
+  }, [activeEndurancePuzzle, endurancePlyIdx]);
+
+  // 90s Endurance Countdown Clock
+  useEffect(() => {
+    if (labMode !== "endurance" || enduranceStatus !== "running") return;
+    const timer = window.setInterval(() => {
+      setEnduranceSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setEnduranceStatus("timeout");
+          const saved = recordEnduranceRun({
+            id: `end-${Date.now()}`,
+            puzzleId: activeEndurancePuzzle.id,
+            moveNumber: activeEndurancePuzzle.moveNumber,
+            isPostMove22: activeEndurancePuzzle.isPostMove22,
+            totalPlies: activeEndurancePuzzle.totalPlies,
+            pliesReached: endurancePlyIdx,
+            solved: false,
+            timedOut: true,
+            calculationCutoff: detectCalculationCutoff({
+              solved: false,
+              pliesReached: endurancePlyIdx,
+              timedOut: true,
+            }),
+            elapsedSec: ENDURANCE_CLOCK_SECONDS,
+            cctUnlockedSec: enduranceCctUnlockedSec,
+            recordedAt: new Date().toISOString(),
+          });
+          setEnduranceRunsOverride(saved);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeEndurancePuzzle,
+    enduranceCctUnlockedSec,
+    endurancePlyIdx,
+    enduranceStatus,
+    labMode,
+  ]);
+
+  // Auto-play opponent's forced reply inside Endurance sequences once CCT is unlocked
+  useEffect(() => {
+    if (
+      labMode !== "endurance" ||
+      enduranceStatus !== "running" ||
+      !enduranceCctEval.unlocked
+    ) {
+      return;
+    }
+    const step = activeEndurancePuzzle.steps[endurancePlyIdx];
+    if (!step || step.side === activeEndurancePuzzle.orientation) return;
+
+    const timer = window.setTimeout(() => {
+      setEndurancePlyIdx((prev) => prev + 1);
+      setSyncToken((t) => t + 1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeEndurancePuzzle,
+    enduranceCctEval.unlocked,
+    endurancePlyIdx,
+    enduranceStatus,
+    labMode,
+  ]);
+
   const threatLabLocked =
     labMode === "threat-lab" && threatLabStep < 6 && status !== "solved";
 
   const derived = useMemo(() => {
+    if (labMode === "endurance") {
+      const chess = new Chess(enduranceBoardFen);
+      const turnColor: Color = chess.turn() === "w" ? "white" : "black";
+      const unlockedAndMyTurn =
+        enduranceCctEval.unlocked &&
+        enduranceStatus === "running" &&
+        turnColor === activeEndurancePuzzle.orientation;
+      return {
+        turnColor,
+        inCheck: chess.inCheck(),
+        dests: unlockedAndMyTurn ? toDests(chess) : new Map<Key, Key[]>(),
+      };
+    }
     if (!boardFen) {
       return {
         turnColor: "white" as Color,
@@ -686,9 +863,19 @@ function MistakeQueueContent() {
           ? new Map<Key, Key[]>()
           : toDests(chess),
     };
-  }, [boardFen, status, threatLabLocked]);
+  }, [
+    activeEndurancePuzzle.orientation,
+    boardFen,
+    enduranceBoardFen,
+    enduranceCctEval.unlocked,
+    enduranceStatus,
+    labMode,
+    status,
+    threatLabLocked,
+  ]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
+    if (labMode === "endurance") return [];
     if (!activeBoardItem) return [];
     const shapes: DrawShape[] = [];
     if (avdOverlayOn && boardVision) {
@@ -801,6 +988,69 @@ function MistakeQueueContent() {
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
+      if (labMode === "endurance") {
+        if (!enduranceCctEval.unlocked || enduranceStatus !== "running") return;
+        const expected = activeEndurancePuzzle.steps[endurancePlyIdx];
+        if (!expected || expected.side !== activeEndurancePuzzle.orientation) {
+          return;
+        }
+        const uci = `${orig}${dest}`;
+        if (expected.uci.startsWith(uci)) {
+          const nextPly = endurancePlyIdx + 1;
+          setEndurancePlyIdx(nextPly);
+          setSyncToken((t) => t + 1);
+          if (nextPly >= activeEndurancePuzzle.steps.length) {
+            setEnduranceStatus("solved");
+            const elapsed = Math.max(
+              1,
+              ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+            );
+            const saved = recordEnduranceRun({
+              id: `end-${Date.now()}`,
+              puzzleId: activeEndurancePuzzle.id,
+              moveNumber: activeEndurancePuzzle.moveNumber,
+              isPostMove22: activeEndurancePuzzle.isPostMove22,
+              totalPlies: activeEndurancePuzzle.totalPlies,
+              pliesReached: nextPly,
+              solved: true,
+              timedOut: false,
+              calculationCutoff: false,
+              elapsedSec: elapsed,
+              cctUnlockedSec: enduranceCctUnlockedSec,
+              recordedAt: new Date().toISOString(),
+            });
+            setEnduranceRunsOverride(saved);
+          }
+          return;
+        }
+        setEnduranceStatus("wrong");
+        const elapsed = Math.max(
+          1,
+          ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+        );
+        const saved = recordEnduranceRun({
+          id: `end-${Date.now()}`,
+          puzzleId: activeEndurancePuzzle.id,
+          moveNumber: activeEndurancePuzzle.moveNumber,
+          isPostMove22: activeEndurancePuzzle.isPostMove22,
+          totalPlies: activeEndurancePuzzle.totalPlies,
+          pliesReached: endurancePlyIdx,
+          solved: false,
+          timedOut: false,
+          calculationCutoff: detectCalculationCutoff({
+            solved: false,
+            pliesReached: endurancePlyIdx,
+            timedOut: false,
+          }),
+          elapsedSec: elapsed,
+          cctUnlockedSec: enduranceCctUnlockedSec,
+          recordedAt: new Date().toISOString(),
+        });
+        setEnduranceRunsOverride(saved);
+        setSyncToken((t) => t + 1);
+        return;
+      }
+
       if (!current || !activeBoardItem || threatLabLocked) return;
       const accepted = isAcceptedMistakeMove(activeBoardItem, orig, dest);
       if (accepted) {
@@ -878,6 +1128,12 @@ function MistakeQueueContent() {
       firstInstinct,
       labMode,
       penalizedMissKeys,
+      activeEndurancePuzzle,
+      enduranceCctEval.unlocked,
+      enduranceCctUnlockedSec,
+      endurancePlyIdx,
+      enduranceSecondsLeft,
+      enduranceStatus,
       threatLabLocked,
     ],
   );
@@ -1053,18 +1309,35 @@ function MistakeQueueContent() {
                 >
                   <div className="relative">
                     <ChessgroundBoard
-                      fen={boardFen ?? (activeBoardItem ?? current).fen}
-                      orientation={(activeBoardItem ?? current).sideToMove}
+                      key={
+                        labMode === "endurance"
+                          ? `endurance:${activeEndurancePuzzle.id}`
+                          : undefined
+                      }
+                      fen={
+                        labMode === "endurance"
+                          ? enduranceBoardFen
+                          : (boardFen ?? (activeBoardItem ?? current).fen)
+                      }
+                      orientation={
+                        labMode === "endurance"
+                          ? activeEndurancePuzzle.orientation
+                          : (activeBoardItem ?? current).sideToMove
+                      }
                       turnColor={derived.turnColor}
                       dests={derived.dests}
-                      lastMove={solutionLastMove}
+                      lastMove={
+                        labMode === "endurance"
+                          ? enduranceLastMove
+                          : solutionLastMove
+                      }
                       inCheck={derived.inCheck}
                       theme={theme}
                       autoShapes={autoShapes}
                       syncToken={syncToken}
                       onMove={handleMove}
                     />
-                    {avdOverlayOn && boardVision && (
+                    {labMode !== "endurance" && avdOverlayOn && boardVision && (
                       <AttackersDefendersOverlay
                         vision={boardVision}
                         orientation={(activeBoardItem ?? current).sideToMove}
@@ -1074,32 +1347,49 @@ function MistakeQueueContent() {
                 </div>
 
                 {/* Attackers vs. Defenders Board Vision Toggle */}
-                <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
-                  <button
-                    id="avd-overlay-toggle"
-                    type="button"
-                    aria-pressed={avdOverlayOn}
-                    onClick={() => setAvdOverlayOn((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-                      avdOverlayOn
-                        ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                        : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
-                    }`}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-                    <span>Attackers vs. Defenders</span>
-                  </button>
-                  {avdOverlayOn && (
-                    <div className="flex items-center gap-1.5 text-[9px] font-semibold">
-                      <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>
-                      <span className="rounded bg-rose-600 px-1 py-px text-white">PIN</span>
-                      <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
-                    </div>
-                  )}
-                </div>
+                {labMode !== "endurance" && (
+                  <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                    <button
+                      id="avd-overlay-toggle"
+                      type="button"
+                      aria-pressed={avdOverlayOn}
+                      onClick={() => setAvdOverlayOn((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                        avdOverlayOn
+                          ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
+                      }`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                      <span>Attackers vs. Defenders</span>
+                    </button>
+                    {avdOverlayOn && (
+                      <div className="flex items-center gap-1.5 text-[9px] font-semibold">
+                        <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>
+                        <span className="rounded bg-rose-600 px-1 py-px text-white">PIN</span>
+                        <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Board Action Buttons */}
-                {status === "solved" ? (
+                {labMode === "endurance" ? (
+                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                    <SlateButton onClick={() => resetEndurancePuzzle()}>
+                      Reset 90s Clock
+                    </SlateButton>
+                    <GoldButton
+                      onClick={() =>
+                        resetEndurancePuzzle(
+                          (enduranceIdx + 1) % endurancePuzzles.length,
+                        )
+                      }
+                    >
+                      Next Puzzle →
+                    </GoldButton>
+                  </div>
+                ) : status === "solved" ? (
                   <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
                     <GoldButton
                       data-testid="board-next-unsolved-btn"
@@ -1349,8 +1639,8 @@ function MistakeQueueContent() {
                   )}
               </div>
 
-              {/* Drill Mode Switcher: Quick Solve vs Threat Lab (6-Step Anti-Hope Loop) */}
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold">
+              {/* Drill Mode Switcher: Quick Solve vs Threat Lab vs Endurance 90s */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold">
                 <button
                   type="button"
                   data-testid="mode-quick-solve-btn"
@@ -1383,11 +1673,103 @@ function MistakeQueueContent() {
                       : "text-[#FBBF24] hover:bg-[#1E293B]"
                   }`}
                 >
-                  Threat Lab (6-Step)
+                  Threat Lab
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-endurance-btn"
+                  aria-pressed={labMode === "endurance"}
+                  onClick={() => {
+                    setLabModeOverride("endurance");
+                    setHighlightedThreatSqs([]);
+                    resetEndurancePuzzle();
+                  }}
+                  className={`whitespace-nowrap rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    labMode === "endurance"
+                      ? "bg-[#F59E0B] font-bold text-[#0F172A]"
+                      : "text-[#FBBF24] hover:bg-[#1E293B]"
+                  }`}
+                >
+                  Endurance 90s
                 </button>
               </div>
 
-              {labMode === "threat-lab" && boardVision ? (
+              {labMode === "endurance" ? (
+                <DeepCalculationEnduranceCard
+                  puzzle={activeEndurancePuzzle}
+                  puzzleIndex={enduranceIdx % endurancePuzzles.length}
+                  totalPuzzles={endurancePuzzles.length}
+                  plyIndex={endurancePlyIdx}
+                  secondsLeft={enduranceSecondsLeft}
+                  status={enduranceStatus}
+                  selectedChecks={enduranceCctChecks}
+                  selectedCaptures={enduranceCctCaptures}
+                  threatScanned={enduranceThreatScanned}
+                  cctEval={enduranceCctEval}
+                  metrics={enduranceMetrics}
+                  onToggleCheck={(san) => {
+                    const next = enduranceCctChecks.includes(san)
+                      ? enduranceCctChecks.filter((x) => x !== san)
+                      : [...enduranceCctChecks, san];
+                    setEnduranceCctChecks(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        next,
+                        enduranceCctCaptures,
+                        enduranceThreatScanned,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onToggleCapture={(san) => {
+                    const next = enduranceCctCaptures.includes(san)
+                      ? enduranceCctCaptures.filter((x) => x !== san)
+                      : [...enduranceCctCaptures, san];
+                    setEnduranceCctCaptures(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        enduranceCctChecks,
+                        next,
+                        enduranceThreatScanned,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onToggleThreatScanned={() => {
+                    const next = !enduranceThreatScanned;
+                    setEnduranceThreatScanned(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        enduranceCctChecks,
+                        enduranceCctCaptures,
+                        next,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onRetry={() => resetEndurancePuzzle()}
+                  onNext={() =>
+                    resetEndurancePuzzle(
+                      (enduranceIdx + 1) % endurancePuzzles.length,
+                    )
+                  }
+                />
+              ) : labMode === "threat-lab" && boardVision ? (
                 <ThreatLabDrill
                   key={(activeBoardItem ?? current).id}
                   item={activeBoardItem ?? current}
