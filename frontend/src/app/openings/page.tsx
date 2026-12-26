@@ -2752,19 +2752,27 @@ export default function OpeningTreePage() {
                 >
                   Start Memory Drill ({dueCount} due)
                 </button>
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <div className="mt-1.5 grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     onClick={() => setQuickWarmupOpen(true)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1.5 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-1.5 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                   >
-                    ⚡ Quick Warm-Up
+                    ⚡ Warm-Up
                   </button>
                   <Link
                     href="/studies"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1.5 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                   >
-                    Lichess Studies →
+                    Studies →
+                  </Link>
+                  <Link
+                    href="/learn?tab=endgame"
+                    data-testid="openings-endgame-lab-link"
+                    title="Open Endgame Conversion Lab"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1.5 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                  >
+                    Endgame →
                   </Link>
                 </div>
               </section>
