@@ -1766,6 +1766,7 @@ const USER_SESSION_LOCAL_KEYS = [
   LICHESS_COOLDOWN_KEY,
   WASM_EXTRACTED_MISTAKES_KEY,
   "vyuham_motif_elo_v1",
+  "vyuham_personal_trap_vault_v1",
   "vyuham.shellProfile.v1",
   "vyuham_sync_health_v1",
   "vyuham_sync_status_v1",

@@ -17,9 +17,11 @@ import {
   type WarmupSpec,
 } from "@/lib/chess/warmupParser";
 import {
+  MISTAKES_EVENT,
   OPENINGS_EVENT,
   SMART_MEMORY_REVIEW_TOOLTIP,
   SYNC_EVENT,
+  getMistakeQueue,
   getOpeningStageMeta,
   loadConfiguredOpeningKeys,
   loadOpeningMastery,
@@ -31,6 +33,22 @@ import {
   writeOpeningProgressMap,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
+import { TrapVaultPanel } from "@/components/training/TrapVaultPanel";
+import {
+  TRAP_ARCHETYPE_META,
+  TRAP_VAULT_EVENT,
+  buildStarterOpeningTraps,
+  createEmptyTrapVaultStore,
+  extractPersonalTrapsFromMistakes,
+  getStructureLinkedModelGames,
+  loadPersonalTrapVault,
+  recordTrapSm2Drill,
+  savePersonalTrapVault,
+  selectWeeklyTrapDrill,
+  type ModelGameRecord,
+  type PersonalTrapRecord,
+  type PersonalTrapVaultStore,
+} from "@/lib/chess/trapVault";
 import {
   flushPendingOpeningSync,
   hydrateOpeningsFromOfflineAndCloud,
@@ -138,6 +156,16 @@ export default function OpeningTreePage() {
   >("all");
   const [colorFilter, setColorFilter] = useState<"all" | "white" | "black">("all");
   const [treeSearch, setTreeSearch] = useState("");
+  const [leftTab, setLeftTab] = useState<"gates" | "traps">("gates");
+  const [trapVaultStoreOverride, setTrapVaultStore] =
+    useState<PersonalTrapVaultStore | null>(null);
+  const [mistakesTick, setMistakesTick] = useState(0);
+  const [activeTrap, setActiveTrap] = useState<PersonalTrapRecord | null>(null);
+  const [trapDrillStatus, setTrapDrillStatus] = useState<
+    "idle" | "wrong" | "passed"
+  >("idle");
+  const [trapHintVisible, setTrapHintVisible] = useState(false);
+  const [trapMissedOnce, setTrapMissedOnce] = useState(false);
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpecOverride, setWarmupSpec] = useState<WarmupSpec | null | undefined>(
@@ -436,7 +464,17 @@ export default function OpeningTreePage() {
         ),
       );
       setConfiguredKeys(loadConfiguredOpeningKeys());
+      setMistakesTick((t) => t + 1);
+      setTrapVaultStore(loadPersonalTrapVault());
       applySearchParams(fresh, true);
+    };
+
+    const onMistakesUpdate = () => {
+      setMistakesTick((t) => t + 1);
+    };
+
+    const onTrapVaultUpdate = () => {
+      setTrapVaultStore(loadPersonalTrapVault());
     };
 
     const onOnline = () => {
@@ -455,6 +493,8 @@ export default function OpeningTreePage() {
 
     window.addEventListener(SYNC_EVENT, onExternalUpdate);
     window.addEventListener(OPENINGS_EVENT, onExternalUpdate);
+    window.addEventListener(MISTAKES_EVENT, onMistakesUpdate);
+    window.addEventListener(TRAP_VAULT_EVENT, onTrapVaultUpdate);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
@@ -462,6 +502,8 @@ export default function OpeningTreePage() {
       cancelled = true;
       window.removeEventListener(SYNC_EVENT, onExternalUpdate);
       window.removeEventListener(OPENINGS_EVENT, onExternalUpdate);
+      window.removeEventListener(MISTAKES_EVENT, onMistakesUpdate);
+      window.removeEventListener(TRAP_VAULT_EVENT, onTrapVaultUpdate);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -681,12 +723,88 @@ export default function OpeningTreePage() {
     };
   }, [currentFen, isCompleted, userColor]);
 
+  const trapVaultStore = useMemo<PersonalTrapVaultStore>(() => {
+    if (trapVaultStoreOverride) return trapVaultStoreOverride;
+    if (!isClient) return createEmptyTrapVaultStore();
+    return loadPersonalTrapVault();
+  }, [isClient, trapVaultStoreOverride]);
+
+  const trapVaultData = useMemo(() => {
+    if (!isClient) {
+      return {
+        personalTraps: [] as PersonalTrapRecord[],
+        displayedTraps: [] as PersonalTrapRecord[],
+      };
+    }
+    void mistakesTick;
+    const queue = getMistakeQueue({ onlyMine: true, impactGatedOnly: false });
+    const personal = extractPersonalTrapsFromMistakes(
+      queue,
+      allCanonicalOptions.length > 0 ? allCanonicalOptions : nodes,
+      trapVaultStore,
+    );
+    const displayed =
+      personal.length > 0
+        ? personal
+        : buildStarterOpeningTraps(nodes, trapVaultStore, undefined, 3);
+    return {
+      personalTraps: personal,
+      displayedTraps: displayed,
+    };
+  }, [allCanonicalOptions, isClient, mistakesTick, nodes, trapVaultStore]);
+
+  const weeklyTrapSelection = useMemo(() => {
+    if (!isClient) {
+      return {
+        trap: null,
+        completedThisWeek: false,
+        nextEligibleAt: null,
+        daysUntilNext: 0,
+      };
+    }
+    return selectWeeklyTrapDrill(trapVaultData.displayedTraps, trapVaultStore);
+  }, [isClient, trapVaultData.displayedTraps, trapVaultStore]);
+
+  const structureModelGames = useMemo(
+    () => getStructureLinkedModelGames(nodes, 3),
+    [nodes],
+  );
+
+  const activeTrapDerived = useMemo(() => {
+    if (!activeTrap) return null;
+    try {
+      const chess = new Chess(activeTrap.fen);
+      let boardFen = activeTrap.fen;
+      if (trapDrillStatus === "passed" && activeTrap.safeResponseUci.length >= 4) {
+        const after = new Chess(activeTrap.fen);
+        after.move({
+          from: activeTrap.safeResponseUci.slice(0, 2),
+          to: activeTrap.safeResponseUci.slice(2, 4),
+          promotion: activeTrap.safeResponseUci[4] as "q" | "r" | "b" | "n" | undefined,
+        });
+        boardFen = after.fen();
+      }
+      const turnColor: Color = chess.turn() === "w" ? "white" : "black";
+      return {
+        fen: boardFen,
+        turnColor,
+        inCheck: chess.inCheck(),
+        dests:
+          trapDrillStatus === "passed"
+            ? new Map<Key, Key[]>()
+            : toDests(chess),
+      };
+    } catch {
+      return null;
+    }
+  }, [activeTrap, trapDrillStatus]);
+
   // Start response timer whenever it becomes the player's turn on a new ply
   useEffect(() => {
-    if (derived.isUsersTurn && !isCompleted) {
+    if (!activeTrap && derived.isUsersTurn && !isCompleted) {
       turnStartedAtRef.current = Date.now();
     }
-  }, [derived.isUsersTurn, isCompleted, stepIdx, activeTarget?.id]);
+  }, [activeTrap, derived.isUsersTurn, isCompleted, stepIdx, activeTarget?.id]);
 
   const finalizeDrill = useCallback(
     (hits: number, target: ActiveDrillTarget) => {
@@ -776,7 +894,7 @@ export default function OpeningTreePage() {
 
   // Auto-play opponent's book replies
   useEffect(() => {
-    if (!activeTarget || isCompleted || derived.isUsersTurn) return;
+    if (activeTrap || !activeTarget || isCompleted || derived.isUsersTurn) return;
     const oppStep = steps[stepIdx];
     if (!oppStep) return;
 
@@ -797,6 +915,7 @@ export default function OpeningTreePage() {
 
     return () => window.clearTimeout(timer);
   }, [
+    activeTrap,
     activeTarget,
     derived.isUsersTurn,
     finalizeDrill,
@@ -807,12 +926,63 @@ export default function OpeningTreePage() {
   ]);
 
   const autoShapes: DrawShape[] = useMemo(() => {
+    if (activeTrap) {
+      const shapes: DrawShape[] = [];
+      if (trapDrillStatus !== "passed" && activeTrap.playedUci.length >= 4) {
+        shapes.push({
+          orig: activeTrap.playedUci.slice(0, 2) as Key,
+          dest: activeTrap.playedUci.slice(2, 4) as Key,
+          brush: "red",
+        });
+      }
+      if (
+        (trapHintVisible || trapDrillStatus === "passed") &&
+        activeTrap.safeResponseUci.length >= 4
+      ) {
+        shapes.push({
+          orig: activeTrap.safeResponseUci.slice(0, 2) as Key,
+          dest: activeTrap.safeResponseUci.slice(2, 4) as Key,
+          brush: "green",
+        });
+      }
+      return shapes;
+    }
     if (!hintMove || isCompleted) return [];
     return [{ orig: hintMove.orig, dest: hintMove.dest, brush: "green" }];
-  }, [hintMove, isCompleted]);
+  }, [activeTrap, hintMove, isCompleted, trapDrillStatus, trapHintVisible]);
 
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
+      if (activeTrap) {
+        if (trapDrillStatus === "passed") return;
+        const uci = `${orig}${dest}`;
+        if (
+          activeTrap.safeResponseUci &&
+          activeTrap.safeResponseUci.startsWith(uci)
+        ) {
+          const accuracy = trapMissedOnce || trapHintVisible ? 75 : 100;
+          const { nextStore, nextSm2 } = recordTrapSm2Drill(
+            trapVaultStore,
+            activeTrap,
+            accuracy,
+          );
+          savePersonalTrapVault(nextStore);
+          setTrapVaultStore(nextStore);
+          setTrapDrillStatus("passed");
+          setTrapHintVisible(true);
+          showGreenToast(
+            `Trap neutralized — next SM-2 check in ${nextSm2.intervalDays} ${
+              nextSm2.intervalDays === 1 ? "day" : "days"
+            }`,
+          );
+        } else {
+          setTrapDrillStatus("wrong");
+          setTrapMissedOnce(true);
+          setSyncToken((t) => t + 1);
+        }
+        return;
+      }
+
       if (!activeTarget || isCompleted || !derived.isUsersTurn) return;
       const expected = steps[stepIdx];
       if (!expected) return;
@@ -924,14 +1094,20 @@ export default function OpeningTreePage() {
       }
     },
     [
+      activeTrap,
       activeTarget,
       derived.isUsersTurn,
       finalizeDrill,
       firstTryHits,
       isCompleted,
+      showGreenToast,
       stepIdx,
       stepMissed,
       steps,
+      trapDrillStatus,
+      trapHintVisible,
+      trapMissedOnce,
+      trapVaultStore,
     ],
   );
 
@@ -1046,6 +1222,47 @@ export default function OpeningTreePage() {
     });
     router.push("/studio");
   };
+
+  const handleDrillTrap = useCallback((trap: PersonalTrapRecord) => {
+    setWarmupSpec(null);
+    setWarmupError(null);
+    setActiveTrap(trap);
+    setTrapDrillStatus("idle");
+    setTrapHintVisible(false);
+    setTrapMissedOnce(false);
+    setLeftTab("traps");
+    setSyncToken((t) => t + 1);
+  }, []);
+
+  const handleAnalyzeTrapInStudio = useCallback(
+    (trap: PersonalTrapRecord) => {
+      setStudioHandoff({
+        pgn: trap.pgnForStudio,
+        title: `Trap · ${trap.eco} ${trap.openingName}`,
+        eco: trap.eco,
+        openingName: trap.openingName,
+        orientation: trap.sideToMove,
+        source: "opening",
+      });
+      router.push("/studio");
+    },
+    [router],
+  );
+
+  const handleAnalyzeModelGameInStudio = useCallback(
+    (game: ModelGameRecord) => {
+      setStudioHandoff({
+        pgn: game.pgn,
+        title: `${game.eco} · ${game.title}`,
+        eco: game.eco,
+        openingName: game.title,
+        orientation: game.orientation,
+        source: "opening",
+      });
+      router.push("/studio");
+    },
+    [router],
+  );
 
   const handleManualSync = async () => {
     if (syncingNow) return;
@@ -1364,49 +1581,91 @@ export default function OpeningTreePage() {
             <section className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden">
               <div className="shrink-0 space-y-2 pb-2.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
-                    Repertoire Gates ({filteredSortedNodes.length})
-                  </h2>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div
+                    role="tablist"
+                    aria-label="Opening workspace views"
+                    className="inline-flex min-w-0 items-center rounded-lg border border-[#334155] bg-[#0F172A]/85 p-0.5 text-[10px] font-bold"
+                  >
                     <button
-                      id="open-focus-modal-btn"
                       type="button"
-                      onClick={() => setFocusDrawerOpen(true)}
-                      title="Configure your 2–4 Active Focus openings"
-                      className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                      role="tab"
+                      aria-selected={leftTab === "gates"}
+                      data-testid="openings-tab-gates"
+                      onClick={() => setLeftTab("gates")}
+                      className={`shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 transition-colors ${
+                        leftTab === "gates"
+                          ? "bg-[#1E293B] text-[#F8FAFC] shadow-2xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      }`}
                     >
-                      Focus ({nodes.filter((n) => n.canonicalSource !== "warmup").length})
+                      Gates ({filteredSortedNodes.length})
                     </button>
-                    {nodes.length > 1 && (
-                      <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={leftTab === "traps"}
+                      data-testid="openings-tab-traps"
+                      onClick={() => setLeftTab("traps")}
+                      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition-colors ${
+                        leftTab === "traps"
+                          ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      {!weeklyTrapSelection.completedThisWeek &&
+                        trapVaultData.displayedTraps.length > 0 && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      <span>My Trap List ({trapVaultData.displayedTraps.length})</span>
+                    </button>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {leftTab === "gates" && (
+                      <>
                         <button
+                          id="open-focus-modal-btn"
                           type="button"
-                          onClick={() => setSortMode("due")}
-                          className={`rounded-md px-1.5 py-0.5 transition-colors ${
-                            sortMode === "due"
-                              ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
-                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                          }`}
+                          onClick={() => setFocusDrawerOpen(true)}
+                          title="Configure your 2–4 Active Focus openings"
+                          className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                         >
-                          Due
+                          Focus ({nodes.filter((n) => n.canonicalSource !== "warmup").length})
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setSortMode("gate")}
-                          className={`rounded-md px-1.5 py-0.5 transition-colors ${
-                            sortMode === "gate"
-                              ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
-                              : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                          }`}
-                        >
-                          Stage
-                        </button>
-                      </div>
+                        {nodes.length > 1 && (
+                          <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[10px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setSortMode("due")}
+                              className={`rounded-md px-1.5 py-0.5 transition-colors ${
+                                sortMode === "due"
+                                  ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                                  : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                              }`}
+                            >
+                              Due
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSortMode("gate")}
+                              className={`rounded-md px-1.5 py-0.5 transition-colors ${
+                                sortMode === "gate"
+                                  ? "bg-[#1E293B] text-[#FBBF24] shadow-2xs"
+                                  : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                              }`}
+                            >
+                              Stage
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
 
-                {nodes.length > 0 && (
+                {leftTab === "gates" && nodes.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5">
                       <input
@@ -1471,10 +1730,22 @@ export default function OpeningTreePage() {
                 )}
               </div>
 
-              <div
-                data-testid="repertoire-gates-scroll"
-                className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1.5"
-              >
+              {leftTab === "traps" ? (
+                <TrapVaultPanel
+                  traps={trapVaultData.displayedTraps}
+                  personalTrapCount={trapVaultData.personalTraps.length}
+                  weeklySelection={weeklyTrapSelection}
+                  modelGames={structureModelGames}
+                  activeTrapKey={activeTrap?.trapKey ?? null}
+                  onDrillTrap={handleDrillTrap}
+                  onAnalyzeTrapInStudio={handleAnalyzeTrapInStudio}
+                  onAnalyzeModelGameInStudio={handleAnalyzeModelGameInStudio}
+                />
+              ) : (
+                <div
+                  data-testid="repertoire-gates-scroll"
+                  className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1.5"
+                >
                 {filteredSortedNodes.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[#334155] p-4 text-center text-xs text-[#94A3B8]">
                     <p>
@@ -1685,6 +1956,7 @@ export default function OpeningTreePage() {
                   })
                 )}
               </div>
+              )}
             </section>
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
@@ -1714,77 +1986,102 @@ export default function OpeningTreePage() {
                 </div>
               )}
 
-              <div
-                className={`mx-auto mb-2 w-full max-w-[540px] shrink-0 ${
-                  warmupSpec || warmupError
-                    ? "xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
-                    : "xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
-                }`}
-              >
-                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
-                  <span className="min-w-0 truncate text-[#E2E8F0]">
-                    {activeTarget.eco} · {activeTarget.name}
-                  </span>
-                  <span className="shrink-0 font-mono tabular-nums text-[#FBBF24]">
-                    {stepIdx} / {steps.length} plies ({progressPct}%)
-                  </span>
+              {activeTrap && activeTrapDerived ? (
+                <div
+                  data-testid="trap-drill-header"
+                  className="mx-auto mb-2 w-full max-w-[540px] shrink-0 xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span className="min-w-0 truncate text-[#F8FAFC]">
+                      Trap Drill · {activeTrap.eco} {activeTrap.openingName}
+                    </span>
+                    <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                      {TRAP_ARCHETYPE_META[activeTrap.archetype].shortLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                    <span>
+                      Move {activeTrap.moveNumber} ·{" "}
+                      {activeTrap.sideToMove === "white" ? "White" : "Black"} to move
+                    </span>
+                    <span className="font-mono text-rose-300">
+                      Red arrow = avoid {activeTrap.playedSan}
+                    </span>
+                  </div>
                 </div>
-                {!activeTarget.isWarmupMode && activeTarget.gateProgress && (() => {
-                  const ds = deriveGateState(activeTarget);
-                  return (
-                    <>
-                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                        {ds.tabs.map((tab) => {
-                          const unlocked = tab.status !== "locked";
-                          const isCurrent = (activeTarget.gate ?? 1) === tab.gate;
-                          return (
-                            <button
-                              key={tab.gate}
-                              type="button"
-                              aria-disabled={!unlocked}
-                              title={unlocked ? `Drill ${tab.longLabel}` : tab.lockReason}
-                              onClick={() => {
-                                if (!unlocked || isCurrent) return;
-                                setSelectedGate(tab.gate);
-                                resetDrillCounters(
-                                  `${activeTarget.eco} ${activeTarget.name}`,
-                                  activeTarget.color,
-                                );
-                              }}
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
-                                isCurrent
-                                  ? "bg-[#F59E0B] text-[#0F172A] shadow-2xs"
-                                  : unlocked
-                                    ? "border border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
-                                    : "cursor-not-allowed border border-[#334155] bg-[#0F172A] text-[#64748B]"
-                              }`}
-                            >
-                              {unlocked ? "" : "🔒 "}
-                              {tab.longLabel}
-                            </button>
-                          );
-                        })}
-                        {ds.isGold && (
-                          <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                            ★ Tournament Gold
-                          </span>
+              ) : (
+                <div
+                  className={`mx-auto mb-2 w-full max-w-[540px] shrink-0 ${
+                    warmupSpec || warmupError
+                      ? "xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
+                      : "xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span className="min-w-0 truncate text-[#E2E8F0]">
+                      {activeTarget.eco} · {activeTarget.name}
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums text-[#FBBF24]">
+                      {stepIdx} / {steps.length} plies ({progressPct}%)
+                    </span>
+                  </div>
+                  {!activeTarget.isWarmupMode && activeTarget.gateProgress && (() => {
+                    const ds = deriveGateState(activeTarget);
+                    return (
+                      <>
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                          {ds.tabs.map((tab) => {
+                            const unlocked = tab.status !== "locked";
+                            const isCurrent = (activeTarget.gate ?? 1) === tab.gate;
+                            return (
+                              <button
+                                key={tab.gate}
+                                type="button"
+                                aria-disabled={!unlocked}
+                                title={unlocked ? `Drill ${tab.longLabel}` : tab.lockReason}
+                                onClick={() => {
+                                  if (!unlocked || isCurrent) return;
+                                  setSelectedGate(tab.gate);
+                                  resetDrillCounters(
+                                    `${activeTarget.eco} ${activeTarget.name}`,
+                                    activeTarget.color,
+                                  );
+                                }}
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                  isCurrent
+                                    ? "bg-[#F59E0B] text-[#0F172A] shadow-2xs"
+                                    : unlocked
+                                      ? "border border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                      : "cursor-not-allowed border border-[#334155] bg-[#0F172A] text-[#64748B]"
+                                }`}
+                              >
+                                {unlocked ? "" : "🔒 "}
+                                {tab.longLabel}
+                              </button>
+                            );
+                          })}
+                          {ds.isGold && (
+                            <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                              ★ Tournament Gold
+                            </span>
+                          )}
+                        </div>
+                        {ds.nextLockReason && (
+                          <p className="mb-1.5 truncate text-[11px] text-[#94A3B8]" title={ds.nextLockReason} data-testid="gate-lock-reason">
+                            🔒 {ds.nextLockReason}
+                          </p>
                         )}
-                      </div>
-                      {ds.nextLockReason && (
-                        <p className="mb-1.5 truncate text-[11px] text-[#94A3B8]" title={ds.nextLockReason} data-testid="gate-lock-reason">
-                          🔒 {ds.nextLockReason}
-                        </p>
-                      )}
-                    </>
-                  );
-                })()}
-                <div className="h-1 w-full overflow-hidden rounded-full bg-[#0F172A]">
-                  <div
-                    className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
-                    style={{ width: `${progressPct}%` }}
-                  />
+                      </>
+                    );
+                  })()}
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                    <div
+                      className="h-full rounded-full bg-[#F59E0B] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div
                 data-testid="openings-board-wrap"
@@ -1795,13 +2092,29 @@ export default function OpeningTreePage() {
                 }`}
               >
                 <ChessgroundBoard
-                  key={`${activeTarget.id}:g${activeTarget.gate ?? 1}`}
-                  fen={currentFen}
-                  orientation={activeTarget.color}
-                  turnColor={derived.turnColor}
-                  dests={derived.dests}
-                  lastMove={lastMove}
-                  inCheck={derived.inCheck}
+                  key={
+                    activeTrap
+                      ? `trap:${activeTrap.trapKey}`
+                      : `${activeTarget.id}:g${activeTarget.gate ?? 1}`
+                  }
+                  fen={activeTrap && activeTrapDerived ? activeTrapDerived.fen : currentFen}
+                  orientation={activeTrap ? activeTrap.sideToMove : activeTarget.color}
+                  turnColor={
+                    activeTrap && activeTrapDerived
+                      ? activeTrapDerived.turnColor
+                      : derived.turnColor
+                  }
+                  dests={
+                    activeTrap && activeTrapDerived
+                      ? activeTrapDerived.dests
+                      : derived.dests
+                  }
+                  lastMove={activeTrap ? undefined : lastMove}
+                  inCheck={
+                    activeTrap && activeTrapDerived
+                      ? activeTrapDerived.inCheck
+                      : derived.inCheck
+                  }
                   theme={boardTheme}
                   autoShapes={autoShapes}
                   syncToken={syncToken}
@@ -1816,7 +2129,63 @@ export default function OpeningTreePage() {
                     : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
                 }`}
               >
-                {isCompleted ? (
+                {activeTrap ? (
+                  <div
+                    data-testid="trap-drill-controls"
+                    className={`rounded-xl border p-3 text-xs ${
+                      trapDrillStatus === "passed"
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-100"
+                        : trapDrillStatus === "wrong"
+                          ? "border-rose-500/45 bg-rose-950/35 text-rose-100"
+                          : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F8FAFC]"
+                    }`}
+                  >
+                    <p className="font-bold">
+                      {trapDrillStatus === "passed"
+                        ? `✓ Trap neutralized! ${activeTrap.safeCanonicalResponse} is the safe reply.`
+                        : trapDrillStatus === "wrong"
+                          ? `Not the safest reply — run the 10-Second Scan or click Hint.`
+                          : `Find the safe reply instead of ${activeTrap.playedSan}.`}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-snug text-[#CBD5E1]">
+                      {activeTrap.dangerSignalMissed}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {trapDrillStatus !== "passed" && (
+                        <button
+                          type="button"
+                          data-testid="trap-hint-btn"
+                          onClick={() => setTrapHintVisible(true)}
+                          className="rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                        >
+                          {trapHintVisible
+                            ? `Hint: ${activeTrap.safeCanonicalResponse}`
+                            : "Show Safe Move Hint"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleAnalyzeTrapInStudio(activeTrap)}
+                        className="rounded-lg bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] hover:bg-[#D97706]"
+                      >
+                        Analyze in Studio →
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="exit-trap-drill-btn"
+                        onClick={() => {
+                          setActiveTrap(null);
+                          setTrapDrillStatus("idle");
+                          setTrapHintVisible(false);
+                          setLeftTab("gates");
+                        }}
+                        className="ml-auto text-[11px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                      >
+                        Back to Repertoire Gates
+                      </button>
+                    </div>
+                  </div>
+                ) : isCompleted ? (
                   <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/15 p-4 shadow-2xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
