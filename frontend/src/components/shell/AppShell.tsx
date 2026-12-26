@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
@@ -8,10 +8,16 @@ import { createClient } from "@/lib/supabase/client";
 import { useIsClient } from "@/lib/clientHydration";
 import { ImportScanModal } from "@/components/modals/ImportScanModal";
 import { CommandSearchModal } from "@/components/shell/CommandSearchModal";
+import { DesktopNavMenu } from "@/components/shell/DesktopNavMenu";
 import { AgentDrawer } from "@/components/aow/AgentDrawer";
 import { mountVyuhamSiteActionsBridge } from "@/lib/aow/siteActionsBridge";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
+import {
+  VYUHAM_NAV,
+  type NavSection,
+  type NavSubItem,
+} from "@/lib/navigation/navConfig";
 import {
   MISTAKES_EVENT,
   SYNC_EVENT,
@@ -41,15 +47,7 @@ import {
   type SyncStateKind,
 } from "@/lib/storage/offlineSync";
 
-export type NavSection =
-  | "dashboard"
-  | "mistakes"
-  | "learn"
-  | "openings"
-  | "prep"
-  | "studies"
-  | "studio"
-  | "games";
+export type { NavSection };
 
 export type BackendConnectionState =
   | { kind: "loading" }
@@ -146,6 +144,9 @@ export function AppShell({
   const isClient = useIsClient();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [expandedMobileGroups, setExpandedMobileGroups] = useState<Partial<Record<NavSection, boolean>>>(
+    () => ({ [section]: true }),
+  );
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [localTick, setLocalTick] = useState(0);
@@ -636,121 +637,76 @@ export function AppShell({
       ? "P"
       : "";
 
+  const navIcons: Record<NavSection, ReactNode> = {
+    dashboard: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
+      </svg>
+    ),
+    openings: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
+      </svg>
+    ),
+    mistakes: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      </svg>
+    ),
+    learn: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342" />
+      </svg>
+    ),
+    prep: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="4" />
+        <path strokeLinecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3" />
+      </svg>
+    ),
+    studies: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
+      </svg>
+    ),
+    studio: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2.5" />
+        <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+      </svg>
+    ),
+    games: (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
+      </svg>
+    ),
+  };
+
   const navItems: {
     id: NavSection;
     href: string;
     label: string;
     shortLabel: string;
     badge?: number;
+    children?: readonly NavSubItem[];
+    mobileBottomSlot?: "left" | "right";
     icon: ReactNode;
-  }[] = [
-    {
-      id: "dashboard",
-      href: "/dashboard",
-      label: "Dashboard",
-      shortLabel: "Home",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
-          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
-          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
-          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
-        </svg>
-      ),
-    },
-    {
-      id: "openings",
-      href: "/openings",
-      label: "Opening Repertoire",
-      shortLabel: "Openings",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 3v12m0 0a3 3 0 1 0 3 3M6 15a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V6m0 0a2.25 2.25 0 1 0 0-4.5A2.25 2.25 0 0 0 18 6Z" />
-        </svg>
-      ),
-    },
-    {
-      id: "mistakes",
-      href: "/mistakes",
-      label: "Mistake Queue",
-      shortLabel: "Mistakes",
-      badge: mistakeCount > 0 ? mistakeCount : undefined,
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-        </svg>
-      ),
-    },
-    {
-      id: "learn",
-      href: "/learn",
-      label: "Learn & Labs",
-      shortLabel: "Learn",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342" />
-        </svg>
-      ),
-    },
-    {
-      id: "prep",
-      href: "/prep",
-      label: "Tournament Prep",
-      shortLabel: "Prep",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="4" />
-          <path strokeLinecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3" />
-        </svg>
-      ),
-    },
-    {
-      id: "studies",
-      href: "/studies",
-      label: "Studies",
-      shortLabel: "Studies",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-        </svg>
-      ),
-    },
-    {
-      id: "studio",
-      href: "/studio",
-      label: "Analysis Studio",
-      shortLabel: "Studio",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="3" width="18" height="18" rx="2.5" />
-          <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
-        </svg>
-      ),
-    },
-    {
-      id: "games",
-      href: "/games",
-      label: "Games Ledger",
-      shortLabel: "Games",
-      icon: (
-        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
-        </svg>
-      ),
-    },
-  ];
+  }[] = VYUHAM_NAV.map((item) => ({
+    ...item,
+    badge:
+      item.badgeKey === "mistakesDue" && mistakeCount > 0
+        ? mistakeCount
+        : undefined,
+    icon: navIcons[item.id],
+  }));
 
   const isDark = surface === "dark";
-  const mobileLeftHubs = navItems.filter(
-    (n) => n.id === "dashboard" || n.id === "openings",
-  );
-  const mobileRightHubs = navItems.filter(
-    (n) => n.id === "mistakes" || n.id === "studio",
-  );
-  const mobileSecondaryHubs = navItems.filter(
-    (n) => n.id === "learn" || n.id === "prep" || n.id === "studies" || n.id === "games",
-  );
+  const mobileLeftHubs = navItems.filter((n) => n.mobileBottomSlot === "left");
+  const mobileRightHubs = navItems.filter((n) => n.mobileBottomSlot === "right");
 
   return (
     <div
@@ -954,7 +910,7 @@ export function AppShell({
         className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
       >
         <header
-          className={`sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
+          className={`sticky top-0 z-20 overflow-visible border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
             isDark
               ? "border-[#1E293B] bg-[#0F172A]/92"
               : "border-slate-200/80 bg-white/92"
@@ -965,7 +921,7 @@ export function AppShell({
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
                 href="/dashboard"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] md:hidden"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] md:hidden"
                 aria-label="Vyuham Chess Home"
               >
                 <CrownedKingEmblem className="h-4 w-4" />
@@ -973,7 +929,7 @@ export function AppShell({
 
               <Link
                 href="/dashboard"
-                className="hidden shrink-0 items-center gap-2 xl:flex 2xl:gap-2.5"
+                className="hidden shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] xl:flex 2xl:gap-2.5"
                 title="Vyuham Chess — Structured Chess Mastery"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B] 2xl:h-9 2xl:w-9">
@@ -985,31 +941,13 @@ export function AppShell({
                 </span>
               </Link>
 
-              <nav
-                aria-label="Primary navigation"
-                className="no-scrollbar ml-1.5 hidden min-w-0 items-center gap-0 overflow-x-auto xl:flex 2xl:ml-2 2xl:gap-0.5"
+              <Suspense
+                fallback={
+                  <div className="ml-1.5 hidden h-9 w-[420px] shrink-0 xl:block" aria-hidden="true" />
+                }
               >
-                {navItems.map((item) => {
-                  const active = section === item.id;
-                  return (
-                    <Link
-                      key={`topnav-${item.id}`}
-                      id={`topnav-${item.id}`}
-                      href={item.href}
-                      title={item.label}
-                      className={`relative shrink-0 whitespace-nowrap px-1.5 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${
-                        active
-                          ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
-                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                      }`}
-                    >
-                      <span className="min-[1800px]:hidden">{item.shortLabel === "Home" ? "Dashboard" : item.shortLabel}</span>
-                      <span className="hidden min-[1800px]:inline">{item.label}</span>
-                      {item.badge !== undefined ? ` (${item.badge})` : ""}
-                    </Link>
-                  );
-                })}
-              </nav>
+                <DesktopNavMenu section={section} mistakeCount={mistakeCount} />
+              </Suspense>
 
               <nav
                 aria-label="Breadcrumb"
@@ -1068,7 +1006,7 @@ export function AppShell({
                 onClick={() => setCmdkOpen(true)}
                 title="Quick Search & Jump (⌘K) — hubs, openings, studies, games"
                 aria-label="Quick search hubs, openings, studies, or games"
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium transition-colors 2xl:px-2.5 ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:border-[#F59E0B]/50 hover:text-[#F8FAFC]"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300"
@@ -1078,7 +1016,7 @@ export function AppShell({
                   <circle cx="11" cy="11" r="7" />
                   <path strokeLinecap="round" d="m20 20-3.5-3.5" />
                 </svg>
-                <span className="hidden lg:inline xl:hidden">Search</span>
+                <span className="hidden min-[1440px]:inline">Search</span>
                 <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] sm:inline">
                   ⌘K
                 </kbd>
@@ -1091,7 +1029,7 @@ export function AppShell({
                 onClick={() => setAgentDrawerOpen(true)}
                 title="Open AI Agent Coach (Open Agentic Web / BYOK)"
                 aria-label="Open AI Agent Coach"
-                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-1 text-[11.5px] font-semibold transition-colors 2xl:px-2.5 2xl:text-xs ${
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-1 text-[11.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 2xl:text-xs ${
                   isDark
                     ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
                     : "border-indigo-300 bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
@@ -1176,13 +1114,13 @@ export function AppShell({
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
                         syncing
-                          ? "animate-pulse bg-[#F59E0B]"
+                          ? "animate-pulse bg-amber-400"
                           : syncError && syncData?.synced_at
-                            ? "bg-[#F59E0B]"
+                            ? "bg-amber-400"
                             : syncError
-                              ? "bg-[#EF4444]"
+                              ? "bg-rose-500"
                               : syncData
-                                ? "bg-[#10B981]"
+                                ? "bg-emerald-400"
                                 : "bg-slate-400"
                       }`}
                     />
@@ -1205,7 +1143,7 @@ export function AppShell({
                       @{syncData?.username ?? lichessHandle}
                     </span>
                     <span
-                      className={`hidden xl:inline ${
+                      className={`hidden min-[1440px]:inline ${
                         isDark ? "text-[#475569]" : "text-slate-400"
                       }`}
                       aria-hidden="true"
@@ -1213,7 +1151,7 @@ export function AppShell({
                       ·
                     </span>
                     <span
-                      className={`hidden text-[11px] xl:inline ${
+                      className={`hidden text-[11px] min-[1440px]:inline ${
                         isDark ? "text-[#94A3B8]" : "text-slate-500"
                       }`}
                     >
@@ -1283,7 +1221,7 @@ export function AppShell({
                 id="import-scan-cta-btn"
                 type="button"
                 onClick={() => setImportModalOpen(true)}
-                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
+                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
               >
                 <span className="sm:hidden">+ Scan</span>
                 <span className="hidden sm:inline 2xl:hidden">+ Import OTB</span>
@@ -1315,7 +1253,7 @@ export function AppShell({
                         ? `${resolvedUserLabel} · Pro Tier`
                         : "Account menu"
                     }
-                    className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors 2xl:h-9 2xl:w-9 ${
+                    className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:h-9 2xl:w-9 ${
                       isDark
                         ? "border-[#334155] bg-[#1E293B] text-[#FBBF24] hover:border-[#F59E0B]/60"
                         : "border-slate-200 bg-slate-100 text-slate-800 hover:border-indigo-300"
@@ -1423,41 +1361,6 @@ export function AppShell({
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
-
-              {mobileDrawerOpen && (
-                <div className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-[#334155] bg-[#1E293B] p-2 shadow-2xl md:hidden">
-                  <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                    More Hubs
-                  </p>
-                  {mobileSecondaryHubs.map((item) => {
-                    const active = section === item.id;
-                    return (
-                      <Link
-                        key={item.id}
-                        href={item.href}
-                        onClick={() => setMobileDrawerOpen(false)}
-                        className={`flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold ${
-                          active
-                            ? "bg-[#F59E0B]/15 text-[#FBBF24]"
-                            : "text-[#F8FAFC] hover:bg-[#334155]"
-                        }`}
-                      >
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                  <div className="my-1 border-t border-[#334155]" />
-                  <button
-                    id="mobile-sign-out-btn"
-                    type="button"
-                    onClick={handleSignOut}
-                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#F87171] hover:bg-[#334155]"
-                  >
-                    Sign Out
-                  </button>
-                </div>
-              )}
 
               {/* Inline Lichess & Chess.com Handle Config Popover */}
               {handleEditorOpen && (
@@ -1602,17 +1505,17 @@ export function AppShell({
 
         {/* Elevated Central Gold Scan OTB Button */}
         <div className="flex flex-col items-center justify-center">
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
+          <Link
+            href="/import"
+            data-testid="mobile-scan-otb-link"
             aria-label="Scan OTB Scoresheet"
-            className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-[#F59E0B] text-[#0F172A] shadow-lg shadow-amber-950/60 ring-4 ring-[#0B1222] transition-transform active:scale-95"
+            className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-[#F59E0B] text-[#0F172A] shadow-lg shadow-amber-950/60 ring-4 ring-[#0B1222] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] active:scale-95"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.3" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 0 1 2-2h2l1.5-2h7L17 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
-          </button>
+          </Link>
           <span className="mt-0.5 text-[10px] font-bold text-[#FBBF24]">
             Scan OTB
           </span>
@@ -1640,6 +1543,143 @@ export function AppShell({
           );
         })}
       </nav>
+
+      {mobileDrawerOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden"
+            aria-hidden="true"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation drawer"
+            data-testid="mobile-nav-drawer"
+            className="fixed inset-y-0 right-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[#334155] bg-[#0F172A] p-3 text-[#F8FAFC] shadow-2xl md:hidden"
+          >
+            <div className="mb-2 flex items-center justify-between border-b border-[#1E293B] pb-2.5">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#FBBF24]">
+                Navigation
+              </span>
+              <button
+                type="button"
+                aria-label="Close navigation drawer"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[#CBD5E1] hover:text-[#F8FAFC]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-1">
+              {navItems.map((item) => {
+                const active = section === item.id;
+                const hasChildren = Boolean(item.children && item.children.length > 0);
+                const isExpanded = Boolean(expandedMobileGroups[item.id]);
+
+                if (!hasChildren) {
+                  return (
+                    <Link
+                      key={item.id}
+                      href={item.href}
+                      onClick={() => setMobileDrawerOpen(false)}
+                      className={`flex min-h-[44px] items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                        active
+                          ? "bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "text-[#E2E8F0] hover:bg-[#1E293B]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </span>
+                    </Link>
+                  );
+                }
+
+                return (
+                  <div key={item.id} className="rounded-xl border border-[#1E293B] bg-[#1E293B]/40">
+                    <div className="flex items-center">
+                      <Link
+                        href={item.href}
+                        onClick={() => setMobileDrawerOpen(false)}
+                        className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-l-xl px-3 py-2 text-xs font-semibold ${
+                          active ? "text-[#FBBF24]" : "text-[#E2E8F0]"
+                        }`}
+                      >
+                        {item.icon}
+                        <span className="truncate">{item.label}</span>
+                        {item.badge !== undefined && (
+                          <span className="ml-auto rounded-full bg-[#F59E0B] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#0F172A]">
+                            {item.badge}
+                          </span>
+                        )}
+                      </Link>
+                      <button
+                        type="button"
+                        data-testid={`mobile-accordion-${item.id}`}
+                        aria-expanded={isExpanded}
+                        aria-label={`Toggle ${item.label} submenu`}
+                        onClick={() =>
+                          setExpandedMobileGroups((prev) => ({
+                            ...prev,
+                            [item.id]: !prev[item.id],
+                          }))
+                        }
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-r-xl text-[#94A3B8] hover:bg-[#334155]/60 hover:text-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+                      >
+                        <svg
+                          className={`h-4 w-4 transition-transform duration-200 ${isExpanded ? "rotate-180 text-[#FBBF24]" : ""}`}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                    </div>
+                    {isExpanded && (
+                      <div className="space-y-0.5 border-t border-[#334155]/60 px-2 py-1.5">
+                        {item.children?.map((sub) => (
+                          <Link
+                            key={sub.id}
+                            href={sub.href}
+                            onClick={() => setMobileDrawerOpen(false)}
+                            className="flex min-h-[40px] flex-col justify-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[#334155]"
+                          >
+                            <span className="text-xs font-medium text-[#F8FAFC]">
+                              {sub.label}
+                            </span>
+                            {sub.description && (
+                              <span className="text-[10px] text-[#94A3B8]">
+                                {sub.description}
+                              </span>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 border-t border-[#1E293B] pt-2">
+              <button
+                id="mobile-sign-out-btn"
+                type="button"
+                onClick={handleSignOut}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#F87171] hover:bg-[#1E293B]"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       <ImportScanModal
         open={importModalOpen}

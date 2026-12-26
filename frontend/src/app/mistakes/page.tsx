@@ -151,7 +151,13 @@ function MistakeQueueContent() {
   } | null>(null);
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [deficitOpen, setDeficitOpen] = useState(false);
+  const [deficitOpenOverride, setDeficitOpenOverride] = useState<boolean | null>(null);
+  const setDeficitOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setDeficitOpenOverride((prev) => {
+      const currentVal = prev ?? false;
+      return typeof next === "function" ? next(currentVal) : next;
+    });
+  }, []);
   const [batchOpen, setBatchOpen] = useState(false);
   const [avdOverlayOn, setAvdOverlayOn] = useState(false);
   const [labModeOverride, setLabModeOverride] = useState<
@@ -244,6 +250,8 @@ function MistakeQueueContent() {
         : rawMode === "endurance"
           ? "endurance"
           : "quick";
+    const rawView = searchParams.get("view");
+    const view: "dna" | null = rawView === "dna" ? "dna" : null;
     return {
       id: searchParams.get("id"),
       source,
@@ -252,9 +260,11 @@ function MistakeQueueContent() {
       hope,
       side,
       mode,
+      view,
     };
   }, [searchParams]);
 
+  const deficitOpen = deficitOpenOverride ?? urlParams.view === "dna";
   const labMode = labModeOverride ?? urlParams.mode;
 
   const requestedId = urlParams.id;
@@ -2284,10 +2294,11 @@ function MistakeQueueContent() {
         )}
 
         {/* Non-blocking right-side slide-over Tactical Deficit Profile drawer */}
-        {deficitOpen && current && (
+        {deficitOpen && (
           <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-center p-4">
             <div
               role="dialog"
+              data-testid="mistakes-dna-modal"
               aria-modal="false"
               aria-label="Tactical Deficit Profile"
               className="pointer-events-auto flex max-h-[82dvh] w-full max-w-sm flex-col rounded-2xl border border-[#334155] bg-[#1E293B]/95 p-4 shadow-2xl backdrop-blur-md"

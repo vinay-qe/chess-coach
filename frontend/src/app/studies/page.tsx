@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -59,6 +59,23 @@ import { isPlayedGameStudyChapter } from "@/lib/training/canonicalRepertoire";
 type ImportTab = "user" | "url" | "pgn";
 type TrainerMode = "learn" | "drill";
 type DrillSides = "both" | "white" | "black";
+
+function StudiesModeQuerySync({
+  onModeParam,
+}: {
+  onModeParam: (mode: TrainerMode) => void;
+}) {
+  const sp = useSearchParams();
+  const modeParam = sp.get("mode");
+  useEffect(() => {
+    if (modeParam === "drill") {
+      onModeParam("drill");
+    } else if (modeParam === "learn") {
+      onModeParam("learn");
+    }
+  }, [modeParam, onModeParam]);
+  return null;
+}
 
 function isStudyActiveRepertoire(study: StoredStudy): boolean {
   if (study.is_repertoire === true) return true;
@@ -1153,7 +1170,14 @@ export default function StudiesPage() {
       breadcrumb="Studies"
       subBreadcrumb={currentStudy ? `${currentStudy.name} · ${currentChapter?.name ?? ""}` : "Notebooks & Repertoire"}
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2">
+      <Suspense fallback={null}>
+        <StudiesModeQuerySync onModeParam={(nextMode) => setMode(nextMode)} />
+      </Suspense>
+      <main
+        data-testid="studies-mode-indicator"
+        data-mode={mode}
+        className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2"
+      >
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
           data-testid="studies-hero"

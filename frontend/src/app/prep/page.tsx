@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
@@ -123,8 +124,22 @@ function writeCachedPrepWatchlist(entries: ScoutWatchlistEntry[]): void {
   cachedPrepWatchlist = entries;
 }
 
+function PrepViewQuerySync({
+  onCacheView,
+}: {
+  onCacheView: (open: boolean) => void;
+}) {
+  const sp = useSearchParams();
+  const view = sp.get("view");
+  useEffect(() => {
+    onCacheView(view === "cache");
+  }, [view, onCacheView]);
+  return null;
+}
+
 export default function OpponentPrepPage() {
   const isClient = useIsClient();
+  const [cacheViewOpen, setCacheViewOpen] = useState(false);
   const [mode, setMode] = useState<ScoutMode>("directory");
   const [queryInput, setQueryInput] = useState("");
   const [pgnOpponentName, setPgnOpponentName] = useState("");
@@ -522,7 +537,41 @@ export default function OpponentPrepPage() {
 
   return (
     <AppShell section="prep" breadcrumb="Tournament Prep" surface="dark">
+      <Suspense fallback={null}>
+        <PrepViewQuerySync onCacheView={setCacheViewOpen} />
+      </Suspense>
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        {cacheViewOpen && (
+          <section
+            data-testid="prep-offline-cache-panel"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/40 bg-[#1E293B] px-4 py-3.5 shadow-lg"
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Offline Cache Status
+                </h2>
+              </div>
+              <p className="text-xs text-[#CBD5E1] tabular-nums">
+                Network:{" "}
+                <strong className="text-[#F8FAFC]">
+                  {isClient && typeof navigator !== "undefined" && !navigator.onLine ? "Offline" : "Online"}
+                </strong>{" "}
+                · Cached Watchlist Dossiers:{" "}
+                <strong className="font-mono text-[#FBBF24]">{watchlist.length}</strong>{" "}
+                · IndexedDB local cache &amp; Stockfish 19 WASM ready for tournament play.
+              </p>
+            </div>
+            <Link
+              href="/prep"
+              onClick={() => setCacheViewOpen(false)}
+              className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+            >
+              Return to Scouting
+            </Link>
+          </section>
+        )}
         {/* Header Bar (Wireframe 07) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">

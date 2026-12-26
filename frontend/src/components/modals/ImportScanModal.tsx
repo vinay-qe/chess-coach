@@ -17,6 +17,7 @@ interface ImportScanModalProps {
   open: boolean;
   onClose: () => void;
   defaultPlayerName: string;
+  inline?: boolean;
 }
 
 type ModalTab = "otb" | "pgn";
@@ -25,6 +26,7 @@ export function ImportScanModal({
   open,
   onClose,
   defaultPlayerName,
+  inline = false,
 }: ImportScanModalProps) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -190,16 +192,25 @@ export function ImportScanModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/75 p-3 backdrop-blur-xs sm:p-4"
+      className={
+        inline
+          ? "w-full"
+          : "fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/75 p-3 backdrop-blur-xs sm:p-4"
+      }
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!inline && e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        role="dialog"
-        aria-modal="true"
+        role={inline ? "region" : "dialog"}
+        aria-modal={inline ? undefined : "true"}
         aria-labelledby="import-modal-title"
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
+        data-testid={inline ? "import-page-card" : "import-modal-card"}
+        className={
+          inline
+            ? "mx-auto w-full max-w-2xl rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
+            : "max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
+        }
       >
         <div className="flex items-start justify-between gap-3">
           <div>

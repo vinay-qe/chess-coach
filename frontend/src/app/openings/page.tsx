@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
@@ -139,6 +139,19 @@ function formatMoveNumberPrefix(ply: number): string {
 function formatLatencySeconds(ms: number | null): string | null {
   if (ms === null || !Number.isFinite(ms)) return null;
   return `${(ms / 1000).toFixed(1)}s/move`;
+}
+
+function OpeningsTabQuerySync({
+  onPinnedTab,
+}: {
+  onPinnedTab: (isPinned: boolean) => void;
+}) {
+  const sp = useSearchParams();
+  const tab = sp.get("tab");
+  useEffect(() => {
+    onPinnedTab(tab === "pinned");
+  }, [tab, onPinnedTab]);
+  return null;
 }
 
 export default function OpeningTreePage() {
@@ -1491,7 +1504,31 @@ export default function OpeningTreePage() {
           : undefined
       }
     >
+      <Suspense fallback={null}>
+        <OpeningsTabQuerySync
+          onPinnedTab={(isPinned) => {
+            if (isPinned) setSourceFilter("study");
+          }}
+        />
+      </Suspense>
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2 xl:py-2">
+        {sourceFilter === "study" && (
+          <div
+            data-testid="openings-pinned-indicator"
+            className="flex items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3 py-1.5 text-xs text-[#E2E8F0]"
+          >
+            <span>
+              <strong className="text-[#FBBF24]">Pinned Repertoire</strong> — filtered to lines linked from your Lichess Studies.
+            </span>
+            <button
+              type="button"
+              onClick={() => setSourceFilter("all")}
+              className="shrink-0 rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              Show All Lines
+            </button>
+          </div>
+        )}
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
           <div>

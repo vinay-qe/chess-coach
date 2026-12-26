@@ -1,0 +1,205 @@
+export type NavSection =
+  | "dashboard"
+  | "openings"
+  | "mistakes"
+  | "learn"
+  | "prep"
+  | "studies"
+  | "studio"
+  | "games";
+
+export interface NavSubItem {
+  id: string;
+  label: string;
+  href: string;
+  description?: string;
+}
+
+export interface NavItem {
+  id: NavSection;
+  label: string;
+  shortLabel: string;
+  href: string;
+  badgeKey?: "mistakesDue";
+  children?: readonly NavSubItem[];
+  mobileBottomSlot?: "left" | "right";
+}
+
+export const VYUHAM_NAV: readonly NavItem[] = [
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    shortLabel: "Home",
+    href: "/dashboard",
+    mobileBottomSlot: "left",
+  },
+  {
+    id: "openings",
+    label: "Opening Repertoire",
+    shortLabel: "Openings",
+    href: "/openings",
+    mobileBottomSlot: "left",
+  },
+  {
+    id: "mistakes",
+    label: "Mistake Queue",
+    shortLabel: "Mistakes",
+    href: "/mistakes",
+    badgeKey: "mistakesDue",
+    mobileBottomSlot: "right",
+    children: [
+      {
+        id: "mistakes-queue",
+        label: "Queue & Due Drills",
+        href: "/mistakes",
+        description: "Quick solve queue & 1:3 motif ramp",
+      },
+      {
+        id: "mistakes-threat-lab",
+        label: "Threat Lab — 6-Step Loop",
+        href: "/mistakes?mode=threat-lab",
+        description: "Anti-Hope Chess blunder prevention",
+      },
+      {
+        id: "mistakes-endurance",
+        label: "Endurance 90s",
+        href: "/mistakes?mode=endurance",
+        description: "Deep calculation under clock pressure",
+      },
+      {
+        id: "mistakes-dna",
+        label: "Blunder DNA & Calibration",
+        href: "/mistakes?view=dna",
+        description: "Tactical deficit & root-cause profile",
+      },
+    ],
+  },
+  {
+    id: "learn",
+    label: "Learn & Labs",
+    shortLabel: "Learn",
+    href: "/learn",
+    children: [
+      {
+        id: "learn-gate0",
+        label: "Gate 0 Socratic Track",
+        href: "/learn",
+        description: "5-step interactive foundation lessons",
+      },
+      {
+        id: "learn-endgame",
+        label: "Endgame Conversion Lab",
+        href: "/learn?tab=endgame",
+        description: "Lucena, Philidor, Opposition & SF19 gate",
+      },
+      {
+        id: "learn-vision",
+        label: "Board-Vision Lab",
+        href: "/learn/vision",
+        description: "Loose-piece sweep & 30s coordinate sprint",
+      },
+    ],
+  },
+  {
+    id: "prep",
+    label: "Tournament Prep",
+    shortLabel: "Prep",
+    href: "/prep",
+    children: [
+      {
+        id: "prep-scout",
+        label: "Opponent Scout & Watchlist",
+        href: "/prep",
+        description: "Search pairings & prepare dossiers",
+      },
+      {
+        id: "prep-cache",
+        label: "Offline Cache Status",
+        href: "/prep?view=cache",
+        description: "Local IndexedDB readiness & sync state",
+      },
+    ],
+  },
+  {
+    id: "studies",
+    label: "Studies",
+    shortLabel: "Studies",
+    href: "/studies",
+    children: [
+      {
+        id: "studies-lessons",
+        label: "Study Lessons",
+        href: "/studies",
+        description: "Annotated chapters & repertoire notes",
+      },
+      {
+        id: "studies-drill",
+        label: "Memory Drills",
+        href: "/studies?mode=drill",
+        description: "Recall study chapters move by move",
+      },
+      {
+        id: "studies-pinned",
+        label: "Pinned Repertoire",
+        href: "/openings?tab=pinned",
+        description: "Study-linked lines inside Openings",
+      },
+    ],
+  },
+  {
+    id: "studio",
+    label: "Analysis Studio",
+    shortLabel: "Studio",
+    href: "/studio",
+    mobileBottomSlot: "right",
+    children: [
+      {
+        id: "studio-board",
+        label: "Analysis Studio",
+        href: "/studio",
+        description: "Stockfish 19, Top Lines & Maia sparring",
+      },
+      {
+        id: "studio-import",
+        label: "OTB OCR / PGN Import",
+        href: "/import",
+        description: "Scan scoresheet photos or paste PGN",
+      },
+    ],
+  },
+  {
+    id: "games",
+    label: "Games Ledger",
+    shortLabel: "Games",
+    href: "/games",
+  },
+] as const;
+
+const SIBLING_VIEW_PARAMS = ["mode", "view", "tab"] as const;
+
+/**
+ * Determines whether a submenu item link matches the current pathname and search query.
+ * - Parameterized links (e.g. `?mode=threat-lab`) match when path and all declared params match.
+ * - Default base links (e.g. `/mistakes`, `/studies`, `/prep`, `/learn`) match when path matches
+ *   and none of the sibling override params (`mode`, `view`, `tab`) are active.
+ */
+export function isSubItemActive(
+  subHref: string,
+  pathname: string,
+  searchQuery: string,
+): boolean {
+  const [subPath, subSearch = ""] = subHref.split("?");
+  if (pathname !== subPath) return false;
+
+  const expected = new URLSearchParams(subSearch);
+  const actual = new URLSearchParams(
+    searchQuery.startsWith("?") ? searchQuery.slice(1) : searchQuery,
+  );
+
+  const expectedKeys = Array.from(expected.keys());
+  if (expectedKeys.length > 0) {
+    return expectedKeys.every((key) => actual.get(key) === expected.get(key));
+  }
+
+  return SIBLING_VIEW_PARAMS.every((key) => !actual.has(key));
+}

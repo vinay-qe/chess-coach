@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { VYUHAM_NAV, isSubItemActive } from "./navConfig.ts";
+
+test("VYUHAM_NAV exposes 8 unique top-level routes including Learn and Games", () => {
+  assert.equal(VYUHAM_NAV.length, 8);
+  const ids = VYUHAM_NAV.map((item) => item.id);
+  assert.deepEqual(ids, [
+    "dashboard",
+    "openings",
+    "mistakes",
+    "learn",
+    "prep",
+    "studies",
+    "studio",
+    "games",
+  ]);
+  assert.equal(new Set(ids).size, ids.length);
+
+  const subIds: string[] = [];
+  for (const item of VYUHAM_NAV) {
+    for (const child of item.children ?? []) {
+      subIds.push(child.id);
+    }
+  }
+  assert.equal(new Set(subIds).size, subIds.length, "All submenu IDs must be unique");
+});
+
+test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
+  const allSubHrefs = VYUHAM_NAV.flatMap((i) => (i.children ?? []).map((c) => c.href));
+  for (const required of [
+    "/mistakes?mode=threat-lab",
+    "/mistakes?mode=endurance",
+    "/mistakes?view=dna",
+    "/learn?tab=endgame",
+    "/learn/vision",
+    "/prep?view=cache",
+    "/studies?mode=drill",
+    "/openings?tab=pinned",
+    "/import",
+  ]) {
+    assert.ok(allSubHrefs.includes(required), `Missing required submenu href: ${required}`);
+  }
+});
+
+test("isSubItemActive distinguishes base routes from parameterized submenu routes", () => {
+  assert.equal(isSubItemActive("/mistakes", "/mistakes", ""), true);
+  assert.equal(isSubItemActive("/mistakes", "/mistakes", "mode=threat-lab"), false);
+  assert.equal(isSubItemActive("/mistakes", "/mistakes", "view=dna"), false);
+  assert.equal(isSubItemActive("/mistakes?mode=threat-lab", "/mistakes", "?mode=threat-lab"), true);
+  assert.equal(isSubItemActive("/mistakes?view=dna", "/mistakes", "view=dna"), true);
+  assert.equal(isSubItemActive("/mistakes?mode=endurance", "/mistakes", "mode=endurance&source=online"), true);
+
+  assert.equal(isSubItemActive("/studies", "/studies", ""), true);
+  assert.equal(isSubItemActive("/studies", "/studies", "mode=drill"), false);
+  assert.equal(isSubItemActive("/studies?mode=drill", "/studies", "mode=drill"), true);
+
+  assert.equal(isSubItemActive("/openings?tab=pinned", "/openings", "tab=pinned"), true);
+  assert.equal(isSubItemActive("/openings?tab=pinned", "/studies", "tab=pinned"), false);
+
+  assert.equal(isSubItemActive("/prep?view=cache", "/prep", "view=cache"), true);
+  assert.equal(isSubItemActive("/prep", "/prep", "view=cache"), false);
+
+  assert.equal(isSubItemActive("/learn", "/learn", ""), true);
+  assert.equal(isSubItemActive("/learn", "/learn", "tab=endgame"), false);
+  assert.equal(isSubItemActive("/learn?tab=endgame", "/learn", "tab=endgame"), true);
+  assert.equal(isSubItemActive("/learn/vision", "/learn/vision", ""), true);
+});
