@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  getLockedSectionKeyForPath,
+  isGuestAllowedPath,
+} from "@/lib/auth/guestAccess";
 
 const PUBLIC_PATHS = ["/login"];
 
@@ -38,24 +42,31 @@ export async function updateSession(request: NextRequest) {
   const isAuthenticated = Boolean(claimsData?.claims?.sub);
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
-  const isGuestDemoRoute =
-    path === "/studio" ||
-    path.startsWith("/studio/") ||
-    path === "/prep" ||
-    path.startsWith("/prep/") ||
-    path === "/settings" ||
-    path.startsWith("/settings/");
   const wantsDemoParam = request.nextUrl.searchParams.get("demo") === "1";
   const hasDemoCookie = request.cookies.get("vyuham_guest_demo")?.value === "1";
 
-  if (!isAuthenticated && isGuestDemoRoute && (wantsDemoParam || hasDemoCookie)) {
-    if (wantsDemoParam && !hasDemoCookie) {
-      response.cookies.set("vyuham_guest_demo", "1", {
+  if (!isAuthenticated && (wantsDemoParam || hasDemoCookie)) {
+    if (isGuestAllowedPath(path)) {
+      if (wantsDemoParam && !hasDemoCookie) {
+        response.cookies.set("vyuham_guest_demo", "1", {
+          path: "/",
+          sameSite: "lax",
+        });
+      }
+      return response;
+    }
+    if (!isPublic) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/studio";
+      url.search = "";
+      url.searchParams.set("locked", getLockedSectionKeyForPath(path));
+      const redirectResp = NextResponse.redirect(url);
+      redirectResp.cookies.set("vyuham_guest_demo", "1", {
         path: "/",
         sameSite: "lax",
       });
+      return redirectResp;
     }
-    return response;
   }
 
   if (!isAuthenticated && !isPublic) {

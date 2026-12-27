@@ -9,11 +9,14 @@ import {
   type NavItem,
   type NavSection,
 } from "@/lib/navigation/navConfig";
+import { isGuestAllowedHref } from "@/lib/auth/guestAccess";
 
 interface DesktopNavMenuProps {
   section: NavSection;
   mistakeCount: number;
   onCrossRouteNavigate?: (targetHref: string) => void;
+  isGuestMode?: boolean;
+  onLockedNavigate?: (label: string, href: string) => void;
 }
 
 const FOCUS_RING_CLASS =
@@ -23,10 +26,28 @@ function basePath(href: string): string {
   return href.split("?")[0] || "/";
 }
 
+function LockIcon({ className = "h-3 w-3 shrink-0" }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
 export function DesktopNavMenu({
   section,
   mistakeCount,
   onCrossRouteNavigate,
+  isGuestMode = false,
+  onLockedNavigate,
 }: DesktopNavMenuProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -44,6 +65,7 @@ export function DesktopNavMenu({
   const prefetchHref = useCallback(
     (href: string) => {
       if (!href || prefetchedRef.current.has(href)) return;
+      if (isGuestMode && !isGuestAllowedHref(href)) return;
       prefetchedRef.current.add(href);
       try {
         router.prefetch(href);
@@ -51,7 +73,7 @@ export function DesktopNavMenu({
         // Ignore transient prefetch errors
       }
     },
-    [router],
+    [isGuestMode, router],
   );
 
   const prefetchGroup = useCallback(
@@ -73,10 +95,14 @@ export function DesktopNavMenu({
     const paths = new Set<string>();
     for (const item of VYUHAM_NAV) {
       const itemBase = basePath(item.href);
-      if (itemBase !== pathname) paths.add(itemBase);
+      if (itemBase !== pathname && (!isGuestMode || isGuestAllowedHref(itemBase))) {
+        paths.add(itemBase);
+      }
       for (const sub of item.children ?? []) {
         const subBase = basePath(sub.href);
-        if (subBase !== pathname) paths.add(subBase);
+        if (subBase !== pathname && (!isGuestMode || isGuestAllowedHref(subBase))) {
+          paths.add(subBase);
+        }
       }
     }
     const run = () => {
@@ -92,14 +118,21 @@ export function DesktopNavMenu({
     }
     const timer = window.setTimeout(run, 250);
     return () => window.clearTimeout(timer);
-  }, [pathname, prefetchHref]);
+  }, [isGuestMode, pathname, prefetchHref]);
 
   const handleNavLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     href: string,
+    label: string,
   ) => {
     setOpenMenuId(null);
     openedByHoverRef.current = null;
+
+    if (isGuestMode && !isGuestAllowedHref(href)) {
+      e.preventDefault();
+      onLockedNavigate?.(label, href);
+      return;
+    }
 
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
       return;
@@ -249,6 +282,7 @@ export function DesktopNavMenu({
         const active = section === item.id;
         const hasChildren = Boolean(item.children && item.children.length > 0);
         const isOpen = openMenuId === item.id;
+        const itemLocked = isGuestMode && !isGuestAllowedHref(item.href);
 
         if (!hasChildren) {
           return (
@@ -256,18 +290,26 @@ export function DesktopNavMenu({
               key={`topnav-${item.id}`}
               id={`topnav-${item.id}`}
               href={item.href}
-              prefetch={true}
-              title={item.label}
-              onMouseEnter={() => prefetchHref(item.href)}
-              onFocus={() => prefetchHref(item.href)}
-              onClick={(e) => handleNavLinkClick(e, item.href)}
-              className={`relative shrink-0 whitespace-nowrap rounded-md px-1.5 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
+              prefetch={itemLocked ? false : true}
+              title={itemLocked ? `Sign in to unlock ${item.label}` : item.label}
+              data-guest-locked={itemLocked ? "true" : undefined}
+              onMouseEnter={() => {
+                if (!itemLocked) prefetchHref(item.href);
+              }}
+              onFocus={() => {
+                if (!itemLocked) prefetchHref(item.href);
+              }}
+              onClick={(e) => handleNavLinkClick(e, item.href, item.label)}
+              className={`relative inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
                 active
                   ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
-                  : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                  : itemLocked
+                    ? "text-[#64748B] hover:text-[#CBD5E1]"
+                    : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
               {renderLabel(item)}
+              {itemLocked && <LockIcon className="h-[11px] w-[11px] shrink-0 text-[#64748B]" />}
             </Link>
           );
         }
@@ -290,16 +332,20 @@ export function DesktopNavMenu({
             <Link
               id={`topnav-${item.id}`}
               href={item.href}
-              prefetch={true}
-              title={item.label}
-              onClick={(e) => handleNavLinkClick(e, item.href)}
-              className={`relative shrink-0 whitespace-nowrap rounded-l-md py-5 pl-1.5 pr-0.5 text-[12px] font-medium transition-colors 2xl:pl-2.5 2xl:pr-1 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
+              prefetch={itemLocked ? false : true}
+              title={itemLocked ? `Sign in to unlock ${item.label}` : item.label}
+              data-guest-locked={itemLocked ? "true" : undefined}
+              onClick={(e) => handleNavLinkClick(e, item.href, item.label)}
+              className={`relative inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-l-md py-5 pl-1.5 pr-0.5 text-[12px] font-medium transition-colors 2xl:pl-2.5 2xl:pr-1 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
                 active
                   ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
-                  : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                  : itemLocked
+                    ? "text-[#64748B] hover:text-[#CBD5E1]"
+                    : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
               {renderLabel(item)}
+              {itemLocked && <LockIcon className="h-[11px] w-[11px] shrink-0 text-[#64748B]" />}
             </Link>
             <button
               ref={(el) => {
@@ -358,23 +404,35 @@ export function DesktopNavMenu({
               >
                 {item.children?.map((sub) => {
                   const subActive = isSubItemActive(sub.href, pathname, searchQuery);
+                  const subLocked = isGuestMode && !isGuestAllowedHref(sub.href);
                   return (
                     <Link
                       key={sub.id}
                       role="menuitem"
                       href={sub.href}
-                      prefetch={true}
+                      prefetch={subLocked ? false : true}
                       data-testid={`nav-subitem-${sub.id}`}
-                      onMouseEnter={() => prefetchHref(sub.href)}
-                      onClick={(e) => handleNavLinkClick(e, sub.href)}
+                      data-guest-locked={subLocked ? "true" : undefined}
+                      onMouseEnter={() => {
+                        if (!subLocked) prefetchHref(sub.href);
+                      }}
+                      onClick={(e) => handleNavLinkClick(e, sub.href, sub.label)}
                       className={`block px-3 py-2 text-left transition-colors ${FOCUS_RING_CLASS} ${
                         subActive
                           ? "bg-[#F59E0B]/15 text-[#FBBF24]"
-                          : "text-[#E2E8F0] hover:bg-[#334155]/80 hover:text-[#F8FAFC]"
+                          : subLocked
+                            ? "text-[#94A3B8] hover:bg-[#334155]/60 hover:text-[#E2E8F0]"
+                            : "text-[#E2E8F0] hover:bg-[#334155]/80 hover:text-[#F8FAFC]"
                       }`}
                     >
-                      <span className="block whitespace-nowrap text-xs font-semibold">
-                        {sub.label}
+                      <span className="flex items-center justify-between gap-2 whitespace-nowrap text-xs font-semibold">
+                        <span>{sub.label}</span>
+                        {subLocked && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#475569] bg-[#0F172A]/80 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                            <LockIcon className="h-2.5 w-2.5" />
+                            Account
+                          </span>
+                        )}
                       </span>
                       {sub.description && (
                         <span className="mt-0.5 block text-[11px] leading-tight text-[#94A3B8]">

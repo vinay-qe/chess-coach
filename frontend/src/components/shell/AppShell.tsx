@@ -36,8 +36,13 @@ import {
 } from "@/lib/training/hub";
 import {
   disableGuestDemoCookie,
+  enableGuestDemoCookie,
   isGuestDemoCookieEnabled,
 } from "@/lib/aow/byokStorage";
+import {
+  getLockedFeatureLabel,
+  isGuestAllowedHref,
+} from "@/lib/auth/guestAccess";
 import {
   replayPendingCloudMutations,
   resetCloudSyncCooldown,
@@ -164,22 +169,6 @@ export function AppShell({
     return () => window.clearTimeout(timer);
   }, [navPendingPath]);
 
-  const handleMobileNavClick = useCallback(
-    (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
-      setMobileDrawerOpen(false);
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
-        return;
-      }
-      const targetPath = href.split("?")[0] || "/";
-      if (targetPath === pathname) {
-        e.preventDefault();
-        window.history.pushState(null, "", href);
-        return;
-      }
-      setNavPendingPath(targetPath);
-    },
-    [pathname],
-  );
   const [expandedMobileGroups, setExpandedMobileGroups] = useState<Partial<Record<NavSection, boolean>>>(
     () => ({ [section]: true }),
   );
@@ -206,6 +195,7 @@ export function AppShell({
   const [queueSyncBusy, setQueueSyncBusy] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
+  const [guestGateFeature, setGuestGateFeature] = useState<string | null>(null);
 
   const initialLocal = useMemo(() => {
     void localTick;
@@ -262,6 +252,46 @@ export function AppShell({
   }, [isClient, localTick]);
 
   const userId = userIdOverride !== undefined ? userIdOverride : initialLocal.userId;
+  const isGuestMode =
+    isClient &&
+    !userId &&
+    (isGuestDemoCookieEnabled() ||
+      (typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("demo") === "1"));
+
+  useEffect(() => {
+    if (!isGuestMode || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const lockedKey = url.searchParams.get("locked");
+    if (!lockedKey) return;
+    url.searchParams.delete("locked");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    const label = getLockedFeatureLabel(lockedKey);
+    const timer = window.setTimeout(() => setGuestGateFeature(label), 0);
+    return () => window.clearTimeout(timer);
+  }, [isGuestMode, pathname]);
+
+  const handleMobileNavClick = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>, href: string, label?: string) => {
+      setMobileDrawerOpen(false);
+      if (isGuestMode && !isGuestAllowedHref(href)) {
+        e.preventDefault();
+        setGuestGateFeature(label || getLockedFeatureLabel(href));
+        return;
+      }
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const targetPath = href.split("?")[0] || "/";
+      if (targetPath === pathname) {
+        e.preventDefault();
+        window.history.pushState(null, "", href);
+        return;
+      }
+      setNavPendingPath(targetPath);
+    },
+    [isGuestMode, pathname],
+  );
   const displayName =
     displayNameOverride !== undefined ? displayNameOverride : initialLocal.displayName;
   const email = emailOverride !== undefined ? emailOverride : initialLocal.email;
@@ -365,6 +395,7 @@ export function AppShell({
       const explicitDemoParam =
         new URLSearchParams(window.location.search).get("demo") === "1";
       if (explicitDemoParam) {
+        enableGuestDemoCookie();
         cachedUserId = null;
         cachedChesscomHandle = "";
         cachedProfileCheckedAt = 0;
@@ -687,6 +718,15 @@ export function AppShell({
     router.refresh();
   }
 
+  function handleExitGuestToLogin() {
+    setProfileMenuOpen(false);
+    setMobileDrawerOpen(false);
+    setHandleEditorOpen(false);
+    setGuestGateFeature(null);
+    disableGuestDemoCookie();
+    router.push("/login");
+  }
+
   const resolvedUserLabel = displayName || email || "";
   const initial = resolvedUserLabel
     ? resolvedUserLabel.trim().charAt(0).toUpperCase()
@@ -784,7 +824,7 @@ export function AppShell({
         <div className="space-y-6">
           <div className="flex items-center justify-center gap-2 px-1 xl:justify-between">
             <Link
-              href="/dashboard"
+              href={isGuestMode ? "/studio" : "/dashboard"}
               className="flex min-w-0 items-center gap-2.5"
               title="Vyuham Chess — Structured Chess Mastery"
             >
@@ -835,12 +875,20 @@ export function AppShell({
           <nav aria-label="Primary navigation" className="space-y-1">
             {navItems.map((item) => {
               const active = section === item.id;
+              const locked = isGuestMode && !isGuestAllowedHref(item.href);
               return (
                 <Link
                   key={item.id}
                   id={`nav-${item.id}`}
                   href={item.href}
-                  title={item.label}
+                  prefetch={locked ? false : undefined}
+                  title={locked ? `Sign in to unlock ${item.label}` : item.label}
+                  onClick={(e) => {
+                    if (locked) {
+                      e.preventDefault();
+                      setGuestGateFeature(item.label);
+                    }
+                  }}
                   className={`relative flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-[13px] font-medium transition-all ${
                     sidebarCollapsed
                       ? "xl:justify-center xl:px-2"
@@ -848,7 +896,9 @@ export function AppShell({
                   } ${
                     active
                       ? "bg-[#F59E0B]/14 font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/30"
-                      : "text-[#94A3B8] hover:bg-[#1E293B]/75 hover:text-[#F8FAFC]"
+                      : locked
+                        ? "text-[#64748B] hover:bg-[#1E293B]/50 hover:text-[#CBD5E1]"
+                        : "text-[#94A3B8] hover:bg-[#1E293B]/75 hover:text-[#F8FAFC]"
                   }`}
                 >
                   {active && (
@@ -858,14 +908,20 @@ export function AppShell({
                     />
                   )}
                   <span className="flex items-center gap-2.5 truncate">
-                    <span className={active ? "text-[#F59E0B]" : "text-[#94A3B8]"}>
+                    <span className={active ? "text-[#F59E0B]" : locked ? "text-[#64748B]" : "text-[#94A3B8]"}>
                       {item.icon}
                     </span>
                     {!sidebarCollapsed && (
                       <span className="hidden truncate xl:inline">{item.label}</span>
                     )}
                   </span>
-                  {!sidebarCollapsed && item.badge !== undefined && (
+                  {locked && (
+                    <svg className="absolute right-1.5 top-1.5 h-2.5 w-2.5 text-[#64748B] xl:static xl:h-3 xl:w-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="4" y="11" width="16" height="10" rx="2" />
+                      <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                    </svg>
+                  )}
+                  {!locked && !sidebarCollapsed && item.badge !== undefined && (
                     <span
                       className={`hidden rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums xl:inline-flex ${
                         active
@@ -894,21 +950,25 @@ export function AppShell({
                 {initial}
                 <span
                   title={
-                    backendState.kind === "ok"
-                      ? "Connected · Offline Ready"
-                      : backendState.kind === "offline"
-                        ? "Offline Ready · Tournament Mode"
-                        : backendState.kind === "loading"
-                          ? "Connecting…"
-                          : `Sync paused: ${backendState.message}`
+                    isGuestMode
+                      ? "Guest Mode · Limited Access"
+                      : backendState.kind === "ok"
+                        ? "Connected · Offline Ready"
+                        : backendState.kind === "offline"
+                          ? "Offline Ready · Tournament Mode"
+                          : backendState.kind === "loading"
+                            ? "Connecting…"
+                            : `Sync paused: ${backendState.message}`
                   }
                   className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B1222] ${
-                    backendState.kind === "ok"
-                      ? "bg-[#10B981]"
-                      : backendState.kind === "loading" ||
-                          backendState.kind === "offline"
-                        ? "bg-[#F59E0B]"
-                        : "bg-[#EF4444]"
+                    isGuestMode
+                      ? "bg-[#F59E0B]"
+                      : backendState.kind === "ok"
+                        ? "bg-[#10B981]"
+                        : backendState.kind === "loading" ||
+                            backendState.kind === "offline"
+                          ? "bg-[#F59E0B]"
+                          : "bg-[#EF4444]"
                   }`}
                 />
               </div>
@@ -929,7 +989,11 @@ export function AppShell({
                     </p>
                   )}
                   <p className="truncate text-[10px] text-[#94A3B8]">
-                    {isOnline ? "Online · Offline Ready" : "Offline Ready"}
+                    {isGuestMode
+                      ? "Limited Access · Local"
+                      : isOnline
+                        ? "Online · Offline Ready"
+                        : "Offline Ready"}
                   </p>
                 </div>
               )}
@@ -938,10 +1002,10 @@ export function AppShell({
             <button
               id="sign-out-btn"
               type="button"
-              onClick={handleSignOut}
-              title="Sign out"
-              aria-label="Sign out"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+              onClick={isGuestMode ? handleExitGuestToLogin : handleSignOut}
+              title={isGuestMode ? "Sign In / Create Account" : "Sign out"}
+              aria-label={isGuestMode ? "Sign In / Create Account" : "Sign out"}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#FBBF24]"
             >
               <svg
                 className="h-4 w-4"
@@ -986,7 +1050,7 @@ export function AppShell({
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
-                href="/dashboard"
+                href={isGuestMode ? "/studio" : "/dashboard"}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] md:hidden"
                 aria-label="Vyuham Chess Home"
               >
@@ -994,7 +1058,7 @@ export function AppShell({
               </Link>
 
               <Link
-                href="/dashboard"
+                href={isGuestMode ? "/studio" : "/dashboard"}
                 className="hidden shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] xl:flex 2xl:gap-2.5"
                 title="Vyuham Chess — Structured Chess Mastery"
               >
@@ -1015,6 +1079,8 @@ export function AppShell({
                 <DesktopNavMenu
                   section={section}
                   mistakeCount={mistakeCount}
+                  isGuestMode={isGuestMode}
+                  onLockedNavigate={(label) => setGuestGateFeature(label)}
                   onCrossRouteNavigate={(href) => setNavPendingPath(href.split("?")[0] || "/")}
                 />
               </Suspense>
@@ -1024,7 +1090,7 @@ export function AppShell({
                 className="hidden min-w-0 items-center gap-1.5 text-xs sm:flex sm:text-sm xl:hidden"
               >
                 <Link
-                  href="/dashboard"
+                  href={isGuestMode ? "/studio" : "/dashboard"}
                   className={`shrink-0 font-medium transition-colors ${
                     isDark
                       ? "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -1327,6 +1393,18 @@ export function AppShell({
                     </svg>
                   </button>
                 </div>
+              ) : isGuestMode ? (
+                <button
+                  type="button"
+                  data-testid="guest-mode-sign-in-btn"
+                  onClick={handleExitGuestToLogin}
+                  title="Guest Mode (Limited Access) — click to sign in or create a free account"
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/12 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20 2xl:px-3 2xl:text-xs"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                  <span className="sm:hidden">Sign In</span>
+                  <span className="hidden sm:inline">Guest Mode · Sign In</span>
+                </button>
               ) : (
                 <button
                   type="button"
@@ -1379,9 +1457,11 @@ export function AppShell({
                     aria-haspopup="menu"
                     aria-expanded={profileMenuOpen}
                     title={
-                      resolvedUserLabel
-                        ? `${resolvedUserLabel} · Open Beta`
-                        : "Account menu"
+                      isGuestMode
+                        ? "Guest Mode · Limited Access"
+                        : resolvedUserLabel
+                          ? `${resolvedUserLabel} · Open Beta`
+                          : "Account menu"
                     }
                     className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:h-9 2xl:w-9 ${
                       isDark
@@ -1395,12 +1475,14 @@ export function AppShell({
                       className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ${
                         isDark ? "ring-[#0F172A]" : "ring-white"
                       } ${
-                        backendState.kind === "ok"
-                          ? "bg-[#10B981]"
-                          : backendState.kind === "loading" ||
-                              backendState.kind === "offline"
-                            ? "bg-[#F59E0B]"
-                            : "bg-[#EF4444]"
+                        isGuestMode
+                          ? "bg-[#F59E0B]"
+                          : backendState.kind === "ok"
+                            ? "bg-[#10B981]"
+                            : backendState.kind === "loading" ||
+                                backendState.kind === "offline"
+                              ? "bg-[#F59E0B]"
+                              : "bg-[#EF4444]"
                       }`}
                     />
                   </button>
@@ -1415,20 +1497,26 @@ export function AppShell({
                     <div className="px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate text-xs font-bold text-[#F8FAFC]">
-                          {resolvedUserLabel || "Player"}
+                          {isGuestMode ? "Guest" : resolvedUserLabel || "Player"}
                         </span>
                         <span className="shrink-0 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                          Open Beta
+                          {isGuestMode ? "Guest Mode" : "Open Beta"}
                         </span>
                       </div>
-                      {email && (
-                        <p
-                          data-testid="profile-menu-email"
-                          className="mt-1 truncate text-[11px] text-[#94A3B8]"
-                          title={email}
-                        >
-                          {email}
+                      {isGuestMode ? (
+                        <p className="mt-1 text-[11px] text-[#94A3B8]">
+                          Limited Access · Local preview
                         </p>
+                      ) : (
+                        email && (
+                          <p
+                            data-testid="profile-menu-email"
+                            className="mt-1 truncate text-[11px] text-[#94A3B8]"
+                            title={email}
+                          >
+                            {email}
+                          </p>
+                        )
                       )}
                     </div>
                     <div className="my-1 border-t border-[#334155]" />
@@ -1442,44 +1530,73 @@ export function AppShell({
                       <span className="truncate">Account &amp; Settings</span>
                       <span className="shrink-0 text-[10px] text-[#94A3B8]">→</span>
                     </Link>
-                    <Link
-                      href="/settings?tab=accounts"
-                      role="menuitem"
-                      data-testid="profile-linked-accounts-link"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155]"
-                    >
-                      <span className="truncate">Linked Chess Accounts</span>
-                      {lichessHandle && (
-                        <span className="shrink-0 truncate font-mono text-[10px] text-[#94A3B8]">
-                          @{syncData?.username ?? lichessHandle}
-                        </span>
-                      )}
-                    </Link>
-                    <div className="my-1 border-t border-[#334155]" />
-                    <button
-                      id="desktop-sign-out-btn"
-                      type="button"
-                      role="menuitem"
-                      onClick={handleSignOut}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#F87171] transition-colors hover:bg-[#334155]"
-                    >
-                      <svg
-                        className="h-4 w-4 shrink-0"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
+                    {!isGuestMode && (
+                      <Link
+                        href="/settings?tab=accounts"
+                        role="menuitem"
+                        data-testid="profile-linked-accounts-link"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155]"
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
-                        />
-                      </svg>
-                      <span>Sign out</span>
-                    </button>
+                        <span className="truncate">Linked Chess Accounts</span>
+                        {lichessHandle && (
+                          <span className="shrink-0 truncate font-mono text-[10px] text-[#94A3B8]">
+                            @{syncData?.username ?? lichessHandle}
+                          </span>
+                        )}
+                      </Link>
+                    )}
+                    <div className="my-1 border-t border-[#334155]" />
+                    {isGuestMode ? (
+                      <button
+                        id="desktop-sign-in-btn"
+                        data-testid="profile-guest-signin-btn"
+                        type="button"
+                        role="menuitem"
+                        onClick={handleExitGuestToLogin}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#334155]"
+                      >
+                        <svg
+                          className="h-4 w-4 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3-3H9m6 0-3-3m3 3-3 3"
+                          />
+                        </svg>
+                        <span>Sign In / Create Account</span>
+                      </button>
+                    ) : (
+                      <button
+                        id="desktop-sign-out-btn"
+                        type="button"
+                        role="menuitem"
+                        onClick={handleSignOut}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#F87171] transition-colors hover:bg-[#334155]"
+                      >
+                        <svg
+                          className="h-4 w-4 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+                          />
+                        </svg>
+                        <span>Sign out</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1581,20 +1698,37 @@ export function AppShell({
           >
             {navItems.map((item) => {
               const active = section === item.id;
+              const locked = isGuestMode && !isGuestAllowedHref(item.href);
               return (
                 <Link
                   key={`mstrip-${item.id}`}
                   href={item.href}
-                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  prefetch={locked ? false : undefined}
+                  onClick={(e) => {
+                    if (locked) {
+                      e.preventDefault();
+                      setGuestGateFeature(item.label);
+                    }
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     active
                       ? "bg-[#F59E0B] text-[#0F172A]"
-                      : isDark
-                        ? "text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
-                        : "text-slate-600 hover:bg-slate-200"
+                      : locked
+                        ? "text-[#64748B] hover:bg-[#1E293B]/60 hover:text-[#CBD5E1]"
+                        : isDark
+                          ? "text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
+                          : "text-slate-600 hover:bg-slate-200"
                   }`}
                 >
-                  {item.shortLabel}
-                  {item.badge !== undefined ? ` (${item.badge})` : ""}
+                  <span>{item.shortLabel}</span>
+                  {locked ? (
+                    <svg className="h-2.5 w-2.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="4" y="11" width="16" height="10" rx="2" />
+                      <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                    </svg>
+                  ) : item.badge !== undefined ? (
+                    ` (${item.badge})`
+                  ) : null}
                 </Link>
               );
             })}
@@ -1608,7 +1742,7 @@ export function AppShell({
               isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
             }`}
           >
-            <Link href="/dashboard" className="shrink-0 text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
+            <Link href={isGuestMode ? "/studio" : "/dashboard"} className="shrink-0 text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
             {breadcrumbSegments && breadcrumbSegments.length > 0 ? (
               breadcrumbSegments.map((seg, idx) => {
                 const isLast = idx === breadcrumbSegments.length - 1;
@@ -1663,17 +1797,31 @@ export function AppShell({
       >
         {mobileLeftHubs.map((item) => {
           const active = section === item.id;
+          const locked = isGuestMode && !isGuestAllowedHref(item.href);
           return (
             <Link
               key={item.id}
               id={`mobile-nav-${item.id}`}
               href={item.href}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
-                active ? "text-[#F59E0B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
+              prefetch={locked ? false : undefined}
+              onClick={(e) => {
+                if (locked) {
+                  e.preventDefault();
+                  setGuestGateFeature(item.label);
+                }
+              }}
+              className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+                active ? "text-[#F59E0B]" : locked ? "text-[#64748B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
               {item.icon}
               <span>{item.shortLabel}</span>
+              {locked && (
+                <svg className="absolute right-2 top-1 h-2.5 w-2.5 text-[#64748B]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              )}
             </Link>
           );
         })}
@@ -1698,22 +1846,35 @@ export function AppShell({
 
         {mobileRightHubs.map((item) => {
           const active = section === item.id;
+          const locked = isGuestMode && !isGuestAllowedHref(item.href);
           return (
             <Link
               key={item.id}
               id={`mobile-nav-${item.id}`}
               href={item.href}
+              prefetch={locked ? false : undefined}
+              onClick={(e) => {
+                if (locked) {
+                  e.preventDefault();
+                  setGuestGateFeature(item.label);
+                }
+              }}
               className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
-                active ? "text-[#F59E0B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                active ? "text-[#F59E0B]" : locked ? "text-[#64748B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
               {item.icon}
               <span>{item.shortLabel}</span>
-              {item.badge !== undefined && (
+              {locked ? (
+                <svg className="absolute right-2 top-1 h-2.5 w-2.5 text-[#64748B]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              ) : item.badge !== undefined ? (
                 <span className="absolute right-1/2 top-0.5 translate-x-4 rounded-full bg-[#F59E0B] px-1.5 font-mono text-[9px] font-bold text-[#0F172A]">
                   {item.badge}
                 </span>
-              )}
+              ) : null}
             </Link>
           );
         })}
@@ -1750,6 +1911,7 @@ export function AppShell({
             <div className="flex-1 space-y-1">
               {navItems.map((item) => {
                 const active = section === item.id;
+                const locked = isGuestMode && !isGuestAllowedHref(item.href);
                 const hasChildren = Boolean(item.children && item.children.length > 0);
                 const isExpanded = Boolean(expandedMobileGroups[item.id]);
 
@@ -1758,17 +1920,26 @@ export function AppShell({
                     <Link
                       key={item.id}
                       href={item.href}
-                      onClick={(e) => handleMobileNavClick(e, item.href)}
+                      prefetch={locked ? false : undefined}
+                      onClick={(e) => handleMobileNavClick(e, item.href, item.label)}
                       className={`flex min-h-[44px] items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                         active
                           ? "bg-[#F59E0B]/15 text-[#FBBF24]"
-                          : "text-[#E2E8F0] hover:bg-[#1E293B]"
+                          : locked
+                            ? "text-[#64748B] hover:bg-[#1E293B]/60 hover:text-[#CBD5E1]"
+                            : "text-[#E2E8F0] hover:bg-[#1E293B]"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
                         {item.icon}
                         <span>{item.label}</span>
                       </span>
+                      {locked && (
+                        <svg className="h-3.5 w-3.5 shrink-0 text-[#64748B]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="4" y="11" width="16" height="10" rx="2" />
+                          <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                        </svg>
+                      )}
                     </Link>
                   );
                 }
@@ -1778,18 +1949,24 @@ export function AppShell({
                     <div className="flex items-center">
                       <Link
                         href={item.href}
-                        onClick={(e) => handleMobileNavClick(e, item.href)}
+                        prefetch={locked ? false : undefined}
+                        onClick={(e) => handleMobileNavClick(e, item.href, item.label)}
                         className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-l-xl px-3 py-2 text-xs font-semibold ${
-                          active ? "text-[#FBBF24]" : "text-[#E2E8F0]"
+                          active ? "text-[#FBBF24]" : locked ? "text-[#64748B]" : "text-[#E2E8F0]"
                         }`}
                       >
                         {item.icon}
                         <span className="truncate">{item.label}</span>
-                        {item.badge !== undefined && (
+                        {locked ? (
+                          <svg className="ml-auto h-3.5 w-3.5 shrink-0 text-[#64748B]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="4" y="11" width="16" height="10" rx="2" />
+                            <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
+                        ) : item.badge !== undefined ? (
                           <span className="ml-auto rounded-full bg-[#F59E0B] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#0F172A]">
                             {item.badge}
                           </span>
-                        )}
+                        ) : null}
                       </Link>
                       <button
                         type="button"
@@ -1818,23 +1995,32 @@ export function AppShell({
                     </div>
                     {isExpanded && (
                       <div className="space-y-0.5 border-t border-[#334155]/60 px-2 py-1.5">
-                        {item.children?.map((sub) => (
-                          <Link
-                            key={sub.id}
-                            href={sub.href}
-                            onClick={(e) => handleMobileNavClick(e, sub.href)}
-                            className="flex min-h-[40px] flex-col justify-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[#334155]"
-                          >
-                            <span className="text-xs font-medium text-[#F8FAFC]">
-                              {sub.label}
-                            </span>
-                            {sub.description && (
-                              <span className="text-[10px] text-[#94A3B8]">
-                                {sub.description}
+                        {item.children?.map((sub) => {
+                          const subLocked = isGuestMode && !isGuestAllowedHref(sub.href);
+                          return (
+                            <Link
+                              key={sub.id}
+                              href={sub.href}
+                              prefetch={subLocked ? false : undefined}
+                              onClick={(e) => handleMobileNavClick(e, sub.href, sub.label)}
+                              className="flex min-h-[40px] flex-col justify-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[#334155]"
+                            >
+                              <span className="flex items-center justify-between gap-2 text-xs font-medium text-[#F8FAFC]">
+                                <span className={subLocked ? "text-[#94A3B8]" : ""}>{sub.label}</span>
+                                {subLocked && (
+                                  <span className="rounded border border-[#475569] bg-[#0F172A] px-1 py-0.5 text-[9px] font-bold uppercase text-[#94A3B8]">
+                                    Account
+                                  </span>
+                                )}
                               </span>
-                            )}
-                          </Link>
-                        ))}
+                              {sub.description && (
+                                <span className="text-[10px] text-[#94A3B8]">
+                                  {sub.description}
+                                </span>
+                              )}
+                            </Link>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1851,14 +2037,25 @@ export function AppShell({
                 <span>Account &amp; Settings</span>
                 <span className="text-[11px] text-[#94A3B8]">→</span>
               </Link>
-              <button
-                id="mobile-sign-out-btn"
-                type="button"
-                onClick={handleSignOut}
-                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#F87171] hover:bg-[#1E293B]"
-              >
-                Sign Out
-              </button>
+              {isGuestMode ? (
+                <button
+                  id="mobile-sign-in-btn"
+                  type="button"
+                  onClick={handleExitGuestToLogin}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#FBBF24] hover:bg-[#1E293B]"
+                >
+                  Sign In / Create Account
+                </button>
+              ) : (
+                <button
+                  id="mobile-sign-out-btn"
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#F87171] hover:bg-[#1E293B]"
+                >
+                  Sign Out
+                </button>
+              )}
             </div>
           </div>
         </>
@@ -2036,11 +2233,124 @@ export function AppShell({
         onClose={() => setImportModalOpen(false)}
         defaultPlayerName={lichessHandle || displayName}
       />
-      <CommandSearchModal open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
+      <CommandSearchModal
+        open={cmdkOpen}
+        onClose={() => setCmdkOpen(false)}
+        isGuestMode={isGuestMode}
+        onLockedNavigate={(label) => setGuestGateFeature(label)}
+      />
       <AgentDrawer
         open={agentDrawerOpen}
         onClose={() => setAgentDrawerOpen(false)}
       />
+
+      {guestGateFeature && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/75 p-3 backdrop-blur-xs sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setGuestGateFeature(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="guest-upgrade-title"
+            data-testid="guest-upgrade-modal"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#334155] bg-[#1E293B] text-[#F8FAFC] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#334155]/70 px-5 py-4">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Guest Mode · Limited Access
+                </span>
+                <h2
+                  id="guest-upgrade-title"
+                  className="mt-2 text-base font-bold tracking-tight text-[#F8FAFC] sm:text-lg"
+                >
+                  Sign in to unlock {guestGateFeature}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
+                  Guest Mode lets you explore local training and engine tools right away. Create a free account to sync personal games, studies, and progress across devices.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setGuestGateFeature(null)}
+                className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="grid gap-3 px-5 py-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-500/30 bg-[#0F172A]/75 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  Included in Guest Mode
+                </p>
+                <ul className="mt-2 space-y-1.5 text-xs text-[#E2E8F0]">
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-emerald-400">✓</span> Analysis Studio
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-emerald-400">✓</span> Opening Repertoire &amp; Drills
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-emerald-400">✓</span> Learn &amp; Labs
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-emerald-400">✓</span> Tournament Prep
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-emerald-400">✓</span> OTB Import
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-[#F59E0B]/35 bg-[#0F172A]/75 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Free with Account
+                </p>
+                <ul className="mt-2 space-y-1.5 text-xs text-[#E2E8F0]">
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-[#FBBF24]">•</span> Personal Dashboard
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-[#FBBF24]">•</span> Mistake Queue &amp; Blunder DNA
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-[#FBBF24]">•</span> Lichess Studies Sync
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <span className="text-[#FBBF24]">•</span> Games Ledger &amp; Cloud Backup
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#334155]/70 bg-[#0F172A]/50 px-5 py-3">
+              <button
+                type="button"
+                data-testid="guest-modal-continue-btn"
+                onClick={() => setGuestGateFeature(null)}
+                className="min-h-[36px] rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-1.5 text-xs font-semibold text-[#CBD5E1] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+              >
+                Continue as Guest
+              </button>
+              <button
+                type="button"
+                data-testid="guest-modal-signin-btn"
+                onClick={handleExitGuestToLogin}
+                className="min-h-[36px] rounded-xl bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+              >
+                Sign In / Create Account →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

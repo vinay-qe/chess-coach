@@ -625,6 +625,7 @@ export default function LoginPage() {
                   } catch {
                     // ignore offline/no-session errors when entering guest demo
                   }
+                  enableGuestDemoCookie();
                   router.push("/studio?demo=1");
                 }}
                 className="flex cursor-pointer items-center justify-center rounded-xl border border-amber-500/50 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"

@@ -9,6 +9,7 @@ import {
   loadOpeningMastery,
   setStudioHandoff,
 } from "@/lib/training/hub";
+import { isGuestAllowedHref } from "@/lib/auth/guestAccess";
 
 interface CommandItem {
   id: string;
@@ -21,6 +22,8 @@ interface CommandItem {
 interface CommandSearchModalProps {
   open: boolean;
   onClose: () => void;
+  isGuestMode?: boolean;
+  onLockedNavigate?: (label: string, href: string) => void;
 }
 
 const HUB_ITEMS: Array<{ id: string; label: string; subtitle: string; href: string }> = [
@@ -33,7 +36,12 @@ const HUB_ITEMS: Array<{ id: string; label: string; subtitle: string; href: stri
   { id: "hub-games", label: "Games Ledger", subtitle: "Unified OTB, Study & Online games", href: "/games" },
 ];
 
-export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
+export function CommandSearchModal({
+  open,
+  onClose,
+  isGuestMode = false,
+  onLockedNavigate,
+}: CommandSearchModalProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState("");
@@ -43,16 +51,24 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
   useEffect(() => {
     if (!open) return;
 
-    const nextItems: CommandItem[] = HUB_ITEMS.map((h) => ({
-      id: h.id,
-      group: "Hubs",
-      label: h.label,
-      subtitle: h.subtitle,
-      onSelect: () => {
-        router.push(h.href);
-        onClose();
-      },
-    }));
+    const nextItems: CommandItem[] = HUB_ITEMS.map((h) => {
+      const locked = isGuestMode && !isGuestAllowedHref(h.href);
+      return {
+        id: h.id,
+        group: "Hubs",
+        label: h.label,
+        subtitle: locked ? `${h.subtitle} · Sign in to unlock` : h.subtitle,
+        onSelect: () => {
+          if (locked) {
+            onLockedNavigate?.(h.label, h.href);
+            onClose();
+            return;
+          }
+          router.push(h.href);
+          onClose();
+        },
+      };
+    });
 
     try {
       for (const n of loadOpeningMastery()) {
@@ -71,6 +87,7 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
       // ignore localStorage read errors
     }
 
+    if (!isGuestMode) {
     try {
       for (const st of loadStoredStudies()) {
         nextItems.push({
@@ -148,6 +165,7 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
     } catch {
       // ignore
     }
+    }
 
     const timer = window.setTimeout(() => {
       setItems(nextItems);
@@ -156,7 +174,7 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
       inputRef.current?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [open, onClose, router]);
+  }, [open, onClose, router, isGuestMode, onLockedNavigate]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
