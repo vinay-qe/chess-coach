@@ -2,7 +2,6 @@
 
 export type UserAccountRole = "player" | "coach";
 export type PrimaryChessPlatform = "lichess" | "chesscom";
-export type PlanTierId = "free" | "pro" | "coach";
 export type CoachAccessScope = "full" | "games_only";
 export type CoachConsentStatus = "approved" | "pending" | "revoked";
 
@@ -18,8 +17,6 @@ export interface CoachConsentRecord {
 export interface AccountSettingsState {
   role: UserAccountRole;
   primaryPlatform: PrimaryChessPlatform;
-  planTier: PlanTierId;
-  seatCount: number;
   coaches: CoachConsentRecord[];
 }
 
@@ -30,8 +27,6 @@ export function getDefaultAccountSettings(): AccountSettingsState {
   return {
     role: "player",
     primaryPlatform: "lichess",
-    planTier: "pro",
-    seatCount: 1,
     coaches: [],
   };
 }
@@ -46,14 +41,6 @@ export function loadAccountSettings(): AccountSettingsState {
     const role: UserAccountRole = parsed.role === "coach" ? "coach" : "player";
     const primaryPlatform: PrimaryChessPlatform =
       parsed.primaryPlatform === "chesscom" ? "chesscom" : "lichess";
-    const planTier: PlanTierId =
-      parsed.planTier === "free" || parsed.planTier === "coach"
-        ? parsed.planTier
-        : "pro";
-    const seatCount =
-      typeof parsed.seatCount === "number" && Number.isFinite(parsed.seatCount) && parsed.seatCount >= 1
-        ? Math.floor(parsed.seatCount)
-        : 1;
     const coaches: CoachConsentRecord[] = Array.isArray(parsed.coaches)
       ? parsed.coaches
           .filter(
@@ -78,7 +65,7 @@ export function loadAccountSettings(): AccountSettingsState {
                 : new Date().toISOString(),
           }))
       : [];
-    return { role, primaryPlatform, planTier, seatCount, coaches };
+    return { role, primaryPlatform, coaches };
   } catch {
     return fallback;
   }

@@ -1380,7 +1380,7 @@ export function AppShell({
                     aria-expanded={profileMenuOpen}
                     title={
                       resolvedUserLabel
-                        ? `${resolvedUserLabel} · Pro Tier`
+                        ? `${resolvedUserLabel} · Open Beta`
                         : "Account menu"
                     }
                     className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:h-9 2xl:w-9 ${
@@ -1418,7 +1418,7 @@ export function AppShell({
                           {resolvedUserLabel || "Player"}
                         </span>
                         <span className="shrink-0 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                          Pro Tier
+                          Open Beta
                         </span>
                       </div>
                       {email && (

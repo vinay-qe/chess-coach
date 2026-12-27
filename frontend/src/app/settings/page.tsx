@@ -30,7 +30,7 @@ import {
   runLiveLichessSync,
 } from "@/lib/training/hub";
 
-type SettingsTabId = "account" | "accounts" | "billing" | "agent" | "coach";
+type SettingsTabId = "account" | "accounts" | "agent" | "coach";
 
 const SETTINGS_TABS: readonly {
   id: SettingsTabId;
@@ -51,12 +51,6 @@ const SETTINGS_TABS: readonly {
     description: "Lichess, Chess.com & default handle",
   },
   {
-    id: "billing",
-    label: "Subscription & Billing",
-    shortLabel: "Billing",
-    description: "Plan tier, seats & Stripe portal",
-  },
-  {
     id: "agent",
     label: "AI / Agent & BYOK",
     shortLabel: "AI & BYOK",
@@ -73,12 +67,7 @@ const SETTINGS_TABS: readonly {
 const SHELL_PROFILE_KEY = "vyuham.shellProfile.v1";
 
 function parseTabParam(raw: string | null): SettingsTabId {
-  if (
-    raw === "accounts" ||
-    raw === "billing" ||
-    raw === "agent" ||
-    raw === "coach"
-  ) {
+  if (raw === "accounts" || raw === "agent" || raw === "coach") {
     return raw;
   }
   return "account";
@@ -205,7 +194,6 @@ export default function SettingsPage() {
     tone: "ok" | "info" | "warn";
     text: string;
   } | null>(null);
-  const [billingNotice, setBillingNotice] = useState(false);
 
   useEffect(() => {
     if (!isClient) return;
@@ -273,7 +261,6 @@ export default function SettingsPage() {
   const selectTab = useCallback((tab: SettingsTabId) => {
     setActiveTab(tab);
     setNotice(null);
-    setBillingNotice(false);
     if (typeof window !== "undefined") {
       const nextUrl = tab === "account" ? "/settings" : `/settings?tab=${tab}`;
       window.history.replaceState(null, "", nextUrl);
@@ -495,16 +482,6 @@ export default function SettingsPage() {
     [activeTab],
   );
 
-  const planSummary = useMemo(() => {
-    if (accountState.planTier === "free") {
-      return { label: "Free", desc: "Core drills, manual PGN import & local Stockfish analysis." };
-    }
-    if (accountState.planTier === "coach") {
-      return { label: "Coach", desc: "Multi-student oversight, shared studies & Blunder DNA review." };
-    }
-    return { label: "Pro Tier", desc: "Full Mistake Queue, SM-2 Opening Gates, Threat Lab & Offline Sync." };
-  }, [accountState.planTier]);
-
   return (
     <AppShell
       section="dashboard"
@@ -525,11 +502,14 @@ export default function SettingsPage() {
               Account &amp; Settings
             </h1>
             <p className="mt-1 text-sm text-[#94A3B8]">
-              Manage your role, linked chess handles, subscription, BYOK agent keys, and coach access.
+              Manage your role, linked chess handles, BYOK agent keys, and coach access.
             </p>
           </div>
-          <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
-            {planSummary.label}
+          <span
+            data-testid="settings-open-beta-badge"
+            className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]"
+          >
+            Open Beta · Unlimited
           </span>
         </div>
 
@@ -599,6 +579,13 @@ export default function SettingsPage() {
                   <p className="mt-0.5 text-xs text-[#94A3B8]">
                     Choose how Vyuham tailors your training workspace without crowding the sign-in screen.
                   </p>
+                </div>
+
+                <div
+                  data-testid="settings-open-beta-callout"
+                  className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-100"
+                >
+                  <strong className="font-semibold text-emerald-300">Open Beta</strong> — All registered accounts include full, unlimited access to Stockfish 19, Maia (1100–2200), training labs, and any BYOK AI model with no subscription required.
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -807,63 +794,6 @@ export default function SettingsPage() {
                   </button>
                 </div>
               </form>
-            )}
-
-            {activeTab === "billing" && (
-              <div data-testid="settings-panel-billing" className="space-y-4">
-                <div>
-                  <h2 className="text-base font-bold text-[#F8FAFC]">
-                    Subscription &amp; Billing
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#94A3B8]">
-                    Review your current access tier and seat allocation.
-                  </p>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-[#F59E0B]/35 bg-[#0F172A]/80 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Current Plan
-                    </p>
-                    <p className="mt-1 text-lg font-bold text-[#FBBF24]">
-                      {planSummary.label}
-                    </p>
-                    <p className="mt-1 text-xs text-[#CBD5E1]">
-                      {planSummary.desc}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#334155] bg-[#0F172A]/80 p-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Active Seats
-                    </p>
-                    <p className="mt-1 text-lg font-bold tabular-nums text-[#F8FAFC]">
-                      {accountState.seatCount}
-                    </p>
-                    <p className="mt-1 text-xs text-[#94A3B8]">
-                      Individual beta workspace included at no charge during preview.
-                    </p>
-                  </div>
-                </div>
-
-                {billingNotice && (
-                  <p className="rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-3.5 py-2 text-xs text-[#FDE68A]">
-                    Stripe Customer Portal will activate once paid billing launches after the beta preview. Your current plan remains active with zero interruption.
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155]/70 pt-3">
-                  <span className="text-[11px] text-[#94A3B8]">
-                    Supported tiers: Free · Pro Tier · Coach
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setBillingNotice(true)}
-                    className="min-h-[38px] rounded-xl border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-4 py-2 text-xs font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
-                  >
-                    Manage Billing / Stripe Portal
-                  </button>
-                </div>
-              </div>
             )}
 
             {activeTab === "agent" && (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import { loadByokSettings } from "@/lib/aow/byokStorage";
@@ -57,6 +58,7 @@ export function ImportScanModal({
   const [ocrNotice, setOcrNotice] = useState<{
     tone: "ok" | "info" | "warn";
     text: string;
+    needsByokKey?: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +98,8 @@ export function ImportScanModal({
     if (!byok.apiKey.trim()) {
       setOcrNotice({
         tone: "info",
-        text: 'Add a Vision/BYOK API key in Settings → AI & BYOK (or Agent ⚙) to auto-read handwritten scoresheets — or click "Open Photo in Studio →" below to enter moves directly beside your photo.',
+        needsByokKey: true,
+        text: 'Add a Vision-capable BYOK key to auto-read player names, result & SAN moves from your photo — or click "Open Photo in Studio →" below to enter moves beside your photo.',
       });
       return;
     }
@@ -453,6 +456,19 @@ export function ImportScanModal({
                           }`}
                         >
                           {ocrNotice.text}
+                          {ocrNotice.needsByokKey && (
+                            <>
+                              {" "}
+                              <Link
+                                href="/settings?tab=agent"
+                                data-testid="otb-ocr-configure-byok-link"
+                                onClick={onClose}
+                                className="font-semibold text-[#FBBF24] underline hover:text-[#FCD34D]"
+                              >
+                                Configure BYOK Key →
+                              </Link>
+                            </>
+                          )}
                         </p>
                       )}
                     </div>

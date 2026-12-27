@@ -18,6 +18,7 @@ import {
 import {
   buildCanonicalRepertoireAndEvaluateGames,
   isPlayedGameStudyChapter,
+  type CanonicalEvaluationResult,
   type CanonicalRepertoireSource,
   type MasterMainlineCacheEntry,
   type RawGameForRepertoireCheck,
@@ -975,12 +976,95 @@ function parsePgnDateMs(pgn?: string | null, fallbackIso?: string): number | nul
  * (any move annotated with ??, ?, ?!, or coach/engine mistake commentary).
  * When `onlyMine` is true (default), filters to the connected player's own side.
  */
+const STUDIES_RAW_KEY = "chess_coach_studies_v1";
+const WORKBENCH_GAMES_RAW_KEY = "chess_coach_workbench_games_v1";
+
+function readRawStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+let cachedCanonicalEval: {
+  key: string;
+  value: CanonicalEvaluationResult;
+} | null = null;
+
+function buildCanonicalCacheKey(): string {
+  return [
+    readRawStorage(STUDIES_RAW_KEY) ?? "",
+    readRawStorage(SYNC_KEY) ?? "",
+    readRawStorage(WORKBENCH_GAMES_RAW_KEY) ?? "",
+    readRawStorage(EXPLORER_MAINLINE_CACHE_KEY) ?? "",
+  ].join("\x1f");
+}
+
+function getCachedCanonicalEvaluation(params?: {
+  studies?: StoredStudy[];
+  syncData?: LichessSyncPayload | null;
+  otbGames?: ReturnType<typeof loadSavedWorkbenchGames>;
+}): CanonicalEvaluationResult {
+  const canCache = typeof window !== "undefined";
+  const cacheKey = canCache ? buildCanonicalCacheKey() : "";
+  if (canCache && cachedCanonicalEval && cachedCanonicalEval.key === cacheKey) {
+    return cachedCanonicalEval.value;
+  }
+  const studies = params?.studies ?? loadStoredStudies();
+  const syncData = params?.syncData !== undefined ? params.syncData : loadCachedLichessSync();
+  const otbGames = params?.otbGames ?? loadSavedWorkbenchGames();
+  const handleTokens = buildHandleTokens(syncData?.username);
+  const rawGames = collectRawGamesForRepertoireCheck(
+    syncData,
+    otbGames,
+    studies,
+    handleTokens,
+  );
+  const value = buildCanonicalRepertoireAndEvaluateGames({
+    studies,
+    rawGames,
+    explorerCache: loadExplorerMainlinesCache(),
+  });
+  if (canCache) {
+    cachedCanonicalEval = { key: cacheKey, value };
+  }
+  return value;
+}
+
+const cachedMistakeQueues = new Map<
+  string,
+  { key: string; value: MistakePuzzleItem[] }
+>();
+
+const cachedOpeningMasteries = new Map<
+  string,
+  { key: string; value: OpeningMasteryNode[] }
+>();
+
 export function getMistakeQueue(options?: {
   onlyMine?: boolean;
   impactGatedOnly?: boolean;
 }): MistakePuzzleItem[] {
   const onlyMine = options?.onlyMine ?? true;
   const impactGatedOnly = options?.impactGatedOnly ?? true;
+  const optionKey = `${onlyMine ? "1" : "0"}:${impactGatedOnly ? "1" : "0"}`;
+  const canCache = typeof window !== "undefined";
+  const cacheKey = canCache
+    ? [
+        buildCanonicalCacheKey(),
+        readRawStorage(DEVIATION_EVAL_CACHE_KEY) ?? "",
+        readRawStorage(SOLVED_MISTAKES_KEY) ?? "",
+        readRawStorage(WASM_EXTRACTED_MISTAKES_KEY) ?? "",
+      ].join("\x1f")
+    : "";
+  if (canCache) {
+    const hit = cachedMistakeQueues.get(optionKey);
+    if (hit && hit.key === cacheKey) {
+      return hit.value;
+    }
+  }
   const evalCache = loadDeviationEvalCache();
   const studies = loadStoredStudies();
   const solved = loadSolvedMistakeIds();
@@ -1201,16 +1285,10 @@ export function getMistakeQueue(options?: {
 
   // 3. Route raw online & OTB game opening deviations against canonical repertoire nodes into Mistake Queue
   const otbGames = loadSavedWorkbenchGames();
-  const rawGamesForEval = collectRawGamesForRepertoireCheck(
+  const canonicalEval = getCachedCanonicalEvaluation({
+    studies,
     syncData,
     otbGames,
-    studies,
-    handleTokens,
-  );
-  const canonicalEval = buildCanonicalRepertoireAndEvaluateGames({
-    studies,
-    rawGames: rawGamesForEval,
-    explorerCache: loadExplorerMainlinesCache(),
   });
   const existingPosKeys = new Set(
     items.map((m) => `${m.fen.split(" ").slice(0, 4).join(" ")}::${m.playedUci}`),
@@ -1274,6 +1352,9 @@ export function getMistakeQueue(options?: {
   // Sort blunders first, then mistakes, then inaccuracies
   const rank = { blunder: 0, mistake: 1, inaccuracy: 2 };
   items.sort((a, b) => rank[a.severity] - rank[b.severity]);
+  if (canCache) {
+    cachedMistakeQueues.set(optionKey, { key: cacheKey, value: items });
+  }
   return items;
 }
 
@@ -1443,21 +1524,7 @@ export function getMissingExplorerMainlineEcos(): Array<{
   gameCount: number;
   seedMovesUci: string[];
 }> {
-  const syncData = loadCachedLichessSync();
-  const studies = loadStoredStudies();
-  const otbGames = loadSavedWorkbenchGames();
-  const handleTokens = buildHandleTokens(syncData?.username);
-  const rawGames = collectRawGamesForRepertoireCheck(
-    syncData,
-    otbGames,
-    studies,
-    handleTokens,
-  );
-  const evaluation = buildCanonicalRepertoireAndEvaluateGames({
-    studies,
-    rawGames,
-    explorerCache: loadExplorerMainlinesCache(),
-  });
+  const evaluation = getCachedCanonicalEvaluation();
   return evaluation.missingExplorerEcos;
 }
 
@@ -1476,6 +1543,25 @@ export function loadOpeningMastery(options?: {
   includeUnconfigured?: boolean;
 }): OpeningMasteryNode[] {
   const includeUnconfigured = options?.includeUnconfigured ?? false;
+  const optionKey = includeUnconfigured ? "all" : "active";
+  const canCache = typeof window !== "undefined";
+  const nowMs = Date.now();
+  const minuteBucket = Math.floor(nowMs / 60_000);
+  const cacheKey = canCache
+    ? [
+        buildCanonicalCacheKey(),
+        readRawStorage(SAVED_WARMUP_LINES_KEY) ?? "",
+        readRawStorage(OPENING_PROGRESS_KEY) ?? "",
+        readRawStorage(CONFIGURED_OPENINGS_KEY) ?? "",
+        String(minuteBucket),
+      ].join("\x1f")
+    : "";
+  if (canCache) {
+    const hit = cachedOpeningMasteries.get(optionKey);
+    if (hit && hit.key === cacheKey) {
+      return hit.value;
+    }
+  }
   const syncData = loadCachedLichessSync();
   const studies = loadStoredStudies();
   const otbGames = loadSavedWorkbenchGames();
@@ -1483,18 +1569,11 @@ export function loadOpeningMastery(options?: {
   const progressMap = readOpeningProgressMap();
   const configuredKeys = loadConfiguredOpeningKeys();
   const handleTokens = buildHandleTokens(syncData?.username);
-  const nowMs = Date.now();
 
-  const rawGames = collectRawGamesForRepertoireCheck(
+  const evaluation = getCachedCanonicalEvaluation({
+    studies,
     syncData,
     otbGames,
-    studies,
-    handleTokens,
-  );
-  const evaluation = buildCanonicalRepertoireAndEvaluateGames({
-    studies,
-    rawGames,
-    explorerCache: loadExplorerMainlinesCache(),
   });
 
   const selection = selectActiveRepertoireNodes(
@@ -1624,6 +1703,9 @@ export function loadOpeningMastery(options?: {
     });
   }
 
+  if (canCache) {
+    cachedOpeningMasteries.set(optionKey, { key: cacheKey, value: nodes });
+  }
   return nodes;
 }
 

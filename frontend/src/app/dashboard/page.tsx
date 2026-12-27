@@ -106,6 +106,8 @@ function formatShortDate(epochMs: number): string {
 }
 
 let cachedDashboardWatchlist: ScoutWatchlistEntry[] | null = null;
+let cachedDashboardGeoCountry: string | null = null;
+let cachedDashboardProfileName: string | null = null;
 
 export default function DashboardPage() {
   const isClient = useIsClient();
@@ -130,8 +132,12 @@ export default function DashboardPage() {
   const [otbDraftTarget, setOtbDraftTarget] = useState("");
   const [otbLookupBusy, setOtbLookupBusy] = useState(false);
   const [otbLookupError, setOtbLookupError] = useState<string | null>(null);
-  const [profileDisplayName, setProfileDisplayName] = useState("");
-  const [geoCountry, setGeoCountry] = useState<string | null>(null);
+  const [profileDisplayName, setProfileDisplayName] = useState(
+    () => cachedDashboardProfileName ?? "",
+  );
+  const [geoCountry, setGeoCountry] = useState<string | null>(
+    () => cachedDashboardGeoCountry,
+  );
   const [otbVerifiedName, setOtbVerifiedName] = useState<string | null>(null);
   const [otbNameMismatch, setOtbNameMismatch] = useState(false);
   const [otbOwnershipConfirmed, setOtbOwnershipConfirmed] = useState(false);
@@ -239,27 +245,34 @@ export default function DashboardPage() {
       if (active) setWatchlist(entries);
     });
 
-    void fetch("/api/geo")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { countryCode?: string } | null) => {
-        if (active && data?.countryCode && data.countryCode !== "INTL") {
-          setGeoCountry(data.countryCode);
-        }
-      })
-      .catch(() => {});
+    if (cachedDashboardGeoCountry === null) {
+      void fetch("/api/geo")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { countryCode?: string } | null) => {
+          if (data?.countryCode && data.countryCode !== "INTL") {
+            cachedDashboardGeoCountry = data.countryCode;
+            if (active) setGeoCountry(data.countryCode);
+          }
+        })
+        .catch(() => {});
+    }
 
-    if (typeof navigator === "undefined" || navigator.onLine) {
+    if (
+      cachedDashboardProfileName === null &&
+      (typeof navigator === "undefined" || navigator.onLine)
+    ) {
       try {
         void createClient()
           .auth.getUser()
           .then(({ data: { user } }) => {
-            if (!active || !user) return;
+            if (!user) return;
             const md = user.user_metadata ?? {};
             const name =
               (typeof md.display_name === "string" && md.display_name.trim()) ||
               (typeof md.full_name === "string" && md.full_name.trim()) ||
               (user.email ? user.email.split("@")[0] : "");
-            setProfileDisplayName(name);
+            cachedDashboardProfileName = name;
+            if (active) setProfileDisplayName(name);
           })
           .catch(() => {});
       } catch {
@@ -809,7 +822,7 @@ export default function DashboardPage() {
           chesscomRating={null}
           blunderRateLabel={blunderRateLabel}
           flaggedMovesCount={unresolvedMistakes.length}
-          tierLabel="Pro Tier"
+          tierLabel="Open Beta"
           onEditOtb={() => {
             if (!editingOtb) {
               const initialFed =

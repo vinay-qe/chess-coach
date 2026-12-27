@@ -53,7 +53,13 @@ import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
 } from "@/lib/chess/moveClassifier";
+import { loadByokSettings } from "@/lib/aow/byokStorage";
+import {
+  extractScoresheetMovesWithByok,
+  fileToCompressedDataUrl,
+} from "@/lib/chess/scoresheetOcr";
 import { getOtbPhotoBlob } from "@/lib/storage/offlineDb";
+import { removeOfflineMutationByPhotoBlobId } from "@/lib/storage/offlineSync";
 import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
@@ -907,6 +913,97 @@ function StudioContent({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [activePhotoBlobId]);
+
+  const [studioOcrBusy, setStudioOcrBusy] = useState(false);
+  const [studioOcrNotice, setStudioOcrNotice] = useState<{
+    tone: "ok" | "info" | "warn";
+    text: string;
+    needsByokKey?: boolean;
+  } | null>(null);
+
+  const handleStudioPhotoOcr = useCallback(async () => {
+    if (!activePhotoBlobId || studioOcrBusy) return;
+    const byok = loadByokSettings();
+    if (!byok.apiKey.trim()) {
+      setStudioOcrNotice({
+        tone: "info",
+        needsByokKey: true,
+        text: "Add a Vision-capable BYOK key to auto-read player names, result & moves straight onto the board.",
+      });
+      return;
+    }
+    setStudioOcrBusy(true);
+    setStudioOcrNotice(null);
+    try {
+      const record = await getOtbPhotoBlob(activePhotoBlobId);
+      if (!record?.blob) {
+        setStudioOcrNotice({
+          tone: "warn",
+          text: "Scoresheet photo blob is not available locally on this device.",
+        });
+        return;
+      }
+      const dataUrl = await fileToCompressedDataUrl(record.blob);
+      const res = await extractScoresheetMovesWithByok(dataUrl, byok);
+      const nextWhite = res.white || meta.white || "White";
+      const nextBlack = res.black || meta.black || "Opponent";
+      const nextResult = res.result && res.result !== "*" ? res.result : meta.result || "*";
+      const nextTitle = res.event || meta.title || "OTB Scoresheet";
+      const headerParts = [
+        `[Event "${nextTitle}"]`,
+        `[White "${nextWhite}"]`,
+        `[Black "${nextBlack}"]`,
+        `[Result "${nextResult}"]`,
+      ].join("\n");
+
+      if (res.validPgn) {
+        const parsed = parseTextToTimeline(`${headerParts}\n\n${res.validPgn}`);
+        setTimeline(parsed.timeline);
+        setMeta({
+          ...parsed.meta,
+          title: nextTitle,
+          white: nextWhite,
+          black: nextBlack,
+          result: nextResult,
+          date: parsed.meta.date || meta.date,
+        });
+        setCurrentPly(0);
+        removeOfflineMutationByPhotoBlobId(activePhotoBlobId);
+        setStudioOcrNotice({
+          tone: res.flaggedToken ? "warn" : "ok",
+          text: res.flaggedToken
+            ? `Loaded ${res.validSanMoves.length} legal moves — stopped at unclear token "${res.flaggedToken}". Verify & continue on the board.`
+            : `✓ Loaded ${res.validSanMoves.length} legal moves (${nextWhite} vs. ${nextBlack}).`,
+        });
+      } else if (res.white || res.black || res.event || (res.result && res.result !== "*")) {
+        setMeta({
+          ...meta,
+          title: nextTitle,
+          white: nextWhite,
+          black: nextBlack,
+          result: nextResult,
+        });
+        setStudioOcrNotice({
+          tone: "warn",
+          text: "Header details updated, but no readable SAN moves were verified. Play moves directly on the board.",
+        });
+      } else {
+        setStudioOcrNotice({
+          tone: "warn",
+          text: res.flaggedToken
+            ? `Could not verify move "${res.flaggedToken}" from the photo. Enter moves directly on the board.`
+            : "No readable SAN moves detected in the photo. Enter moves directly on the board.",
+        });
+      }
+    } catch (err) {
+      setStudioOcrNotice({
+        tone: "warn",
+        text: err instanceof Error ? err.message : "Vision OCR request failed.",
+      });
+    } finally {
+      setStudioOcrBusy(false);
+    }
+  }, [activePhotoBlobId, meta, setMeta, setTimeline, studioOcrBusy]);
 
   useEffect(() => {
     // Defer clearing so React StrictMode double-mounts never drop the handoff before initialHandoff commits.
@@ -2606,6 +2703,15 @@ function StudioContent({
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
+                          data-testid="studio-otb-ocr-btn"
+                          disabled={studioOcrBusy}
+                          onClick={() => void handleStudioPhotoOcr()}
+                          className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25 disabled:opacity-60"
+                        >
+                          {studioOcrBusy ? "Reading…" : "✨ Auto-Read (OCR)"}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setOtbPhotoOpen((v) => !v)}
                           className="rounded border border-[#334155] bg-[#1E293B] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                         >
@@ -2622,7 +2728,7 @@ function StudioContent({
                       </div>
                     </div>
                     {otbPhotoOpen && (
-                      <div className="space-y-1 p-2">
+                      <div className="space-y-1.5 p-2">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={otbPhotoUrl}
@@ -2631,6 +2737,32 @@ function StudioContent({
                             movePairs.length === 0 ? "max-h-44" : "max-h-52"
                           }`}
                         />
+                        {studioOcrNotice && (
+                          <p
+                            data-testid="studio-otb-ocr-notice"
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+                              studioOcrNotice.tone === "ok"
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                                : studioOcrNotice.tone === "warn"
+                                  ? "border-amber-500/40 bg-amber-950/35 text-amber-200"
+                                  : "border-[#F59E0B]/35 bg-[#0F172A] text-[#CBD5E1]"
+                            }`}
+                          >
+                            {studioOcrNotice.text}
+                            {studioOcrNotice.needsByokKey && (
+                              <>
+                                {" "}
+                                <Link
+                                  href="/settings?tab=agent"
+                                  data-testid="studio-otb-ocr-byok-link"
+                                  className="font-semibold text-[#FBBF24] underline hover:text-[#FCD34D]"
+                                >
+                                  Set Vision/BYOK key →
+                                </Link>
+                              </>
+                            )}
+                          </p>
+                        )}
                         <p className="text-[10px] text-[#94A3B8]">
                           Play moves directly on the board to transcribe your scoresheet.
                         </p>

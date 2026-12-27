@@ -225,9 +225,9 @@ export function parseOcrScoresheetResponse(rawText: string): ParsedOcrScoresheet
   };
 }
 
-/** Compresses an uploaded image file client-side to a bounded JPEG data URL for Vision OCR. */
+/** Compresses an uploaded image file or Blob client-side to a bounded JPEG data URL for Vision OCR. */
 export async function fileToCompressedDataUrl(
-  file: File,
+  file: Blob,
   maxDim = 1600,
 ): Promise<string> {
   const objectUrl = URL.createObjectURL(file);
