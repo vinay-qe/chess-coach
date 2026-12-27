@@ -460,6 +460,20 @@ export function applyOcrCandidateFix(
 }
 
 /**
+ * Removes a stray OCR token (e.g. a smudge or printed row number) at `plyIndex`
+ * and immediately re-validates all subsequent tokens (one-tap cascade re-check).
+ */
+export function dropOcrTokenAt(
+  state: OcrReviewState,
+  plyIndex: number,
+): OcrReviewState {
+  if (plyIndex < 0 || plyIndex >= state.rawTokens.length) return state;
+  const nextTokens = [...state.rawTokens];
+  nextTokens.splice(plyIndex, 1);
+  return validateAndRepairOcrTokens(nextTokens);
+}
+
+/**
  * Strips markdown fences, move numbers, comments, and OCR noise, normalizes
  * castling zeros (`0-0` -> `O-O`, `0-0-0` -> `O-O-O`), and replays through
  * chess.js to return the longest valid legal move sequence.
@@ -710,4 +724,304 @@ export async function extractScoresheetMovesWithByok(
 
   const parsed = parseOcrScoresheetResponse(rawText);
   return { ...parsed, rawText };
+}
+
+const LOCAL_OCR_NOISE_WORDS = new Set([
+  "white",
+  "black",
+  "date",
+  "round",
+  "board",
+  "event",
+  "section",
+  "result",
+  "signature",
+  "signatures",
+  "arbiter",
+  "score",
+  "sheet",
+  "scoresheet",
+  "move",
+  "moves",
+  "no",
+  "vs",
+  "time",
+  "clock",
+  "pgn",
+  "club",
+  "tournament",
+  "pairing",
+  "player",
+  "name",
+  "rating",
+  "elo",
+  "page",
+  "draw",
+  "win",
+  "loss",
+  "signed",
+]);
+
+function normalizeLocalOcrMoveToken(raw: string): string {
+  let tok = raw
+    .trim()
+    .replace(/×/g, "x")
+    .replace(/[!?.,;:]+$/g, "")
+    .replace(/^[^A-Za-z0-9]+/g, "");
+  if (!tok) return "";
+
+  // Keep castling variants (0-0, 0-0-0, O-0, 0-O, o-o) for Amber review normalization
+  if (/^[0Oo]-[0Oo](?:-[0Oo])?[+#]?$/.test(tok)) {
+    return tok;
+  }
+
+  // OCR glyph fix: "eS" -> "e5", "dS" -> "d5" (file letter + S as digit 5)
+  if (/^[a-h]S[+#]?$/.test(tok)) {
+    tok = `${tok[0]}5${tok.slice(2)}`;
+  }
+
+  // OCR glyph fix: trailing "l" or "I" on target square rank -> "1"
+  tok = tok.replace(/([a-h])[lI]([+#]?)$/, "$11$2");
+
+  // OCR glyph fix: "BxaS" / "NfS" / "eS" style trailing S after a file letter
+  tok = tok.replace(/([a-h])S([+#]?)$/, "$15$2");
+
+  return tok;
+}
+
+function isPlausibleLocalChessToken(tok: string): boolean {
+  if (!tok) return false;
+  if (/^[0Oo]-[0Oo](?:-[0Oo])?[+#]?$/i.test(tok)) return true;
+  if (/^[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?$/i.test(tok)) return true;
+  if (/^[a-h](?:x?[a-h])?[1-8](?:=[QRBN])?[+#]?$/i.test(tok)) return true;
+  // Short pawn capture shorthand like "dc" or "ed"
+  if (/^[a-h]x?[a-h]$/i.test(tok) && tok[0].toLowerCase() !== tok[tok.length - 1].toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Parses noisy raw text produced by client-side Tesseract WASM OCR into header
+ * clues and a Green/Amber/Red chess.js review state.
+ */
+export function parseRawLocalOcrText(rawText: string): ParsedOcrScoresheet {
+  let white: string | null = null;
+  let black: string | null = null;
+  let result: OcrGameResult | null = null;
+  let event: string | null = null;
+
+  const lines = rawText.split(/\r?\n/);
+  const moveLines: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const labelMatch = trimmed.match(/^(White|Black|Result|Event)\s*[:\-]\s*(.+)$/i);
+    if (labelMatch) {
+      const key = labelMatch[1].toLowerCase();
+      const val = labelMatch[2].trim();
+      if (key === "white") white = normalizeOcrName(val);
+      else if (key === "black") black = normalizeOcrName(val);
+      else if (key === "result") result = normalizeOcrResult(val);
+      else if (key === "event") event = normalizeOcrName(val);
+      continue;
+    }
+    moveLines.push(trimmed);
+  }
+
+  let body = moveLines.join(" ");
+
+  if (!result) {
+    const resMatch = body.match(/\b(1-0|0-1|1\/2-1\/2|½-½)\b/);
+    if (resMatch) {
+      result = normalizeOcrResult(resMatch[1]);
+    }
+  }
+
+  // Strip table borders and decorative characters while preserving promotions like "=Q"
+  body = body
+    .replace(/[|¦\[\]{}_—–•·~]+/g, " ")
+    .replace(/=(?![QRBNqrbn]\b)/g, " ")
+    // Split glued move numbers: "1.e4", "12)Nf3", "3:Bb5" -> " e4", " Nf3", " Bb5"
+    // Avoid matching digit-zero castling ("0-0", "0-0-0").
+    .replace(/(?:^|\s)[1-9]\d{0,2}\s*[.):]\s*(?=[A-Za-z0Oo])/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const rawParts = body.split(/\s+/).filter(Boolean);
+  const cleanedTokens: string[] = [];
+  let seenFirstMove = false;
+
+  for (const part of rawParts) {
+    // Stop cleanly at explicit game result once moves have begun
+    if (seenFirstMove && /^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(part)) {
+      break;
+    }
+
+    // Strip any remaining leading move number prefix (e.g. "4.Ba4"), preserving "0-0"
+    const strippedNum = part.replace(/^[1-9]\d{0,2}[.):]+/, "");
+    if (!strippedNum) continue;
+
+    // Skip standalone printed row numbers (1..150)
+    if (/^\d{1,3}[.):\-]*$/.test(strippedNum)) {
+      continue;
+    }
+
+    const lowerWord = strippedNum.replace(/[^A-Za-z]/g, "").toLowerCase();
+    if (LOCAL_OCR_NOISE_WORDS.has(lowerWord)) {
+      if (seenFirstMove && (lowerWord === "signature" || lowerWord === "signatures" || lowerWord === "arbiter")) {
+        break;
+      }
+      continue;
+    }
+
+    const normalized = normalizeLocalOcrMoveToken(strippedNum);
+    if (!normalized) continue;
+
+    if (!seenFirstMove) {
+      if (!isPlausibleLocalChessToken(normalized)) {
+        continue;
+      }
+      seenFirstMove = true;
+    } else if (!/[a-h0OoKQRBN]/.test(normalized)) {
+      continue;
+    }
+
+    cleanedTokens.push(normalized);
+  }
+
+  const review = validateAndRepairOcrTokens(cleanedTokens);
+  const firstRed = review.plies.find((p) => p.status === "red");
+
+  return {
+    white,
+    black,
+    result,
+    event,
+    validPgn: review.validPgn,
+    validSanMoves: review.validSanMoves,
+    flaggedToken: firstRed ? firstRed.rawToken : null,
+    review,
+  };
+}
+
+export type OcrEngineSource = "byok" | "server" | "local";
+
+export interface OcrExtractionResult extends ParsedOcrScoresheet {
+  rawText: string;
+  engine: OcrEngineSource;
+  engineLabel: string;
+  fallbackReason?: string;
+}
+
+export interface HybridOcrOptions {
+  imageDataUrl: string;
+  byok?: ByokSettings | null;
+  onProgress?: (label: string) => void;
+  fetchImpl?: typeof fetch;
+  localOcrRunner?: (
+    imageDataUrl: string,
+    onProgress?: (label: string) => void,
+  ) => Promise<string>;
+}
+
+/**
+ * 3-Tier Hybrid OTB Scoresheet OCR waterfall:
+ * 1) User BYOK Vision key (direct from browser)
+ * 2) Hosted Server-Side Vision API (`POST /api/ocr/scoresheet`)
+ * 3) Client-Side Offline Browser OCR (`tesseract.js` WASM, lazy-loaded)
+ */
+export async function extractScoresheetMovesWithFallback(
+  options: HybridOcrOptions,
+): Promise<OcrExtractionResult> {
+  const {
+    imageDataUrl,
+    byok,
+    onProgress,
+    fetchImpl = fetch,
+    localOcrRunner,
+  } = options;
+
+  let fallbackReason: string | undefined;
+
+  // Tier 1: BYOK Vision key
+  if (byok?.apiKey?.trim()) {
+    onProgress?.("Reading with BYOK Vision…");
+    try {
+      const res = await extractScoresheetMovesWithByok(imageDataUrl, byok);
+      return {
+        ...res,
+        engine: "byok",
+        engineLabel: "BYOK Vision",
+      };
+    } catch (err) {
+      fallbackReason =
+        err instanceof Error ? err.message : "BYOK Vision request failed.";
+    }
+  }
+
+  // Tier 2: Hosted Server-Side Vision API
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (isOnline) {
+    onProgress?.("Reading with Hosted Vision…");
+    try {
+      const response = await fetchImpl("/api/ocr/scoresheet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          provider?: string;
+          rawText?: string;
+          parsed?: ParsedOcrScoresheet;
+        };
+        const rawText = typeof data.rawText === "string" ? data.rawText : "";
+        const parsed = data.parsed ?? parseOcrScoresheetResponse(rawText);
+        const providerName = data.provider ? ` (${data.provider})` : "";
+        return {
+          ...parsed,
+          rawText,
+          engine: "server",
+          engineLabel: `Hosted Vision${providerName}`,
+          fallbackReason,
+        };
+      }
+      const errBody = (await response.json().catch(() => null)) as {
+        code?: string;
+        error?: string;
+      } | null;
+      fallbackReason =
+        errBody?.error ||
+        fallbackReason ||
+        `Hosted Vision unavailable (${response.status}).`;
+    } catch (err) {
+      fallbackReason =
+        err instanceof Error
+          ? err.message
+          : fallbackReason || "Hosted Vision network error.";
+    }
+  } else {
+    fallbackReason = fallbackReason || "Device is offline.";
+  }
+
+  // Tier 3: Client-side Offline Browser OCR (lazy-loaded tesseract.js WASM)
+  onProgress?.("Running Offline Browser OCR…");
+  const runLocal =
+    localOcrRunner ??
+    (async (imgUrl: string, progressCb?: (label: string) => void) => {
+      const mod = await import("./localBrowserOcr");
+      return mod.runLocalBrowserOcr(imgUrl, progressCb);
+    });
+  const rawText = await runLocal(imageDataUrl, onProgress);
+  const parsed = parseRawLocalOcrText(rawText);
+  return {
+    ...parsed,
+    rawText,
+    engine: "local",
+    engineLabel: "Offline Browser OCR",
+    fallbackReason,
+  };
 }

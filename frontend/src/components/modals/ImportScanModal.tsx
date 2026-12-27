@@ -8,7 +8,8 @@ import { loadByokSettings } from "@/lib/aow/byokStorage";
 import { apiFetch } from "@/lib/api/client";
 import {
   applyOcrCandidateFix,
-  extractScoresheetMovesWithByok,
+  dropOcrTokenAt,
+  extractScoresheetMovesWithFallback,
   fileToCompressedDataUrl,
   tokenizeOcrMoves,
   validateAndRepairOcrTokens,
@@ -94,10 +95,12 @@ export function ImportScanModal({
     file: File;
   } | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrProgressLabel, setOcrProgressLabel] = useState<string | null>(null);
   const [ocrNotice, setOcrNotice] = useState<{
     tone: "ok" | "info" | "warn";
     text: string;
     needsByokKey?: boolean;
+    byokTipLabel?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +160,23 @@ export function ImportScanModal({
     setOcrNotice(summary);
   }
 
+  function handleDropToken(plyIndex: number) {
+    if (!ocrReview) return;
+    setError(null);
+    const next = dropOcrTokenAt(ocrReview, plyIndex);
+    setOcrReview(next.plies.length > 0 ? next : null);
+    setMovesText(next.validPgn);
+    focusNextIssue(next);
+    if (next.plies.length === 0) {
+      setOcrNotice({
+        tone: "info",
+        text: "Dropped the last OCR token. Run Auto-Read again or edit raw SAN.",
+      });
+    } else {
+      setOcrNotice(buildOcrSummaryText(next, ""));
+    }
+  }
+
   function handleValidateRawMoves() {
     setError(null);
     const tokens = tokenizeOcrMoves(movesText);
@@ -178,19 +198,16 @@ export function ImportScanModal({
     if (!stagedPhoto || ocrBusy) return;
     setError(null);
     const byok = loadByokSettings();
-    if (!byok.apiKey.trim()) {
-      setOcrNotice({
-        tone: "info",
-        needsByokKey: true,
-        text: 'Add a Vision-capable BYOK key to auto-read player names, result & SAN moves from your photo — or click "Open Photo in Studio →" below to enter moves beside your photo.',
-      });
-      return;
-    }
     setOcrBusy(true);
+    setOcrProgressLabel("Preparing image…");
     setOcrNotice(null);
     try {
       const dataUrl = await fileToCompressedDataUrl(stagedPhoto.file);
-      const res = await extractScoresheetMovesWithByok(dataUrl, byok);
+      const res = await extractScoresheetMovesWithFallback({
+        imageDataUrl: dataUrl,
+        byok,
+        onProgress: setOcrProgressLabel,
+      });
       const populated: string[] = [];
       if (res.white) {
         setWhiteName(res.white);
@@ -209,24 +226,38 @@ export function ImportScanModal({
         populated.push(`Event: ${res.event}`);
       }
       const metaSuffix = populated.length > 0 ? ` (${populated.join(" · ")})` : "";
+      const enginePrefix = `[${res.engineLabel}] `;
+      const isLocal = res.engine === "local";
       if (res.review.plies.length > 0) {
         setOcrReview(res.review);
         setMovesText(res.review.validPgn);
         focusNextIssue(res.review);
-        setOcrNotice(buildOcrSummaryText(res.review, metaSuffix));
+        const summary = buildOcrSummaryText(res.review, metaSuffix);
+        setOcrNotice({
+          ...summary,
+          text: `${enginePrefix}${summary.text}`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Add Vision/BYOK key for higher handwritten accuracy →",
+        });
       } else if (populated.length > 0) {
         setOcrReview(null);
         setSelectedReviewPly(null);
         setOcrNotice({
           tone: "warn",
-          text: `Read header details${metaSuffix}, but no readable SAN moves were verified. Open Photo in Studio → to enter moves on the board.`,
+          text: `${enginePrefix}Read header details${metaSuffix}, but no readable SAN moves were verified. Open Photo in Studio → to enter moves on the board.`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Add Vision/BYOK key for handwritten sheets →",
         });
       } else {
         setOcrReview(null);
         setSelectedReviewPly(null);
         setOcrNotice({
           tone: "warn",
-          text: "No readable SAN moves detected in the photo. Open Photo in Studio → to enter moves on the board.",
+          text: isLocal
+            ? `${enginePrefix}Offline Browser OCR could not read handwritten moves clearly. Add a Vision/BYOK key (or server GEMINI_API_KEY) for handwritten sheets, or click "Open Photo in Studio →" to enter moves beside your photo.`
+            : `${enginePrefix}No readable SAN moves detected in the photo. Open Photo in Studio → to enter moves on the board.`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Configure Vision/BYOK Key →",
         });
       }
     } catch (err) {
@@ -235,10 +266,11 @@ export function ImportScanModal({
         text:
           err instanceof Error
             ? err.message
-            : "Vision OCR request failed — you can still open the photo in Studio.",
+            : "OCR request failed — you can still open the photo in Studio.",
       });
     } finally {
       setOcrBusy(false);
+      setOcrProgressLabel(null);
     }
   }
 
@@ -498,7 +530,7 @@ export function ImportScanModal({
                         OTB Scoresheet Photo (Saved Offline)
                       </p>
                       <p className="text-[11px] leading-snug text-[#94A3B8]">
-                        Saved locally in IndexedDB. Auto-read header &amp; moves with Vision/BYOK, then tap only amber/red chips to verify.
+                        Auto-read works out of the box (Hosted Vision or Offline Browser OCR), then tap amber/red chips to fix.
                       </p>
                     </div>
                     <button
@@ -535,7 +567,7 @@ export function ImportScanModal({
                           onClick={() => void handleAutoReadOcr()}
                           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:opacity-60"
                         >
-                          {ocrBusy ? "Reading…" : "✨ Auto-Read Moves (Vision OCR)"}
+                          {ocrBusy ? (ocrProgressLabel || "Reading…") : "✨ Auto-Read Moves (Vision OCR)"}
                         </button>
                       </div>
                       {ocrNotice && (
@@ -559,7 +591,7 @@ export function ImportScanModal({
                                 onClick={onClose}
                                 className="font-semibold text-[#FBBF24] underline hover:text-[#FCD34D]"
                               >
-                                Configure BYOK Key →
+                                {ocrNotice.byokTipLabel || "Configure BYOK Key →"}
                               </Link>
                             </>
                           )}
@@ -790,6 +822,14 @@ export function ImportScanModal({
                                   {cand}
                                 </button>
                               ))}
+                              <button
+                                type="button"
+                                data-testid="otb-drop-token-btn"
+                                onClick={() => handleDropToken(activePly.plyIndex)}
+                                className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-[11px] font-semibold text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-900/50"
+                              >
+                                Drop stray token
+                              </button>
                               <span className="text-[10px] text-[#94A3B8]">
                                 One tap re-checks remaining moves
                               </span>

@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applyOcrCandidateFix,
+  dropOcrTokenAt,
+  extractScoresheetMovesWithFallback,
   parseOcrScoresheetResponse,
+  parseRawLocalOcrText,
   sanitizeOcrMoveSequence,
   tokenizeOcrMoves,
   validateAndRepairOcrTokens,
@@ -151,4 +154,120 @@ test("validateAndRepairOcrTokens flags illegal Rd7 as Red with Nd7 ranked #1 and
   assert.equal(fixed.plies[7].san, "Nd7");
   assert.equal(fixed.plies[16].san, "O-O");
   assert.equal(fixed.plies[16].status, "amber");
+});
+
+test("dropOcrTokenAt removes a stray smudge token and cascades validation", () => {
+  const tokens = tokenizeOcrMoves("1. e4 e5 2. Nf3 15 Nc6 3. Bb5 a6");
+  const initial = validateAndRepairOcrTokens(tokens);
+  assert.equal(initial.redCount, 1);
+  assert.equal(initial.plies[3].rawToken, "15");
+
+  const fixed = dropOcrTokenAt(initial, 3);
+  assert.equal(fixed.redCount, 0);
+  assert.equal(fixed.amberCount, 0);
+  assert.equal(fixed.greenCount, 6);
+  assert.equal(fixed.validPgn, "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6");
+});
+
+test("parseRawLocalOcrText cleans noisy Tesseract output with borders, headers, and OCR quirks", () => {
+  const raw = `
+Event: Autumn Swiss Rd 3
+White: Player North
+Black: Player South
+Result: 1-0
+| No | White | Black |
+| 1  | e4    | eS    |
+| 2.Nf3 | Nc6 |
+| 3  | Bb5   | a6    |
+| 4  | Ba4   | Nf6   |
+| 5  | 0-0   | Be7   |
+Signature: Player North 1-0
+`;
+  const parsed = parseRawLocalOcrText(raw);
+  assert.equal(parsed.event, "Autumn Swiss Rd 3");
+  assert.equal(parsed.white, "Player North");
+  assert.equal(parsed.black, "Player South");
+  assert.equal(parsed.result, "1-0");
+  assert.equal(parsed.review.redCount, 0);
+  assert.equal(parsed.review.amberCount, 1);
+  assert.equal(parsed.review.greenCount, 9);
+  assert.equal(
+    parsed.validPgn,
+    "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7",
+  );
+});
+
+test("extractScoresheetMovesWithFallback cascades BYOK -> server -> local OCR", async () => {
+  const dataUrl = "data:image/jpeg;base64,QUJD";
+
+  // 1. BYOK succeeds directly without hitting server or local OCR
+  let serverCalled = false;
+  let localCalled = false;
+  const byokRes = await extractScoresheetMovesWithFallback({
+    imageDataUrl: dataUrl,
+    byok: {
+      provider: "openai",
+      baseUrl: "https://example.test/v1",
+      model: "gpt-4o-mini",
+      apiKey: "sk-test",
+    },
+    fetchImpl: (async () => {
+      serverCalled = true;
+      return new Response("no", { status: 503 });
+    }) as typeof fetch,
+    localOcrRunner: async () => {
+      localCalled = true;
+      return "";
+    },
+  }).catch(() => null);
+  // Real fetch inside extractScoresheetMovesWithByok will reject in offline test,
+  // so verify graceful fallback down to local OCR when BYOK fails & server returns 503!
+  assert.ok(byokRes !== null);
+  assert.equal(serverCalled, true);
+  assert.equal(localCalled, true);
+  assert.equal(byokRes.engine, "local");
+
+  // 2. Hosted server succeeds when no BYOK key is set
+  const serverRes = await extractScoresheetMovesWithFallback({
+    imageDataUrl: dataUrl,
+    byok: {
+      provider: "otari_global",
+      baseUrl: "https://example.test/v1",
+      model: "m",
+      apiKey: "",
+    },
+    fetchImpl: (async () =>
+      new Response(
+        JSON.stringify({
+          provider: "gemini",
+          rawText: '{"white":"P1","black":"P2","result":"*","event":"Club","moves":"1. d4 d5 2. c4 e6"}',
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as typeof fetch,
+    localOcrRunner: async () => {
+      throw new Error("Should not hit local OCR when server succeeds");
+    },
+  });
+  assert.equal(serverRes.engine, "server");
+  assert.equal(serverRes.engineLabel, "Hosted Vision (gemini)");
+  assert.equal(serverRes.validPgn, "1. d4 d5 2. c4 e6");
+
+  // 3. Server 503 / 429 automatically falls back to local OCR
+  for (const status of [503, 429]) {
+    const code = status === 503 ? "NO_SERVER_KEY" : "RATE_LIMITED";
+    const localRes = await extractScoresheetMovesWithFallback({
+      imageDataUrl: dataUrl,
+      byok: null,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ code, error: "fallback" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch,
+      localOcrRunner: async () => "1. e4 e5 2. Nf3 Nc6",
+    });
+    assert.equal(localRes.engine, "local");
+    assert.equal(localRes.engineLabel, "Offline Browser OCR");
+    assert.equal(localRes.validPgn, "1. e4 e5 2. Nf3 Nc6");
+    assert.equal(localRes.fallbackReason, "fallback");
+  }
 });

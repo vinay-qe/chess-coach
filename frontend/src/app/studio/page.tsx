@@ -55,8 +55,11 @@ import {
 } from "@/lib/chess/moveClassifier";
 import { loadByokSettings } from "@/lib/aow/byokStorage";
 import {
-  extractScoresheetMovesWithByok,
+  applyOcrCandidateFix,
+  dropOcrTokenAt,
+  extractScoresheetMovesWithFallback,
   fileToCompressedDataUrl,
+  type OcrReviewState,
 } from "@/lib/chess/scoresheetOcr";
 import { getOtbPhotoBlob } from "@/lib/storage/offlineDb";
 import { removeOfflineMutationByPhotoBlobId } from "@/lib/storage/offlineSync";
@@ -915,24 +918,133 @@ function StudioContent({
   }, [activePhotoBlobId]);
 
   const [studioOcrBusy, setStudioOcrBusy] = useState(false);
+  const [studioOcrProgress, setStudioOcrProgress] = useState<string | null>(null);
+  const [studioOcrReview, setStudioOcrReview] = useState<OcrReviewState | null>(null);
+  const [selectedStudioOcrPly, setSelectedStudioOcrPly] = useState<number | null>(null);
   const [studioOcrNotice, setStudioOcrNotice] = useState<{
     tone: "ok" | "info" | "warn";
     text: string;
     needsByokKey?: boolean;
+    byokTipLabel?: string;
   } | null>(null);
+
+  const focusNextStudioIssue = useCallback((review: OcrReviewState) => {
+    const firstRed = review.plies.find((p) => p.status === "red");
+    const firstAmbigAmber = review.plies.find(
+      (p) => p.status === "amber" && p.candidates.length > 1,
+    );
+    const firstAmber = review.plies.find((p) => p.status === "amber");
+    setSelectedStudioOcrPly(
+      firstRed?.plyIndex ??
+        firstAmbigAmber?.plyIndex ??
+        firstAmber?.plyIndex ??
+        null,
+    );
+  }, []);
+
+  const syncStudioOcrReviewToBoard = useCallback(
+    (
+      review: OcrReviewState,
+      headerMeta: { title: string; white: string; black: string; result: string },
+    ) => {
+      if (!review.validPgn) return;
+      const headerParts = [
+        `[Event "${headerMeta.title}"]`,
+        `[White "${headerMeta.white}"]`,
+        `[Black "${headerMeta.black}"]`,
+        `[Result "${headerMeta.result}"]`,
+      ].join("\n");
+      const parsed = parseTextToTimeline(`${headerParts}\n\n${review.validPgn}`);
+      setTimeline(parsed.timeline);
+      setMeta({
+        ...parsed.meta,
+        title: headerMeta.title,
+        white: headerMeta.white,
+        black: headerMeta.black,
+        result: headerMeta.result,
+        date: parsed.meta.date || meta.date,
+      });
+      setCurrentPly(Math.max(0, parsed.timeline.length - 1));
+    },
+    [meta.date, setMeta, setTimeline],
+  );
+
+  const handleStudioPickCandidate = useCallback(
+    (plyIndex: number, chosenSan: string) => {
+      if (!studioOcrReview) return;
+      const next = applyOcrCandidateFix(studioOcrReview, plyIndex, chosenSan);
+      setStudioOcrReview(next);
+      focusNextStudioIssue(next);
+      const headerMeta = {
+        title: meta.title || "OTB Scoresheet",
+        white: meta.white || "White",
+        black: meta.black || "Opponent",
+        result: meta.result || "*",
+      };
+      syncStudioOcrReviewToBoard(next, headerMeta);
+      const firstRed = next.plies.find((p) => p.status === "red");
+      setStudioOcrNotice({
+        tone: next.redCount > 0 ? "warn" : "ok",
+        text: firstRed
+          ? `Updated move — ${next.validSanMoves.length} legal moves loaded; next illegal token "${firstRed.rawToken}".`
+          : `✓ All ${next.validSanMoves.length} moves verified legal and loaded on board.`,
+      });
+    },
+    [
+      focusNextStudioIssue,
+      meta.black,
+      meta.result,
+      meta.title,
+      meta.white,
+      studioOcrReview,
+      syncStudioOcrReviewToBoard,
+    ],
+  );
+
+  const handleStudioDropToken = useCallback(
+    (plyIndex: number) => {
+      if (!studioOcrReview) return;
+      const next = dropOcrTokenAt(studioOcrReview, plyIndex);
+      setStudioOcrReview(next.plies.length > 0 ? next : null);
+      focusNextStudioIssue(next);
+      if (next.plies.length === 0) {
+        setStudioOcrNotice({
+          tone: "info",
+          text: "Dropped the last OCR token. Run Auto-Read again or play moves directly on the board.",
+        });
+        return;
+      }
+      const headerMeta = {
+        title: meta.title || "OTB Scoresheet",
+        white: meta.white || "White",
+        black: meta.black || "Opponent",
+        result: meta.result || "*",
+      };
+      syncStudioOcrReviewToBoard(next, headerMeta);
+      const firstRed = next.plies.find((p) => p.status === "red");
+      setStudioOcrNotice({
+        tone: next.redCount > 0 ? "warn" : "ok",
+        text: firstRed
+          ? `Dropped stray token — ${next.validSanMoves.length} legal moves loaded; next illegal token "${firstRed.rawToken}".`
+          : `✓ Dropped stray token — ${next.validSanMoves.length} legal moves verified on board.`,
+      });
+    },
+    [
+      focusNextStudioIssue,
+      meta.black,
+      meta.result,
+      meta.title,
+      meta.white,
+      studioOcrReview,
+      syncStudioOcrReviewToBoard,
+    ],
+  );
 
   const handleStudioPhotoOcr = useCallback(async () => {
     if (!activePhotoBlobId || studioOcrBusy) return;
     const byok = loadByokSettings();
-    if (!byok.apiKey.trim()) {
-      setStudioOcrNotice({
-        tone: "info",
-        needsByokKey: true,
-        text: "Add a Vision-capable BYOK key to auto-read player names, result & moves straight onto the board.",
-      });
-      return;
-    }
     setStudioOcrBusy(true);
+    setStudioOcrProgress("Preparing image…");
     setStudioOcrNotice(null);
     try {
       const record = await getOtbPhotoBlob(activePhotoBlobId);
@@ -944,7 +1056,11 @@ function StudioContent({
         return;
       }
       const dataUrl = await fileToCompressedDataUrl(record.blob);
-      const res = await extractScoresheetMovesWithByok(dataUrl, byok);
+      const res = await extractScoresheetMovesWithFallback({
+        imageDataUrl: dataUrl,
+        byok,
+        onProgress: setStudioOcrProgress,
+      });
       const nextWhite = res.white || meta.white || "White";
       const nextBlack = res.black || meta.black || "Opponent";
       const nextResult = res.result && res.result !== "*" ? res.result : meta.result || "*";
@@ -955,6 +1071,16 @@ function StudioContent({
         `[Black "${nextBlack}"]`,
         `[Result "${nextResult}"]`,
       ].join("\n");
+      const enginePrefix = `[${res.engineLabel}] `;
+      const isLocal = res.engine === "local";
+
+      if (res.review.plies.length > 0) {
+        setStudioOcrReview(res.review);
+        focusNextStudioIssue(res.review);
+      } else {
+        setStudioOcrReview(null);
+        setSelectedStudioOcrPly(null);
+      }
 
       if (res.validPgn) {
         const parsed = parseTextToTimeline(`${headerParts}\n\n${res.validPgn}`);
@@ -968,12 +1094,30 @@ function StudioContent({
           date: parsed.meta.date || meta.date,
         });
         setCurrentPly(0);
-        removeOfflineMutationByPhotoBlobId(activePhotoBlobId);
+        if (res.review.redCount === 0) {
+          removeOfflineMutationByPhotoBlobId(activePhotoBlobId);
+        }
         setStudioOcrNotice({
           tone: res.flaggedToken ? "warn" : "ok",
           text: res.flaggedToken
-            ? `Loaded ${res.validSanMoves.length} legal moves — stopped at unclear token "${res.flaggedToken}". Verify & continue on the board.`
-            : `✓ Loaded ${res.validSanMoves.length} legal moves (${nextWhite} vs. ${nextBlack}).`,
+            ? `${enginePrefix}Loaded ${res.validSanMoves.length} legal moves — tap a chip to fix "${res.flaggedToken}" (${res.review.remainingRawTokens.length} pending cascade).`
+            : `${enginePrefix}✓ Loaded ${res.validSanMoves.length} legal moves (${nextWhite} vs. ${nextBlack}).`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Add Vision/BYOK key for handwritten sheets →",
+        });
+      } else if (res.review.redCount > 0) {
+        setMeta({
+          ...meta,
+          title: nextTitle,
+          white: nextWhite,
+          black: nextBlack,
+          result: nextResult,
+        });
+        setStudioOcrNotice({
+          tone: "warn",
+          text: `${enginePrefix}First move "${res.flaggedToken}" needs review — tap a legal suggestion chip below to cascade-check remaining moves.`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Add Vision/BYOK key →",
         });
       } else if (res.white || res.black || res.event || (res.result && res.result !== "*")) {
         setMeta({
@@ -985,25 +1129,30 @@ function StudioContent({
         });
         setStudioOcrNotice({
           tone: "warn",
-          text: "Header details updated, but no readable SAN moves were verified. Play moves directly on the board.",
+          text: `${enginePrefix}Header details updated, but no readable SAN moves were verified. Play moves directly on the board.`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Add Vision/BYOK key →",
         });
       } else {
         setStudioOcrNotice({
           tone: "warn",
-          text: res.flaggedToken
-            ? `Could not verify move "${res.flaggedToken}" from the photo. Enter moves directly on the board.`
-            : "No readable SAN moves detected in the photo. Enter moves directly on the board.",
+          text: isLocal
+            ? `${enginePrefix}Offline Browser OCR could not read handwritten moves clearly. Add a Vision/BYOK key (or server GEMINI_API_KEY) for handwritten sheets, or play moves directly on the board.`
+            : `${enginePrefix}No readable SAN moves detected in the photo. Enter moves directly on the board.`,
+          needsByokKey: isLocal && !byok.apiKey.trim(),
+          byokTipLabel: "Set Vision/BYOK key →",
         });
       }
     } catch (err) {
       setStudioOcrNotice({
         tone: "warn",
-        text: err instanceof Error ? err.message : "Vision OCR request failed.",
+        text: err instanceof Error ? err.message : "OCR request failed.",
       });
     } finally {
       setStudioOcrBusy(false);
+      setStudioOcrProgress(null);
     }
-  }, [activePhotoBlobId, meta, setMeta, setTimeline, studioOcrBusy]);
+  }, [activePhotoBlobId, focusNextStudioIssue, meta, setMeta, setTimeline, studioOcrBusy]);
 
   useEffect(() => {
     // Defer clearing so React StrictMode double-mounts never drop the handoff before initialHandoff commits.
@@ -2708,7 +2857,7 @@ function StudioContent({
                           onClick={() => void handleStudioPhotoOcr()}
                           className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25 disabled:opacity-60"
                         >
-                          {studioOcrBusy ? "Reading…" : "✨ Auto-Read (OCR)"}
+                          {studioOcrBusy ? (studioOcrProgress || "Reading…") : "✨ Auto-Read (OCR)"}
                         </button>
                         <button
                           type="button"
@@ -2734,7 +2883,7 @@ function StudioContent({
                           src={otbPhotoUrl}
                           alt="Uploaded OTB scoresheet reference"
                           className={`w-full rounded-lg bg-[#0F172A] object-contain ${
-                            movePairs.length === 0 ? "max-h-44" : "max-h-52"
+                            movePairs.length === 0 ? "max-h-40" : "max-h-44"
                           }`}
                         />
                         {studioOcrNotice && (
@@ -2757,14 +2906,152 @@ function StudioContent({
                                   data-testid="studio-otb-ocr-byok-link"
                                   className="font-semibold text-[#FBBF24] underline hover:text-[#FCD34D]"
                                 >
-                                  Set Vision/BYOK key →
+                                  {studioOcrNotice.byokTipLabel || "Set Vision/BYOK key →"}
                                 </Link>
                               </>
                             )}
                           </p>
                         )}
+                        {studioOcrReview && studioOcrReview.plies.length > 0 && (
+                          <div
+                            data-testid="studio-otb-review-strip"
+                            className="space-y-1.5 rounded-lg border border-[#334155] bg-[#0F172A]/90 p-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                              <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                                ✓ {studioOcrReview.greenCount} Green
+                              </span>
+                              <span className="rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[#FBBF24]">
+                                ~ {studioOcrReview.amberCount} Amber
+                              </span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 ${
+                                  studioOcrReview.redCount > 0
+                                    ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
+                                    : "border-[#334155] bg-[#1E293B] text-[#64748B]"
+                                }`}
+                              >
+                                ! {studioOcrReview.redCount} Red
+                              </span>
+                            </div>
+                            <div className="flex max-h-28 flex-wrap items-center gap-1 overflow-y-auto pr-1">
+                              {studioOcrReview.plies.map((ply) => {
+                                const isSelected = selectedStudioOcrPly === ply.plyIndex;
+                                const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${ply.san ?? ply.rawToken}`;
+                                const chipClass =
+                                  ply.status === "green"
+                                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                                    : ply.status === "amber"
+                                      ? isSelected
+                                        ? "border-[#F59E0B] bg-[#F59E0B]/25 text-[#FDE68A] ring-1 ring-[#F59E0B]"
+                                        : "border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                      : isSelected
+                                        ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400"
+                                        : "border-rose-500/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30";
+                                return (
+                                  <button
+                                    key={ply.plyIndex}
+                                    type="button"
+                                    disabled={ply.status === "green"}
+                                    data-testid={`studio-otb-ply-chip-${ply.plyIndex}`}
+                                    data-status={ply.status}
+                                    title={ply.repairReason ?? `Verified legal (${ply.rawToken})`}
+                                    onClick={() =>
+                                      setSelectedStudioOcrPly(
+                                        isSelected ? null : ply.plyIndex,
+                                      )
+                                    }
+                                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${chipClass} ${
+                                      ply.status === "green" ? "cursor-default" : "cursor-pointer"
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                              {studioOcrReview.remainingRawTokens.length > 0 && (
+                                <span className="rounded-md border border-dashed border-[#475569] bg-[#1E293B]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+                                  +{studioOcrReview.remainingRawTokens.length} pending
+                                </span>
+                              )}
+                            </div>
+                            {(() => {
+                              const activePly =
+                                selectedStudioOcrPly !== null
+                                  ? studioOcrReview.plies.find(
+                                      (p) =>
+                                        p.plyIndex === selectedStudioOcrPly &&
+                                        p.status !== "green",
+                                    )
+                                  : null;
+                              if (!activePly) return null;
+                              return (
+                                <div
+                                  data-testid="studio-otb-fix-panel"
+                                  className={`space-y-1.5 rounded-lg border p-2 ${
+                                    activePly.status === "red"
+                                      ? "border-rose-500/45 bg-rose-950/30"
+                                      : "border-[#F59E0B]/45 bg-amber-950/25"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                                    <p className="font-semibold text-[#F8FAFC]">
+                                      {activePly.moveNumber}
+                                      {activePly.color === "w" ? "." : "..."}{" "}
+                                      <span className="font-mono text-[#FBBF24]">
+                                        {activePly.rawToken}
+                                      </span>
+                                      <span className="ml-1 font-normal text-[#CBD5E1]">
+                                        — {activePly.repairReason}
+                                      </span>
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedStudioOcrPly(null)}
+                                      className="shrink-0 font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                                    >
+                                      Dismiss
+                                    </button>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {activePly.candidates.map((cand, idx) => (
+                                      <button
+                                        key={cand}
+                                        type="button"
+                                        data-testid={`studio-otb-candidate-chip-${cand}`}
+                                        onClick={() =>
+                                          handleStudioPickCandidate(
+                                            activePly.plyIndex,
+                                            cand,
+                                          )
+                                        }
+                                        className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                                          idx === 0
+                                            ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                                            : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
+                                        }`}
+                                      >
+                                        {cand}
+                                      </button>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      data-testid="studio-otb-drop-token-btn"
+                                      onClick={() =>
+                                        handleStudioDropToken(activePly.plyIndex)
+                                      }
+                                      className="rounded-md border border-rose-500/40 bg-rose-950/40 px-2 py-0.5 text-[10px] font-semibold text-rose-200 transition-colors hover:border-rose-400 hover:bg-rose-900/50"
+                                    >
+                                      Drop stray token
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
                         <p className="text-[10px] text-[#94A3B8]">
-                          Play moves directly on the board to transcribe your scoresheet.
+                          Play moves directly on the board to transcribe or extend your scoresheet.
                         </p>
                       </div>
                     )}
