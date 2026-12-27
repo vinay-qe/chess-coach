@@ -366,8 +366,11 @@ export default function VisionLabPage() {
   return (
     <AppShell
       section="learn"
-      breadcrumb="Learn & Labs"
-      subBreadcrumb="Board-Vision Lab"
+      breadcrumb="Learn"
+      breadcrumbSegments={[
+        { label: "Learn", href: "/learn" },
+        { label: "Board-Vision Lab" },
+      ]}
     >
       <div className="space-y-3">
         {/* Top Mode Bar */}

@@ -536,7 +536,22 @@ export default function OpponentPrepPage() {
     : null;
 
   return (
-    <AppShell section="prep" breadcrumb="Tournament Prep" surface="dark">
+    <AppShell
+      section="prep"
+      breadcrumb="Prep"
+      breadcrumbSegments={
+        cacheViewOpen
+          ? [
+              { label: "Prep", href: "/prep" },
+              { label: "Offline Cache Status", href: "/prep?view=cache" },
+            ]
+          : [
+              { label: "Prep", href: "/prep" },
+              { label: "Opponent Scout & Watchlist", href: "/prep" },
+            ]
+      }
+      surface="dark"
+    >
       <Suspense fallback={null}>
         <PrepViewQuerySync onCacheView={setCacheViewOpen} />
       </Suspense>

@@ -66,6 +66,7 @@ import {
   buildEndurancePuzzles,
   detectCalculationCutoff,
   evaluateCctSelection,
+  formatCountdownClock,
   loadEnduranceRuns,
   recordEnduranceRun,
   summarizeEnduranceMetrics,
@@ -268,11 +269,13 @@ function MistakeQueueContent() {
 
   const isDnaMatrix = urlParams.view === "dna";
   const labMode = urlParams.mode;
-  const activeLayout: "matrix" | "focus" | "queue" = isDnaMatrix
+  const activeLayout: "matrix" | "endurance" | "focus" | "queue" = isDnaMatrix
     ? "matrix"
-    : labMode === "threat-lab" || labMode === "endurance"
-      ? "focus"
-      : "queue";
+    : labMode === "endurance"
+      ? "endurance"
+      : labMode === "threat-lab"
+        ? "focus"
+        : "queue";
   const deficitOpen = deficitOpenOverride ?? false;
 
   const navigateMistakesMode = useCallback(
@@ -1320,7 +1323,196 @@ function MistakeQueueContent() {
               });
             }}
           />
-        ) : !current && labMode !== "endurance" && (!isClient || (hydrating && allItems.length === 0)) ? (
+        ) : activeLayout === "endurance" ? (
+          <div
+            data-testid="endurance-shell"
+            className="mx-auto max-w-[1060px] space-y-3 pb-6"
+          >
+            <div
+              data-testid="endurance-top-bar"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2.5"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                  Endurance 90s
+                </span>
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-[#CBD5E1]">
+                  Puzzle {(enduranceIdx % endurancePuzzles.length) + 1} /{" "}
+                  {endurancePuzzles.length}
+                </span>
+              </div>
+
+              <div
+                data-testid="endurance-clock-pill"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 font-mono text-sm font-black tabular-nums ${
+                  enduranceStatus === "solved"
+                    ? "border-emerald-500/50 bg-emerald-950/50 text-emerald-300"
+                    : enduranceSecondsLeft < 15
+                      ? "animate-pulse border-rose-500/60 bg-rose-950/60 text-rose-300"
+                      : "border-[#F59E0B]/50 bg-[#0F172A] text-[#FBBF24]"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${
+                    enduranceStatus === "solved"
+                      ? "bg-emerald-400"
+                      : enduranceSecondsLeft < 15
+                        ? "bg-rose-400"
+                        : "bg-[#F59E0B]"
+                  }`}
+                />
+                <span>{formatCountdownClock(enduranceSecondsLeft)}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => resetEndurancePuzzle()}
+                  className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                >
+                  Reset 90s
+                </button>
+                <button
+                  type="button"
+                  data-testid="endurance-next-btn"
+                  onClick={() =>
+                    resetEndurancePuzzle(
+                      (enduranceIdx + 1) % endurancePuzzles.length,
+                    )
+                  }
+                  className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                >
+                  Next Puzzle →
+                </button>
+                <button
+                  type="button"
+                  data-testid="endurance-back-to-queue-btn"
+                  onClick={() =>
+                    navigateMistakesMode({ mode: "quick", view: null })
+                  }
+                  className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] transition-colors hover:border-[#475569]"
+                >
+                  ← Back to Queue
+                </button>
+              </div>
+            </div>
+
+            <div className="grid items-start gap-5 md:grid-cols-[minmax(360px,480px)_minmax(340px,1fr)]">
+              <VyuhamCard className="p-3.5 sm:p-4">
+                <div
+                  data-testid="mistakes-board-wrap"
+                  className="mx-auto w-full max-w-[460px]"
+                >
+                  <ChessgroundBoard
+                    key={`endurance:${activeEndurancePuzzle.id}`}
+                    fen={enduranceBoardFen}
+                    orientation={activeEndurancePuzzle.orientation}
+                    turnColor={derived.turnColor}
+                    dests={derived.dests}
+                    lastMove={enduranceLastMove}
+                    inCheck={derived.inCheck}
+                    theme={theme}
+                    autoShapes={autoShapes}
+                    syncToken={syncToken}
+                    onMove={handleMove}
+                  />
+                </div>
+                <div className="mx-auto mt-3 grid w-full max-w-[460px] grid-cols-2 gap-2">
+                  <SlateButton onClick={() => resetEndurancePuzzle()}>
+                    Reset 90s Clock
+                  </SlateButton>
+                  <GoldButton
+                    onClick={() =>
+                      resetEndurancePuzzle(
+                        (enduranceIdx + 1) % endurancePuzzles.length,
+                      )
+                    }
+                  >
+                    Next Puzzle →
+                  </GoldButton>
+                </div>
+              </VyuhamCard>
+
+              <div className="min-w-0 overflow-visible">
+                <DeepCalculationEnduranceCard
+                  puzzle={activeEndurancePuzzle}
+                  puzzleIndex={enduranceIdx % endurancePuzzles.length}
+                  totalPuzzles={endurancePuzzles.length}
+                  plyIndex={endurancePlyIdx}
+                  secondsLeft={enduranceSecondsLeft}
+                  status={enduranceStatus}
+                  selectedChecks={enduranceCctChecks}
+                  selectedCaptures={enduranceCctCaptures}
+                  threatScanned={enduranceThreatScanned}
+                  cctEval={enduranceCctEval}
+                  metrics={enduranceMetrics}
+                  onToggleCheck={(san) => {
+                    const next = enduranceCctChecks.includes(san)
+                      ? enduranceCctChecks.filter((x) => x !== san)
+                      : [...enduranceCctChecks, san];
+                    setEnduranceCctChecks(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        next,
+                        enduranceCctCaptures,
+                        enduranceThreatScanned,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onToggleCapture={(san) => {
+                    const next = enduranceCctCaptures.includes(san)
+                      ? enduranceCctCaptures.filter((x) => x !== san)
+                      : [...enduranceCctCaptures, san];
+                    setEnduranceCctCaptures(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        enduranceCctChecks,
+                        next,
+                        enduranceThreatScanned,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onToggleThreatScanned={() => {
+                    const next = !enduranceThreatScanned;
+                    setEnduranceThreatScanned(next);
+                    if (
+                      enduranceCctUnlockedSec === null &&
+                      evaluateCctSelection(
+                        activeEndurancePuzzle.cct,
+                        enduranceCctChecks,
+                        enduranceCctCaptures,
+                        next,
+                      ).unlocked
+                    ) {
+                      setEnduranceCctUnlockedSec(
+                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
+                      );
+                    }
+                  }}
+                  onRetry={() => resetEndurancePuzzle()}
+                  onNext={() =>
+                    resetEndurancePuzzle(
+                      (enduranceIdx + 1) % endurancePuzzles.length,
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        ) : !current && (!isClient || (hydrating && allItems.length === 0)) ? (
           <div
             data-testid="mistakes-loading-skeleton"
             className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-112px)] xl:items-stretch xl:overflow-hidden"
@@ -1344,7 +1536,7 @@ function MistakeQueueContent() {
               ))}
             </div>
           </div>
-        ) : !current && labMode !== "endurance" ? (
+        ) : !current ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
               {allItems.length > 0 && hasDrillSlice
@@ -1428,11 +1620,9 @@ function MistakeQueueContent() {
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                    {labMode === "endurance"
-                      ? "Endurance 90s · Deep Calculation"
-                      : "Threat Lab · 6-Step Anti-Hope Loop"}
+                    Threat Lab · 6-Step Anti-Hope Loop
                   </span>
-                  {labMode === "threat-lab" && current && (
+                  {current && (
                     <span className="font-mono text-[11px] tabular-nums text-[#CBD5E1]">
                       Item {currentIdx >= 0 ? currentIdx + 1 : 1} of {Math.max(taggedItems.length, 1)}
                     </span>
@@ -1441,7 +1631,7 @@ function MistakeQueueContent() {
                     <button
                       type="button"
                       data-testid="mode-quick-solve-btn"
-                      aria-pressed={labMode === "quick"}
+                      aria-pressed={false}
                       onClick={() => navigateMistakesMode({ mode: "quick", view: null })}
                       className="rounded px-2 py-1 text-[#CBD5E1] hover:text-[#F8FAFC]"
                     >
@@ -1450,35 +1640,27 @@ function MistakeQueueContent() {
                     <button
                       type="button"
                       data-testid="mode-threat-lab-btn"
-                      aria-pressed={labMode === "threat-lab"}
+                      aria-pressed={true}
                       onClick={() => {
                         setThreatLabStep(1);
                         setFirstInstinct(null);
                         setHighlightedThreatSqs([]);
                         navigateMistakesMode({ mode: "threat-lab", view: null });
                       }}
-                      className={`rounded px-2 py-1 ${
-                        labMode === "threat-lab"
-                          ? "bg-[#F59E0B] font-bold text-[#0F172A]"
-                          : "text-[#FBBF24] hover:bg-[#1E293B]"
-                      }`}
+                      className="rounded bg-[#F59E0B] px-2 py-1 font-bold text-[#0F172A]"
                     >
                       Threat Lab
                     </button>
                     <button
                       type="button"
                       data-testid="mode-endurance-btn"
-                      aria-pressed={labMode === "endurance"}
+                      aria-pressed={false}
                       onClick={() => {
                         setHighlightedThreatSqs([]);
                         resetEndurancePuzzle();
                         navigateMistakesMode({ mode: "endurance", view: null });
                       }}
-                      className={`rounded px-2 py-1 ${
-                        labMode === "endurance"
-                          ? "bg-[#F59E0B] font-bold text-[#0F172A]"
-                          : "text-[#FBBF24] hover:bg-[#1E293B]"
-                      }`}
+                      className="rounded px-2 py-1 text-[#FBBF24] hover:bg-[#1E293B]"
                     >
                       Endurance 90s
                     </button>
@@ -1564,35 +1746,18 @@ function MistakeQueueContent() {
                   >
                     <div className="relative">
                       <ChessgroundBoard
-                        key={
-                          labMode === "endurance"
-                            ? `endurance:${activeEndurancePuzzle.id}`
-                            : undefined
-                        }
-                        fen={
-                          labMode === "endurance"
-                            ? enduranceBoardFen
-                            : (boardFen ?? (activeBoardItem ?? current)!.fen)
-                        }
-                        orientation={
-                          labMode === "endurance"
-                            ? activeEndurancePuzzle.orientation
-                            : (activeBoardItem ?? current)!.sideToMove
-                        }
+                        fen={boardFen ?? (activeBoardItem ?? current)!.fen}
+                        orientation={(activeBoardItem ?? current)!.sideToMove}
                         turnColor={derived.turnColor}
                         dests={derived.dests}
-                        lastMove={
-                          labMode === "endurance"
-                            ? enduranceLastMove
-                            : solutionLastMove
-                        }
+                        lastMove={solutionLastMove}
                         inCheck={derived.inCheck}
                         theme={theme}
                         autoShapes={autoShapes}
                         syncToken={syncToken}
                         onMove={handleMove}
                       />
-                      {labMode !== "endurance" && avdOverlayOn && boardVision && current && (
+                      {avdOverlayOn && boardVision && current && (
                         <AttackersDefendersOverlay
                           vision={boardVision}
                           orientation={(activeBoardItem ?? current).sideToMove}
@@ -1602,59 +1767,42 @@ function MistakeQueueContent() {
                   </div>
 
                 {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
-                {labMode !== "endurance" && (
-                  <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        id="avd-overlay-toggle"
-                        type="button"
-                        aria-pressed={avdOverlayOn}
-                        onClick={() => setAvdOverlayOn((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-                          avdOverlayOn
-                            ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                            : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
-                        }`}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-                        <span>Attackers vs. Defenders</span>
-                      </button>
-                      <Link
-                        href="/learn/vision"
-                        data-testid="mistakes-vision-lab-cta"
-                        title="Train Loose-Piece Sweep & 30s Coordinate Sprint"
-                        className="inline-flex items-center whitespace-nowrap rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
-                      >
-                        Vision Lab →
-                      </Link>
-                    </div>
-                    {avdOverlayOn && (
-                      <div className="flex items-center gap-1.5 text-[9px] font-semibold">
-                        <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>
-                        <span className="rounded bg-rose-600 px-1 py-px text-white">PIN</span>
-                        <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
-                      </div>
-                    )}
+                <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      id="avd-overlay-toggle"
+                      type="button"
+                      aria-pressed={avdOverlayOn}
+                      onClick={() => setAvdOverlayOn((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                        avdOverlayOn
+                          ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
+                      }`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                      <span>Attackers vs. Defenders</span>
+                    </button>
+                    <Link
+                      href="/learn/vision"
+                      data-testid="mistakes-vision-lab-cta"
+                      title="Train Loose-Piece Sweep & 30s Coordinate Sprint"
+                      className="inline-flex items-center whitespace-nowrap rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                    >
+                      Vision Lab →
+                    </Link>
                   </div>
-                )}
+                  {avdOverlayOn && (
+                    <div className="flex items-center gap-1.5 text-[9px] font-semibold">
+                      <span className="rounded bg-[#F59E0B] px-1 py-px text-[#0F172A]">0D</span>
+                      <span className="rounded bg-rose-600 px-1 py-px text-white">PIN</span>
+                      <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
+                    </div>
+                  )}
+                </div>
 
                 {/* Board Action Buttons */}
-                {labMode === "endurance" ? (
-                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
-                    <SlateButton onClick={() => resetEndurancePuzzle()}>
-                      Reset 90s Clock
-                    </SlateButton>
-                    <GoldButton
-                      onClick={() =>
-                        resetEndurancePuzzle(
-                          (enduranceIdx + 1) % endurancePuzzles.length,
-                        )
-                      }
-                    >
-                      Next Puzzle →
-                    </GoldButton>
-                  </div>
-                ) : status === "solved" ? (
+                {status === "solved" ? (
                   <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
                     <GoldButton
                       data-testid="board-next-unsolved-btn"
@@ -1725,8 +1873,8 @@ function MistakeQueueContent() {
                   : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
               }
             >
-              {/* Active Error Summary Card (hidden only in Endurance mode when personal queue is empty) */}
-              {current && labMode !== "endurance" && (
+              {/* Active Error Summary Card */}
+              {current && (
               <>
               <VyuhamCard className="p-3 sm:p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1975,82 +2123,7 @@ function MistakeQueueContent() {
                 </button>
               </div>
 
-              {labMode === "endurance" ? (
-                <DeepCalculationEnduranceCard
-                  puzzle={activeEndurancePuzzle}
-                  puzzleIndex={enduranceIdx % endurancePuzzles.length}
-                  totalPuzzles={endurancePuzzles.length}
-                  plyIndex={endurancePlyIdx}
-                  secondsLeft={enduranceSecondsLeft}
-                  status={enduranceStatus}
-                  selectedChecks={enduranceCctChecks}
-                  selectedCaptures={enduranceCctCaptures}
-                  threatScanned={enduranceThreatScanned}
-                  cctEval={enduranceCctEval}
-                  metrics={enduranceMetrics}
-                  onToggleCheck={(san) => {
-                    const next = enduranceCctChecks.includes(san)
-                      ? enduranceCctChecks.filter((x) => x !== san)
-                      : [...enduranceCctChecks, san];
-                    setEnduranceCctChecks(next);
-                    if (
-                      enduranceCctUnlockedSec === null &&
-                      evaluateCctSelection(
-                        activeEndurancePuzzle.cct,
-                        next,
-                        enduranceCctCaptures,
-                        enduranceThreatScanned,
-                      ).unlocked
-                    ) {
-                      setEnduranceCctUnlockedSec(
-                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
-                      );
-                    }
-                  }}
-                  onToggleCapture={(san) => {
-                    const next = enduranceCctCaptures.includes(san)
-                      ? enduranceCctCaptures.filter((x) => x !== san)
-                      : [...enduranceCctCaptures, san];
-                    setEnduranceCctCaptures(next);
-                    if (
-                      enduranceCctUnlockedSec === null &&
-                      evaluateCctSelection(
-                        activeEndurancePuzzle.cct,
-                        enduranceCctChecks,
-                        next,
-                        enduranceThreatScanned,
-                      ).unlocked
-                    ) {
-                      setEnduranceCctUnlockedSec(
-                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
-                      );
-                    }
-                  }}
-                  onToggleThreatScanned={() => {
-                    const next = !enduranceThreatScanned;
-                    setEnduranceThreatScanned(next);
-                    if (
-                      enduranceCctUnlockedSec === null &&
-                      evaluateCctSelection(
-                        activeEndurancePuzzle.cct,
-                        enduranceCctChecks,
-                        enduranceCctCaptures,
-                        next,
-                      ).unlocked
-                    ) {
-                      setEnduranceCctUnlockedSec(
-                        ENDURANCE_CLOCK_SECONDS - enduranceSecondsLeft,
-                      );
-                    }
-                  }}
-                  onRetry={() => resetEndurancePuzzle()}
-                  onNext={() =>
-                    resetEndurancePuzzle(
-                      (enduranceIdx + 1) % endurancePuzzles.length,
-                    )
-                  }
-                />
-              ) : labMode === "threat-lab" && boardVision && current ? (
+              {labMode === "threat-lab" && boardVision && current ? (
                 <ThreatLabDrill
                   key={(activeBoardItem ?? current).id}
                   item={activeBoardItem ?? current}

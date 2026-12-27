@@ -1168,7 +1168,19 @@ export default function StudiesPage() {
     <AppShell
       section="studies"
       breadcrumb="Studies"
-      subBreadcrumb={currentStudy ? `${currentStudy.name} · ${currentChapter?.name ?? ""}` : "Notebooks & Repertoire"}
+      breadcrumbSegments={
+        mode === "drill"
+          ? [
+              { label: "Studies", href: "/studies" },
+              { label: "Memory Drills", href: "/studies?mode=drill" },
+              ...(currentStudy ? [{ label: currentStudy.name }] : []),
+            ]
+          : [
+              { label: "Studies", href: "/studies" },
+              { label: "Study Lessons", href: "/studies" },
+              ...(currentStudy ? [{ label: currentStudy.name }] : []),
+            ]
+      }
     >
       <Suspense fallback={null}>
         <StudiesModeQuerySync onModeParam={(nextMode) => setMode(nextMode)} />
