@@ -38,8 +38,18 @@ describe("Task 3.9 — Deep-Calculation Endurance Mode & CCT Lock", () => {
     const cct = computeCctRequirement(backrank.startFen, backrank.cct.threatNote);
     assert.deepEqual(cct.checks, ["Qxd8+", "Qxg7+"]);
     assert.deepEqual(cct.captures, ["Bxe7", "Qxd8+", "Qxg7+"]);
-    assert.ok(cct.checkCandidates.length >= cct.checks.length);
-    assert.ok(cct.captureCandidates.length >= cct.captures.length);
+    assert.deepEqual(cct.checkCandidates, cct.checks);
+    assert.deepEqual(cct.captureCandidates, cct.captures);
+    for (const p of puzzles) {
+      assert.ok(
+        p.cct.checkCandidates.every((san) => san.includes("+") || san.includes("#")),
+        `${p.id} checkCandidates must contain only checks`,
+      );
+      assert.ok(
+        p.cct.captureCandidates.every((san) => san.includes("x")),
+        `${p.id} captureCandidates must contain only captures`,
+      );
+    }
   });
 
   it("keeps board locked until exact checks, captures, and threat scan are selected", () => {

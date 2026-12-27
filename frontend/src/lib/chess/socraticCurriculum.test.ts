@@ -8,6 +8,7 @@ import {
   computeGate0MasterySummary,
   createEmptyGate0Progress,
   recordGate0LessonCompleted,
+  resetGate0Progress,
   validateSocraticMoveExecution,
   validateSocraticStepAnswer,
 } from "./socraticCurriculum.ts";
@@ -33,6 +34,16 @@ test("all 5 Gate 0 lessons construct legal positions with legal solution moves",
     const uci = `${moved.from}${moved.to}${moved.promotion ?? ""}`;
     assert.equal(uci, lesson.solutionUci);
   }
+});
+
+test("Lesson 3 Royal Fork uses explicit Nc7+ SAN notation", () => {
+  const forkLesson = buildGate0Lessons().find((l) => l.id === "gate0-royal-fork");
+  assert.ok(forkLesson);
+  const step1 = forkLesson.steps[0];
+  const optA = step1.options.find((o) => o.id === "a");
+  assert.ok(optA);
+  assert.ok(optA.label.startsWith("Nc7+"), `Expected Nc7+ label, got: ${optA.label}`);
+  assert.ok(optA.feedback.includes("Nc7+"), `Expected Nc7+ feedback, got: ${optA.feedback}`);
 });
 
 test("step answer validation provides accurate correct/incorrect feedback", () => {
@@ -63,11 +74,14 @@ test("step 5 move execution accepts exact solution and rejects wrong moves", () 
   assert.equal(new Chess(ok.nextFen).isCheckmate(), true);
 });
 
-test("Gate 0 progress tracking calculates mastery percentages accurately", () => {
+test("Gate 0 progress tracking calculates mastery percentages and resets cleanly", () => {
   const p0 = createEmptyGate0Progress();
   assert.deepEqual(computeGate0MasterySummary(p0, 5), { completed: 0, total: 5, pct: 0 });
 
   const p1 = recordGate0LessonCompleted("gate0-center-tempo", 1, p0);
   const p2 = recordGate0LessonCompleted("gate0-undefended-piece", 0, p1);
   assert.deepEqual(computeGate0MasterySummary(p2, 5), { completed: 2, total: 5, pct: 40 });
+
+  const cleared = resetGate0Progress();
+  assert.deepEqual(computeGate0MasterySummary(cleared, 5), { completed: 0, total: 5, pct: 0 });
 });

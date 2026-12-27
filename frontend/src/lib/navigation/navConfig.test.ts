@@ -32,6 +32,8 @@ test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
     "/mistakes?mode=threat-lab",
     "/mistakes?mode=endurance",
     "/mistakes?view=dna",
+    "/openings?mode=drill",
+    "/openings?mode=spar",
     "/learn?tab=endgame",
     "/learn/vision",
     "/prep?view=cache",
@@ -55,7 +57,12 @@ test("isSubItemActive distinguishes base routes from parameterized submenu route
   assert.equal(isSubItemActive("/studies", "/studies", "mode=drill"), false);
   assert.equal(isSubItemActive("/studies?mode=drill", "/studies", "mode=drill"), true);
 
+  assert.equal(isSubItemActive("/openings", "/openings", ""), true);
+  assert.equal(isSubItemActive("/openings", "/openings", "mode=drill"), false);
+  assert.equal(isSubItemActive("/openings", "/openings", "mode=spar"), false);
   assert.equal(isSubItemActive("/openings?tab=pinned", "/openings", "tab=pinned"), true);
+  assert.equal(isSubItemActive("/openings?mode=drill", "/openings", "mode=drill"), true);
+  assert.equal(isSubItemActive("/openings?mode=spar", "/openings", "mode=spar"), true);
   assert.equal(isSubItemActive("/openings?tab=pinned", "/studies", "tab=pinned"), false);
 
   assert.equal(isSubItemActive("/prep?view=cache", "/prep", "view=cache"), true);
@@ -67,7 +74,7 @@ test("isSubItemActive distinguishes base routes from parameterized submenu route
   assert.equal(isSubItemActive("/learn/vision", "/learn/vision", ""), true);
 });
 
-test("resolveNavBreadcrumb maps /mistakes modes and views to exact segments", () => {
+test("resolveNavBreadcrumb maps /mistakes and /openings modes and views to exact segments", () => {
   assert.deepEqual(
     resolveNavBreadcrumb("mistakes", "/mistakes", "", "B20 · 10. Qf3??"),
     [
@@ -95,6 +102,27 @@ test("resolveNavBreadcrumb maps /mistakes modes and views to exact segments", ()
     [
       { label: "Mistakes", href: "/mistakes" },
       { label: "Blunder DNA & Calibration", href: "/mistakes?view=dna" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("openings", "/openings", "mode=drill"),
+    [
+      { label: "Openings", href: "/openings" },
+      { label: "Memory Drills — SM-2", href: "/openings?mode=drill" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("openings", "/openings", "mode=spar"),
+    [
+      { label: "Openings", href: "/openings" },
+      { label: "Sparring Lab — Maia", href: "/openings?mode=spar" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("openings", "/openings", "tab=pinned"),
+    [
+      { label: "Openings", href: "/openings" },
+      { label: "Pinned Repertoire", href: "/openings?tab=pinned" },
     ],
   );
 });

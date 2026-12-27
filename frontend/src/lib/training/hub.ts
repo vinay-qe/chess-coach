@@ -1670,6 +1670,8 @@ export interface StudioHandoffPayload {
   sourceGameId?: string;
   studyId?: string;
   chapterIndex?: number;
+  photoBlobId?: string;
+  photoFileName?: string;
 }
 
 export function setStudioHandoff(payload: StudioHandoffPayload): void {

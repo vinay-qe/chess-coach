@@ -600,22 +600,22 @@ export function buildGate0Lessons(): SocraticLesson[] {
           step: 1,
           title: "What Changed?",
           shortLabel: "1. Changed",
-          prompt: "Black just moved the queen to e6. Notice the alignment of the Black king, queen, and rook—what square jumps out?",
+          prompt: "Black just moved the queen to e6. Notice the alignment of the Black king, queen, and rook—which knight fork jumps out?",
           options: [
             {
               id: "a",
-              label: "c7 hits the king on e8, the queen on e6, and the rook on a8 all at once.",
-              feedback: "Royal family fork! Every major Black piece sits on the same knight web from c7.",
+              label: "Nc7+ forks the king on e8, the queen on e6, and the rook on a8 all at once.",
+              feedback: "Royal family fork! Nc7+ checks the king and hits the queen and rook at once.",
             },
             {
               id: "b",
-              label: "a7 wins a free pawn and gives check.",
-              feedback: "Na7 does not give check, so Black simply rescues the queen.",
+              label: "Nd6+ checks the king on e8, though it misses the queen on e6 and rook on a8.",
+              feedback: "Nd6+ gives check, but it leaves Black's queen on e6 untouched.",
             },
             {
               id: "c",
-              label: "g7 is weak to a queen sacrifice.",
-              feedback: "White doesn't even have a queen on the board—look at your knight on b5.",
+              label: "Nd4 centralizes the knight without giving check.",
+              feedback: "Nd4 is quiet and gives Black time to move the queen to safety.",
             },
           ],
           correctOptionId: "a",
@@ -1068,4 +1068,10 @@ export function computeGate0MasterySummary(
   const clamped = Math.min(completed, totalLessons);
   const pct = totalLessons > 0 ? Math.round((clamped / totalLessons) * 100) : 0;
   return { completed: clamped, total: totalLessons, pct };
+}
+
+export function resetGate0Progress(): Gate0CurriculumProgress {
+  const empty = createEmptyGate0Progress();
+  saveGate0Progress(empty);
+  return empty;
 }

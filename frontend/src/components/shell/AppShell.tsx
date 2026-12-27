@@ -1109,7 +1109,12 @@ export function AppShell({
                         : "bg-[#F59E0B]"
                     }`}
                   />
-                  <span>
+                  <span className="2xl:hidden">
+                    {queueSummary.state === "queued"
+                      ? `Sync (${queueSummary.pendingCount})`
+                      : `Local (${queueSummary.pendingCount})`}
+                  </span>
+                  <span className="hidden 2xl:inline">
                     {queueSummary.state === "queued"
                       ? `Pending Sync (${queueSummary.pendingCount})`
                       : `Local Only (${queueSummary.pendingCount})`}
@@ -1188,7 +1193,7 @@ export function AppShell({
                     </svg>
                     <span className="sr-only">Lichess account</span>
                     <span
-                      className={`max-w-[5.75rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[6.75rem] 2xl:max-w-[8.5rem] ${
+                      className={`max-w-[5.75rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[6rem] 2xl:max-w-[10rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >

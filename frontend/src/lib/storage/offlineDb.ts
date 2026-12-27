@@ -454,3 +454,21 @@ export async function stageOtbPhotoBlob(
     stagedAt,
   };
 }
+
+/** Retrieves a staged OTB scoresheet image Blob from IndexedDB for Studio reference or OCR. */
+export async function getOtbPhotoBlob(id: string): Promise<StagedOtbBlob | null> {
+  if (!id) return null;
+  const db = await openOfflineDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(OTB_BLOBS_STORE, "readonly");
+    const req = tx.objectStore(OTB_BLOBS_STORE).get(id);
+    const result = await new Promise<StagedOtbBlob | undefined>((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result as StagedOtbBlob | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    return result ?? null;
+  } catch {
+    return null;
+  }
+}

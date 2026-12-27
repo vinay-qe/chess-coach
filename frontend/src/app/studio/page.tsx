@@ -53,6 +53,7 @@ import {
   classifyMoveQuality,
   parseDirectFenOrPgnInput,
 } from "@/lib/chess/moveClassifier";
+import { getOtbPhotoBlob } from "@/lib/storage/offlineDb";
 import { persistStudyToCloud } from "@/lib/training/cloudSync";
 import {
   MISTAKES_EVENT,
@@ -534,6 +535,8 @@ interface ResolvedHandoffState {
   meta: GameMeta;
   sourceKind: StudioSourceKind;
   orientation: Color | null;
+  photoBlobId?: string;
+  photoFileName?: string;
 }
 
 function resolveStudyChapterFromParams(
@@ -642,6 +645,10 @@ function StudioContent({
   const [orientationOverride, setOrientationRaw] = useState<Color | null>(null);
   const [boardTheme, setBoardTheme] = useBoardTheme();
   const [clearShapesToken, setClearShapesToken] = useState(0);
+  const [otbPhotoIdOverride, setOtbPhotoIdOverride] = useState<string | null>(null);
+  const [otbPhotoNameOverride, setOtbPhotoNameOverride] = useState<string | null>(null);
+  const [otbPhotoEntry, setOtbPhotoEntry] = useState<{ blobId: string; url: string } | null>(null);
+  const [otbPhotoOpen, setOtbPhotoOpen] = useState(true);
   const [pendingPromotion, setPendingPromotion] = useState<{
     orig: Key;
     dest: Key;
@@ -693,6 +700,8 @@ function StudioContent({
             },
             sourceKind: (handoff.source ?? "study") as StudioSourceKind,
             orientation: handoff.orientation ?? null,
+            photoBlobId: handoff.photoBlobId,
+            photoFileName: handoff.photoFileName,
           };
         } catch {
           // fall through to stored study lookup
@@ -706,12 +715,15 @@ function StudioContent({
       }
     }
 
-    if (!handoff?.pgn && !handoff?.fallbackPgn) return null;
+    if (!handoff?.pgn && !handoff?.fallbackPgn && !handoff?.photoBlobId) return null;
     try {
-      const parsed = parseHandoffTimeline(
-        handoff.pgn || handoff.fallbackPgn || "",
-        handoff.fallbackPgn,
-      );
+      const parsed =
+        handoff.pgn || handoff.fallbackPgn
+          ? parseHandoffTimeline(
+              handoff.pgn || handoff.fallbackPgn || "",
+              handoff.fallbackPgn,
+            )
+          : { timeline: EMPTY_TIMELINE, meta: DEFAULT_META };
       const resolvedWhite = !isPlaceholderName(parsed.meta.white)
         ? parsed.meta.white
         : !isPlaceholderName(handoff.white)
@@ -741,8 +753,29 @@ function StudioContent({
         },
         sourceKind: (handoff.source ?? "scratchpad") as StudioSourceKind,
         orientation: handoff.orientation ?? null,
+        photoBlobId: handoff.photoBlobId,
+        photoFileName: handoff.photoFileName,
       };
     } catch {
+      if (handoff.photoBlobId) {
+        return {
+          timeline: EMPTY_TIMELINE,
+          meta: {
+            ...DEFAULT_META,
+            title: handoff.title || "OTB Scoresheet",
+            white: handoff.white?.trim() || "White",
+            black: handoff.black?.trim() || "Black",
+            result: handoff.result || "*",
+            date: handoff.date || "",
+            eco: handoff.eco || "",
+            openingName: handoff.openingName || "",
+          },
+          sourceKind: (handoff.source ?? "otb") as StudioSourceKind,
+          orientation: handoff.orientation ?? null,
+          photoBlobId: handoff.photoBlobId,
+          photoFileName: handoff.photoFileName,
+        };
+      }
       return null;
     }
   }, [isClient, studyParam, chapterParam]);
@@ -830,6 +863,37 @@ function StudioContent({
   }, []);
 
   const scoresheetScrollRef = useRef<HTMLDivElement | null>(null);
+  const [otbPhotoDismissed, setOtbPhotoDismissed] = useState(false);
+
+  const activePhotoBlobId = otbPhotoDismissed
+    ? null
+    : (otbPhotoIdOverride ?? initialHandoff?.photoBlobId ?? null);
+  const activePhotoName =
+    otbPhotoNameOverride ?? initialHandoff?.photoFileName ?? "OTB Scoresheet";
+  const otbPhotoUrl =
+    activePhotoBlobId && otbPhotoEntry?.blobId === activePhotoBlobId
+      ? otbPhotoEntry.url
+      : null;
+
+  useEffect(() => {
+    if (!activePhotoBlobId) return;
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    void (async () => {
+      const record = await getOtbPhotoBlob(activePhotoBlobId);
+      if (cancelled) return;
+      if (record?.blob) {
+        objectUrl = URL.createObjectURL(record.blob);
+        setOtbPhotoEntry({ blobId: activePhotoBlobId, url: objectUrl });
+      } else {
+        setOtbPhotoEntry(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [activePhotoBlobId]);
 
   useEffect(() => {
     // Defer clearing so React StrictMode double-mounts never drop the handoff before initialHandoff commits.
@@ -841,12 +905,21 @@ function StudioContent({
 
     function loadHandoffIfPresent() {
       const handoff = consumeStudioHandoff();
-      if (handoff?.pgn || handoff?.fallbackPgn) {
+      if (handoff?.photoBlobId) {
+        setOtbPhotoDismissed(false);
+        setOtbPhotoIdOverride(handoff.photoBlobId);
+        setOtbPhotoNameOverride(handoff.photoFileName ?? "OTB Scoresheet");
+        setOtbPhotoOpen(true);
+      }
+      if (handoff?.pgn || handoff?.fallbackPgn || handoff?.photoBlobId) {
         try {
-          const parsed = parseHandoffTimeline(
-            handoff.pgn || handoff.fallbackPgn || "",
-            handoff.fallbackPgn,
-          );
+          const parsed =
+            handoff.pgn || handoff.fallbackPgn
+              ? parseHandoffTimeline(
+                  handoff.pgn || handoff.fallbackPgn || "",
+                  handoff.fallbackPgn,
+                )
+              : { timeline: EMPTY_TIMELINE, meta: DEFAULT_META };
           const resolvedWhite = !isPlaceholderName(parsed.meta.white)
             ? parsed.meta.white
             : !isPlaceholderName(handoff.white)
@@ -878,9 +951,24 @@ function StudioContent({
           setTab("moves");
           if (handoff.orientation) setOrientationRaw(handoff.orientation);
         } catch (err) {
-          showToast(
-            err instanceof Error ? err.message : "Could not load scoresheet PGN",
-          );
+          if (handoff.photoBlobId) {
+            setTimelineRaw(EMPTY_TIMELINE);
+            setMeta({
+              ...DEFAULT_META,
+              title: handoff.title || "OTB Scoresheet",
+              white: handoff.white?.trim() || "White",
+              black: handoff.black?.trim() || "Black",
+              result: handoff.result || "*",
+              date: handoff.date || "",
+            });
+            setSourceKind(handoff.source ?? "otb");
+            setCurrentPly(0);
+            setTab("moves");
+          } else {
+            showToast(
+              err instanceof Error ? err.message : "Could not load scoresheet PGN",
+            );
+          }
         }
       }
     }
@@ -2489,6 +2577,52 @@ function StudioContent({
                     </div>
                   </div>
                 </div>
+
+                {otbPhotoUrl && (
+                  <div
+                    data-testid="studio-otb-photo-panel"
+                    className="shrink-0 overflow-hidden rounded-xl border border-[#F59E0B]/40 bg-[#1E293B]"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#334155]/70 bg-[#0F172A]/80 px-3 py-1.5 text-[11px]">
+                      <span className="truncate font-semibold text-[#FBBF24]">
+                        Scoresheet Photo ·{" "}
+                        <span className="font-normal text-[#E2E8F0]">
+                          {activePhotoName}
+                        </span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setOtbPhotoOpen((v) => !v)}
+                          className="rounded border border-[#334155] bg-[#1E293B] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                        >
+                          {otbPhotoOpen ? "Hide" : "Show"}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Dismiss scoresheet photo"
+                          onClick={() => setOtbPhotoDismissed(true)}
+                          className="rounded px-1.5 py-0.5 text-xs font-bold text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    {otbPhotoOpen && (
+                      <div className="space-y-1 p-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={otbPhotoUrl}
+                          alt="Uploaded OTB scoresheet reference"
+                          className="max-h-56 w-full rounded-lg bg-[#0F172A] object-contain"
+                        />
+                        <p className="text-[10px] text-[#94A3B8]">
+                          Play moves directly on the board to transcribe your scoresheet.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {movePairs.length === 0 ? (
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155]">

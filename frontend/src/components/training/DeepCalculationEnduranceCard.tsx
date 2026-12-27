@@ -26,6 +26,8 @@ interface DeepCalculationEnduranceCardProps {
   onToggleThreatScanned: () => void;
   onRetry: () => void;
   onNext: () => void;
+  manualUnlocked?: boolean;
+  onManualUnlock?: () => void;
 }
 
 export function DeepCalculationEnduranceCard({
@@ -46,12 +48,24 @@ export function DeepCalculationEnduranceCard({
   onToggleThreatScanned,
   onRetry,
   onNext,
+  manualUnlocked = false,
+  onManualUnlock,
 }: DeepCalculationEnduranceCardProps) {
   const clockPct = Math.max(
     0,
     Math.min(100, (secondsLeft / ENDURANCE_CLOCK_SECONDS) * 100),
   );
   const lowTime = secondsLeft <= 20;
+  const isUnlocked = cctEval.unlocked || manualUnlocked;
+  const validChecksCount = selectedChecks.filter((s) =>
+    puzzle.cct.checks.includes(s),
+  ).length;
+  const validCapturesCount = selectedCaptures.filter((s) =>
+    puzzle.cct.captures.includes(s),
+  ).length;
+  const checksComplete = cctEval.missingChecks === 0 && cctEval.wrongChecks === 0;
+  const capturesComplete =
+    cctEval.missingCaptures === 0 && cctEval.wrongCaptures === 0;
 
   return (
     <section
@@ -119,63 +133,98 @@ export function DeepCalculationEnduranceCard({
       <div
         data-testid="endurance-cct-panel"
         className={`rounded-xl border p-2.5 text-[11px] ${
-          cctEval.unlocked
+          isUnlocked
             ? "border-emerald-500/40 bg-emerald-500/10"
             : "border-[#F59E0B]/35 bg-[#0F172A]/90"
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={`font-bold ${
-              cctEval.unlocked ? "text-emerald-300" : "text-[#FBBF24]"
+              isUnlocked ? "text-emerald-300" : "text-[#FBBF24]"
             }`}
           >
-            {cctEval.unlocked
-              ? `🔓 CCT Unlocked — Execute ${puzzle.totalPlies}-ply mate`
+            {isUnlocked
+              ? manualUnlocked && !cctEval.unlocked
+                ? `🔓 Board Unlocked — Execute ${puzzle.totalPlies}-ply mate`
+                : `🔓 CCT Unlocked — Execute ${puzzle.totalPlies}-ply mate`
               : "🔒 CCT Lock Active — Board Locked"}
           </span>
+          {!isUnlocked && status === "running" && onManualUnlock && (
+            <button
+              type="button"
+              data-testid="cct-manual-unlock-btn"
+              onClick={onManualUnlock}
+              title="Skip CCT lock if you want to play directly on the board"
+              className="shrink-0 whitespace-nowrap rounded-md border border-[#334155] bg-[#1E293B] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              Unlock board
+            </button>
+          )}
         </div>
         <p className="mt-0.5 text-[10px] leading-snug text-[#CBD5E1]">
-          {cctEval.statusMessage}
+          {manualUnlocked && !cctEval.unlocked
+            ? "Board unlocked manually — play the forcing sequence directly on the board."
+            : cctEval.statusMessage}
         </p>
 
         {/* Checks */}
         <div className="mt-2">
-          <p className="text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
-            1. Forcing Checks ({selectedChecks.length}/{puzzle.cct.checks.length})
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {puzzle.cct.checkCandidates.map((san) => {
-              const selected = selectedChecks.includes(san);
-              const isReal = puzzle.cct.checks.includes(san);
-              return (
-                <button
-                  key={san}
-                  type="button"
-                  data-testid={`cct-check-btn-${san}`}
-                  aria-pressed={selected}
-                  disabled={cctEval.unlocked || status !== "running"}
-                  onClick={() => onToggleCheck(san)}
-                  className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
-                    selected
-                      ? isReal
-                        ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
-                        : "border-rose-400 bg-rose-500/20 text-rose-200"
-                      : "border-[#334155] bg-[#1E293B] text-[#E2E8F0] hover:border-[#F59E0B]/60"
-                  } disabled:opacity-75`}
-                >
-                  {san}
-                </button>
-              );
-            })}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
+              1. Forcing Checks ({validChecksCount}/{puzzle.cct.checks.length})
+            </p>
+            {checksComplete && (
+              <span className="text-[9px] font-bold text-emerald-300">
+                ✓ Complete
+              </span>
+            )}
           </div>
+          {puzzle.cct.checkCandidates.length === 0 ? (
+            <p className="mt-1 inline-flex items-center rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+              ✓ None (0 checks available)
+            </p>
+          ) : (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {puzzle.cct.checkCandidates.map((san) => {
+                const selected = selectedChecks.includes(san);
+                const isReal = puzzle.cct.checks.includes(san);
+                return (
+                  <button
+                    key={san}
+                    type="button"
+                    data-testid={`cct-check-btn-${san}`}
+                    aria-pressed={selected}
+                    disabled={isUnlocked || status !== "running"}
+                    onClick={() => onToggleCheck(san)}
+                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                      selected
+                        ? isReal
+                          ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                          : "border-rose-400 bg-rose-500/20 text-rose-200"
+                        : "border-[#334155] bg-[#1E293B] text-[#E2E8F0] hover:border-[#F59E0B]/60"
+                    } disabled:opacity-75`}
+                  >
+                    {san}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Captures */}
         <div className="mt-2">
-          <p className="text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
-            2. Legal Captures ({selectedCaptures.length}/{puzzle.cct.captures.length})
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#94A3B8]">
+              2. Legal Captures ({validCapturesCount}/{puzzle.cct.captures.length})
+            </p>
+            {capturesComplete && (
+              <span className="text-[9px] font-bold text-emerald-300">
+                ✓ Complete
+              </span>
+            )}
+          </div>
           {puzzle.cct.captures.length === 0 ? (
             <p className="mt-1 inline-flex items-center rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
               ✓ None (0 captures available)
@@ -191,7 +240,7 @@ export function DeepCalculationEnduranceCard({
                     type="button"
                     data-testid={`cct-capture-btn-${san}`}
                     aria-pressed={selected}
-                    disabled={cctEval.unlocked || status !== "running"}
+                    disabled={isUnlocked || status !== "running"}
                     onClick={() => onToggleCapture(san)}
                     className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
                       selected
@@ -215,7 +264,7 @@ export function DeepCalculationEnduranceCard({
             type="button"
             data-testid="cct-threat-toggle"
             aria-pressed={threatScanned}
-            disabled={cctEval.unlocked || status !== "running"}
+            disabled={isUnlocked || status !== "running"}
             onClick={onToggleThreatScanned}
             className={`flex w-full items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors ${
               threatScanned

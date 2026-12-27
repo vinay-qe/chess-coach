@@ -194,28 +194,11 @@ export function computeCctRequirement(
     legal.filter((m) => Boolean(m.captured)).map((m) => m.san),
   );
 
-  const checkSet = new Set(checks);
-  const captureSet = new Set(captures);
-
-  const quietNonChecks = uniqueSorted(
-    legal
-      .filter((m) => !checkSet.has(m.san) && !m.captured)
-      .map((m) => m.san),
-  );
-  const checkDecoys = quietNonChecks.slice(0, 2);
-
-  const quietNonCaptures = uniqueSorted(
-    legal
-      .filter((m) => !captureSet.has(m.san) && !checkSet.has(m.san))
-      .map((m) => m.san),
-  );
-  const captureDecoys = quietNonCaptures.slice(0, 2);
-
   return {
     checks,
     captures,
-    checkCandidates: uniqueSorted([...checks, ...checkDecoys]),
-    captureCandidates: uniqueSorted([...captures, ...captureDecoys]),
+    checkCandidates: checks,
+    captureCandidates: captures,
     threatNote,
   };
 }
@@ -243,10 +226,18 @@ export function evaluateCctSelection(
   let statusMessage = "CCT Unlocked — execute the forcing sequence on the board.";
   if (!unlocked) {
     const parts: string[] = [];
-    if (missingChecks > 0) parts.push(`${missingChecks} check${missingChecks === 1 ? "" : "s"} left`);
-    if (wrongChecks > 0) parts.push(`${wrongChecks} non-check selected`);
-    if (missingCaptures > 0) parts.push(`${missingCaptures} capture${missingCaptures === 1 ? "" : "s"} left`);
-    if (wrongCaptures > 0) parts.push(`${wrongCaptures} non-capture selected`);
+    if (checksOk) {
+      parts.push("Checks complete");
+    } else {
+      if (missingChecks > 0) parts.push(`${missingChecks} check${missingChecks === 1 ? "" : "s"} left`);
+      if (wrongChecks > 0) parts.push(`${wrongChecks} non-check selected`);
+    }
+    if (capturesOk) {
+      parts.push("Captures complete");
+    } else {
+      if (missingCaptures > 0) parts.push(`${missingCaptures} capture${missingCaptures === 1 ? "" : "s"} left`);
+      if (wrongCaptures > 0) parts.push(`${wrongCaptures} non-capture selected`);
+    }
     if (!threatScanned) parts.push("confirm threat scan");
     statusMessage = `CCT Lock: ${parts.join(" · ")}.`;
   }

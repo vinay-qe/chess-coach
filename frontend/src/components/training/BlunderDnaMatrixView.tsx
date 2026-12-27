@@ -43,6 +43,8 @@ export function BlunderDnaMatrixView({
   const [severityFilter, setSeverityFilter] = useState<SeverityTier | "all">("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | "online" | "study">("all");
   const [sideFilter, setSideFilter] = useState<"both" | "white" | "black">("both");
+  const [showEmptyFamilies, setShowEmptyFamilies] = useState(false);
+  const [inspectedZeroFamily, setInspectedZeroFamily] = useState<MistakeFamily | null>(null);
 
   const baseFiltered = useMemo(() => {
     return items.filter((item) => {
@@ -133,6 +135,19 @@ export function BlunderDnaMatrixView({
 
     return { familyCards: cards, trapCount: traps, overpressCount: overpress };
   }, [filtered, classificationsById]);
+
+  const activeFamilyCards = useMemo(
+    () => familyCards.filter((card) => card.count > 0),
+    [familyCards],
+  );
+  const zeroFamilyCards = useMemo(
+    () => familyCards.filter((card) => card.count === 0),
+    [familyCards],
+  );
+  const visibleFamilyCards = showEmptyFamilies ? familyCards : activeFamilyCards;
+  const inspectedZeroCard = inspectedZeroFamily
+    ? zeroFamilyCards.find((card) => card.family === inspectedZeroFamily) ?? null
+    : null;
 
   const hasFilters =
     severityFilter !== "all" || sourceFilter !== "all" || sideFilter !== "both";
@@ -298,112 +313,201 @@ export function BlunderDnaMatrixView({
         </div>
       </div>
 
-      {/* Full-Width 9-Family Taxonomy Grid */}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {familyCards.map((card) => {
-          const active = card.count > 0;
-          return (
-            <article
-              key={card.family}
-              data-testid={`dna-family-card-${card.family}`}
-              className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
-                active
-                  ? "border-[#334155] bg-[#1E293B] hover:border-[#F59E0B]/50"
-                  : "border-[#1E293B] bg-[#1E293B]/55"
-              }`}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="inline-block rounded-md border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
-                      {card.rootCause}
-                    </span>
-                    <h2
-                      className={`mt-1.5 text-sm font-bold leading-snug ${
-                        active ? "text-[#F8FAFC]" : "text-[#94A3B8]"
+      {/* Full-Width Taxonomy Grid (Active-first by default) */}
+      {visibleFamilyCards.length > 0 ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {visibleFamilyCards.map((card) => {
+            const active = card.count > 0;
+            return (
+              <article
+                key={card.family}
+                data-testid={`dna-family-card-${card.family}`}
+                className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                  active
+                    ? "border-[#334155] bg-[#1E293B] hover:border-[#F59E0B]/50"
+                    : "border-[#1E293B] bg-[#1E293B]/55"
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="inline-block rounded-md border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                        {card.rootCause}
+                      </span>
+                      <h2
+                        className={`mt-1.5 text-sm font-bold leading-snug ${
+                          active ? "text-[#F8FAFC]" : "text-[#94A3B8]"
+                        }`}
+                      >
+                        {card.label}
+                      </h2>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p
+                        className={`font-mono text-xl font-black leading-none ${
+                          active ? "text-[#FBBF24]" : "text-[#475569]"
+                        }`}
+                      >
+                        {card.count}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] text-[#94A3B8]">
+                        {card.sharePct}% share
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        active ? "bg-[#F59E0B]" : "bg-[#334155]"
+                      }`}
+                      style={{ width: `${active ? Math.max(card.sharePct, 6) : 0}%` }}
+                    />
+                  </div>
+
+                  {/* Severity Breakdown Chips */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px]">
+                    {SEVERITY_TIER_ORDER.map((tier) => {
+                      const cnt = card.severities[tier];
+                      if (cnt === 0) return null;
+                      return (
+                        <span
+                          key={tier}
+                          className={`rounded-full border px-1.5 py-0.5 font-semibold tabular-nums ${SEVERITY_TIER_META[tier].badgeClass}`}
+                        >
+                          {SEVERITY_TIER_META[tier].shortLabel}: {cnt}
+                        </span>
+                      );
+                    })}
+                    {card.count === 0 && (
+                      <span className="text-[11px] text-[#64748B]">
+                        No mistakes in this slice
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-2.5 text-[11px] leading-relaxed text-[#CBD5E1]">
+                    <span className="font-semibold text-[#FBBF24]">Micro-Fix: </span>
+                    {card.microFix}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#334155]/70 pt-2.5">
+                  <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+                    {card.unsolved} due
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!active}
+                    data-testid={`dna-drill-${card.family}`}
+                    onClick={() =>
+                      onDrillSlice({
+                        family: card.family,
+                        severityTier: severityFilter === "all" ? undefined : severityFilter,
+                      })
+                    }
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                      active
+                        ? "bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                        : "cursor-not-allowed border border-[#334155]/60 bg-[#0F172A]/60 text-[#475569]"
+                    }`}
+                  >
+                    Drill Family →
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          data-testid="dna-empty-slice-card"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-5 py-6"
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm font-bold text-[#F8FAFC]">
+              No active mistake families in this slice
+            </p>
+            <p className="text-xs text-[#94A3B8]">
+              Adjust your severity, source, or side filters — or expand all 9 taxonomy families to review Micro-Fix rules.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowEmptyFamilies(true)}
+            className="rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1.5 text-xs font-bold text-[#FBBF24] hover:bg-[#F59E0B]/20"
+          >
+            Show all 9
+          </button>
+        </div>
+      )}
+
+      {zeroFamilyCards.length > 0 && (
+        <div
+          data-testid="dna-zero-families-bar"
+          className="rounded-2xl border border-[#334155] bg-[#1E293B]/75 px-4 py-2.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="shrink-0 font-semibold text-[#94A3B8]">
+                {showEmptyFamilies
+                  ? `Showing all 9 families (${zeroFamilyCards.length} with 0 mistakes in slice)`
+                  : `${zeroFamilyCards.length} ${zeroFamilyCards.length === 1 ? "family" : "families"} with 0 mistakes in current slice:`}
+              </span>
+              {!showEmptyFamilies &&
+                zeroFamilyCards.map((card) => {
+                  const selected = inspectedZeroFamily === card.family;
+                  return (
+                    <button
+                      key={card.family}
+                      type="button"
+                      data-testid={`dna-zero-pill-${card.family}`}
+                      title={card.microFix}
+                      onClick={() =>
+                        setInspectedZeroFamily(selected ? null : card.family)
+                      }
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        selected
+                          ? "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#FBBF24]"
+                          : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569] hover:text-[#F8FAFC]"
                       }`}
                     >
                       {card.label}
-                    </h2>
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <p
-                      className={`font-mono text-xl font-black leading-none ${
-                        active ? "text-[#FBBF24]" : "text-[#475569]"
-                      }`}
-                    >
-                      {card.count}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[10px] text-[#94A3B8]">
-                      {card.sharePct}% share
-                    </p>
-                  </div>
-                </div>
-
-                {/* Progress Bar */}
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#0F172A]">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      active ? "bg-[#F59E0B]" : "bg-[#334155]"
-                    }`}
-                    style={{ width: `${active ? Math.max(card.sharePct, 6) : 0}%` }}
-                  />
-                </div>
-
-                {/* Severity Breakdown Chips */}
-                <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px]">
-                  {SEVERITY_TIER_ORDER.map((tier) => {
-                    const cnt = card.severities[tier];
-                    if (cnt === 0) return null;
-                    return (
-                      <span
-                        key={tier}
-                        className={`rounded-full border px-1.5 py-0.5 font-semibold tabular-nums ${SEVERITY_TIER_META[tier].badgeClass}`}
-                      >
-                        {SEVERITY_TIER_META[tier].shortLabel}: {cnt}
-                      </span>
-                    );
-                  })}
-                  {card.count === 0 && (
-                    <span className="text-[11px] text-[#64748B]">
-                      No mistakes in this slice
-                    </span>
-                  )}
-                </div>
-
-                <p className="mt-2.5 text-[11px] leading-relaxed text-[#CBD5E1]">
-                  <span className="font-semibold text-[#FBBF24]">Micro-Fix: </span>
-                  {card.microFix}
-                </p>
-              </div>
-
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#334155]/70 pt-2.5">
-                <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
-                  {card.unsolved} due
+                    </button>
+                  );
+                })}
+            </div>
+            <button
+              type="button"
+              data-testid="dna-toggle-empty-families"
+              onClick={() => {
+                setShowEmptyFamilies((prev) => !prev);
+                setInspectedZeroFamily(null);
+              }}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B]/60 hover:bg-[#1E293B]"
+            >
+              {showEmptyFamilies ? "Hide empty" : "Show all 9"}
+            </button>
+          </div>
+          {!showEmptyFamilies && inspectedZeroCard && (
+            <p
+              data-testid="dna-zero-microfix-preview"
+              className="mt-2 border-t border-[#334155]/70 pt-2 text-[11px] leading-snug text-[#CBD5E1]"
+            >
+              <strong className="text-[#FBBF24]">
+                {inspectedZeroCard.label} · Micro-Fix:
+              </strong>{" "}
+              {inspectedZeroCard.microFix}
+              {inspectedZeroCard.family === "time_trouble" && (
+                <span className="ml-1.5 text-[#94A3B8]">
+                  (Note: 0 may reflect missing clock timestamps rather than zero time-trouble errors.)
                 </span>
-                <button
-                  type="button"
-                  disabled={!active}
-                  data-testid={`dna-drill-${card.family}`}
-                  onClick={() =>
-                    onDrillSlice({
-                      family: card.family,
-                      severityTier: severityFilter === "all" ? undefined : severityFilter,
-                    })
-                  }
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
-                    active
-                      ? "bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B] hover:text-[#0F172A]"
-                      : "cursor-not-allowed border border-[#334155]/60 bg-[#0F172A]/60 text-[#475569]"
-                  }`}
-                >
-                  Drill Family →
-                </button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+              )}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -3,7 +3,12 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
+import { loadByokSettings } from "@/lib/aow/byokStorage";
 import { apiFetch } from "@/lib/api/client";
+import {
+  extractScoresheetMovesWithByok,
+  fileToCompressedDataUrl,
+} from "@/lib/chess/scoresheetOcr";
 import {
   loadSavedWorkbenchGames,
   persistSavedWorkbenchGames,
@@ -43,6 +48,12 @@ export function ImportScanModal({
     fileName: string;
     sizeBytes: number;
     previewUrl: string;
+    file: File;
+  } | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrNotice, setOcrNotice] = useState<{
+    tone: "ok" | "info" | "warn";
+    text: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +64,7 @@ export function ImportScanModal({
     const file = e.target.files?.[0];
     if (!file) return;
     setError(null);
+    setOcrNotice(null);
     try {
       const meta = await stageOtbPhotoBlob(file);
       const previewUrl = URL.createObjectURL(file);
@@ -61,6 +73,7 @@ export function ImportScanModal({
         fileName: meta.fileName,
         sizeBytes: meta.sizeBytes,
         previewUrl,
+        file,
       });
       enqueueOfflineMutation({
         kind: "otb_photo",
@@ -73,6 +86,51 @@ export function ImportScanModal({
     e.target.value = "";
   }
 
+  async function handleAutoReadOcr() {
+    if (!stagedPhoto || ocrBusy) return;
+    setError(null);
+    const byok = loadByokSettings();
+    if (!byok.apiKey.trim()) {
+      setOcrNotice({
+        tone: "info",
+        text: 'Add a Vision/BYOK API key in Agent ⚙ to auto-read handwritten scoresheets — or click "Open Photo in Studio →" below to enter moves directly on the board alongside your photo.',
+      });
+      return;
+    }
+    setOcrBusy(true);
+    setOcrNotice(null);
+    try {
+      const dataUrl = await fileToCompressedDataUrl(stagedPhoto.file);
+      const res = await extractScoresheetMovesWithByok(dataUrl, byok);
+      if (res.validPgn) {
+        setMovesText(res.validPgn);
+        setOcrNotice({
+          tone: res.flaggedToken ? "warn" : "ok",
+          text: res.flaggedToken
+            ? `Read ${res.validSanMoves.length} legal moves — stopped at unclear token "${res.flaggedToken}". Review & finish below.`
+            : `✓ Read ${res.validSanMoves.length} legal moves — review & edit below.`,
+        });
+      } else {
+        setOcrNotice({
+          tone: "warn",
+          text: res.flaggedToken
+            ? `Could not verify move "${res.flaggedToken}" from the photo. Open Photo in Studio → to enter moves directly on the board.`
+            : "No readable SAN moves detected in the photo. Open Photo in Studio → to enter moves on the board.",
+        });
+      }
+    } catch (err) {
+      setOcrNotice({
+        tone: "warn",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Vision OCR request failed — you can still open the photo in Studio.",
+      });
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -80,16 +138,37 @@ export function ImportScanModal({
     const resolvedWhite = whiteName.trim() || defaultPlayerName || "White";
     const resolvedBlack = blackName.trim() || "Black";
     const resolvedEvent = eventTitle.trim() || "OTB Tournament";
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const pgnDate = todayIso.replace(/-/g, ".");
+    const headersOnlyPgn = `[Event "${resolvedEvent} (${federation})"]\n[Date "${pgnDate}"]\n[White "${resolvedWhite}"]\n[Black "${resolvedBlack}"]\n[Result "${result}"]`;
+
+    // Photo-only handoff: let the user open their scoresheet photo right inside Analysis Studio
+    if (tab === "otb" && stagedPhoto && !movesText.trim()) {
+      setStudioHandoff({
+        pgn: `${headersOnlyPgn}\n\n${result}`,
+        title: `${resolvedEvent} (${federation})`,
+        white: resolvedWhite,
+        black: resolvedBlack,
+        result,
+        date: todayIso,
+        source: "otb",
+        photoBlobId: stagedPhoto.id,
+        photoFileName: stagedPhoto.fileName,
+      });
+      onClose();
+      router.push("/studio");
+      return;
+    }
 
     const payloadText =
       tab === "otb"
-        ? `[Event "${resolvedEvent} (${federation})"]\n[Date "${new Date().toISOString().slice(0, 10).replace(/-/g, ".")}"]\n[White "${resolvedWhite}"]\n[Black "${resolvedBlack}"]\n[Result "${result}"]\n\n${movesText.trim()}`
+        ? `${headersOnlyPgn}\n\n${movesText.trim()}`
         : rawPgnOrFen.trim();
 
     if (!payloadText || (tab === "otb" && !movesText.trim())) {
       setError(
         tab === "otb"
-          ? "Enter the SAN moves from your OTB scoresheet (or type moves while viewing your staged photo above)."
+          ? "Upload a scoresheet photo to open it in Studio, or enter the SAN moves below."
           : "Paste a PGN game or a single-line FEN string.",
       );
       return;
@@ -142,7 +221,6 @@ export function ImportScanModal({
       tab === "otb" ? resolvedBlack : parsedHeaders.Black || "Black";
     const resolvedResultVal =
       tab === "otb" ? result : parsedHeaders.Result || "*";
-    const todayIso = new Date().toISOString().slice(0, 10);
     let savedId: string | undefined;
 
     if (plyCount > 0) {
@@ -185,6 +263,8 @@ export function ImportScanModal({
       date: todayIso,
       source: savedId ? "otb" : "scratchpad",
       sourceGameId: savedId,
+      photoBlobId: tab === "otb" ? stagedPhoto?.id : undefined,
+      photoFileName: tab === "otb" ? stagedPhoto?.fileName : undefined,
     });
     onClose();
     router.push("/studio");
@@ -287,7 +367,7 @@ export function ImportScanModal({
                       OTB Scoresheet Photo (Accepted &amp; Saved Offline)
                     </p>
                     <p className="text-[11px] text-[#94A3B8]">
-                      Camera or gallery images are saved locally as a visual reference while entering SAN moves (auto handwriting OCR coming in Sprint C).
+                      Camera or gallery images are saved offline. Auto-read SAN moves with your Vision/BYOK key, or open the photo directly inside Studio.
                     </p>
                   </div>
                   <button
@@ -300,24 +380,49 @@ export function ImportScanModal({
                 </div>
 
                 {stagedPhoto && (
-                  <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-[#334155] bg-[#1E293B] p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={stagedPhoto.previewUrl}
-                      alt="Staged OTB scoresheet preview"
-                      className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
-                    />
-                    <div className="min-w-0 flex-1 text-[11px]">
-                      <p className="truncate font-semibold text-[#F8FAFC]">
-                        {stagedPhoto.fileName}
-                      </p>
-                      <p className="text-emerald-300">
-                        ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
-                      </p>
-                      <p className="text-[10px] text-[#94A3B8]">
-                        Type SAN moves below to open in Studio, or save the photo now to transcribe later.
-                      </p>
+                  <div className="mt-2.5 space-y-2 rounded-lg border border-[#334155] bg-[#1E293B] p-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={stagedPhoto.previewUrl}
+                        alt="Staged OTB scoresheet preview"
+                        className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
+                      />
+                      <div className="min-w-0 flex-1 text-[11px]">
+                        <p className="truncate font-semibold text-[#F8FAFC]">
+                          {stagedPhoto.fileName}
+                        </p>
+                        <p className="text-emerald-300">
+                          ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
+                        </p>
+                        <p className="text-[10px] text-[#94A3B8]">
+                          Auto-read moves below, or open this photo directly inside Analysis Studio.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="otb-ocr-extract-btn"
+                        disabled={ocrBusy}
+                        onClick={() => void handleAutoReadOcr()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:opacity-60"
+                      >
+                        {ocrBusy ? "Reading…" : "✨ Auto-Read Moves (Vision OCR)"}
+                      </button>
                     </div>
+                    {ocrNotice && (
+                      <p
+                        data-testid="otb-ocr-notice"
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+                          ocrNotice.tone === "ok"
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                            : ocrNotice.tone === "warn"
+                              ? "border-amber-500/40 bg-amber-950/35 text-amber-200"
+                              : "border-[#F59E0B]/35 bg-[#0F172A] text-[#CBD5E1]"
+                        }`}
+                      >
+                        {ocrNotice.text}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -452,9 +557,14 @@ export function ImportScanModal({
             <button
               type="submit"
               disabled={busy}
+              data-testid="import-submit-btn"
               className="min-h-[40px] rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] disabled:opacity-60"
             >
-              {busy ? "Validating…" : "Validate & Open in Studio →"}
+              {busy
+                ? "Validating…"
+                : tab === "otb" && stagedPhoto && !movesText.trim()
+                  ? "Open Photo in Studio →"
+                  : "Validate & Open in Studio →"}
             </button>
           </div>
         </form>

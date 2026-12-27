@@ -10,6 +10,7 @@ import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
+import { resolveNavBreadcrumb } from "@/lib/navigation/navConfig";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import {
   buildWarmupUrl,
@@ -141,16 +142,28 @@ function formatLatencySeconds(ms: number | null): string | null {
   return `${(ms / 1000).toFixed(1)}s/move`;
 }
 
-function OpeningsTabQuerySync({
-  onPinnedTab,
+type OpeningsViewMode = "tree" | "pinned" | "drill" | "spar";
+
+function OpeningsQuerySync({
+  onQueryChange,
 }: {
-  onPinnedTab: (isPinned: boolean) => void;
+  onQueryChange: (next: { viewMode: OpeningsViewMode; searchQuery: string }) => void;
 }) {
   const sp = useSearchParams();
   const tab = sp.get("tab");
+  const mode = sp.get("mode");
+  const searchQuery = sp.toString();
+  const viewMode: OpeningsViewMode =
+    mode === "spar"
+      ? "spar"
+      : mode === "drill"
+        ? "drill"
+        : tab === "pinned"
+          ? "pinned"
+          : "tree";
   useEffect(() => {
-    onPinnedTab(tab === "pinned");
-  }, [tab, onPinnedTab]);
+    onQueryChange({ viewMode, searchQuery });
+  }, [onQueryChange, searchQuery, viewMode]);
   return null;
 }
 
@@ -158,6 +171,10 @@ export default function OpeningTreePage() {
   const isClient = useIsClient();
   const [boardTheme] = useBoardTheme();
   const router = useRouter();
+  const [openingsViewMode, setOpeningsViewMode] = useState<OpeningsViewMode>("tree");
+  const [openingsSearchQuery, setOpeningsSearchQuery] = useState("");
+  const pinnedForcedRef = useRef(false);
+  const sparAutoStartedRef = useRef(false);
   const [hydrationDone, setHydrationDone] = useState(false);
 
   const [nodesOverride, setNodes] = useState<OpeningMasteryNode[] | null>(null);
@@ -1425,6 +1442,36 @@ export default function OpeningTreePage() {
     setSyncToken((t) => t + 1);
   }, [activeTarget?.eco, maiaElo, steps]);
 
+  const handleOpeningsQueryChange = useCallback(
+    (next: { viewMode: OpeningsViewMode; searchQuery: string }) => {
+      setOpeningsViewMode(next.viewMode);
+      setOpeningsSearchQuery(next.searchQuery);
+      if (next.viewMode === "pinned") {
+        pinnedForcedRef.current = true;
+        setSourceFilter("study");
+      } else if (next.viewMode === "tree" && pinnedForcedRef.current) {
+        pinnedForcedRef.current = false;
+        setSourceFilter("all");
+      }
+      if (next.viewMode !== "spar") {
+        sparAutoStartedRef.current = false;
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (
+      openingsViewMode === "spar" &&
+      activeTarget &&
+      !sparringActive &&
+      !sparAutoStartedRef.current
+    ) {
+      sparAutoStartedRef.current = true;
+      handleStartMaiaSparring();
+    }
+  }, [activeTarget, handleStartMaiaSparring, openingsViewMode, sparringActive]);
+
   const handleSparInStudio = useCallback(() => {
     if (!activeTarget) return;
     setStudioHandoff({
@@ -1492,27 +1539,101 @@ export default function OpeningTreePage() {
   const progressPct =
     steps.length > 0 ? Math.round((stepIdx / steps.length) * 100) : 0;
 
+  const openingsLeafLabel = activeTarget
+    ? activeTarget.isWarmupMode
+      ? `Warm-Up · ${activeTarget.eco}`
+      : `${activeTarget.eco} · ${activeTarget.name}`
+    : undefined;
+  const openingsBreadcrumbs = useMemo(
+    () =>
+      resolveNavBreadcrumb(
+        "openings",
+        "/openings",
+        openingsSearchQuery,
+        openingsLeafLabel,
+      ),
+    [openingsLeafLabel, openingsSearchQuery],
+  );
+
   return (
     <AppShell
       section="openings"
-      breadcrumb="Opening Tree"
-      subBreadcrumb={
-        activeTarget
-          ? activeTarget.isWarmupMode
-            ? `Warm-Up · ${activeTarget.eco}`
-            : `${activeTarget.eco} · ${activeTarget.name}`
-          : undefined
-      }
+      breadcrumb="Openings"
+      breadcrumbSegments={openingsBreadcrumbs}
     >
       <Suspense fallback={null}>
-        <OpeningsTabQuerySync
-          onPinnedTab={(isPinned) => {
-            if (isPinned) setSourceFilter("study");
-          }}
-        />
+        <OpeningsQuerySync onQueryChange={handleOpeningsQueryChange} />
       </Suspense>
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2 xl:py-2">
-        {sourceFilter === "study" && (
+      <main
+        data-testid="openings-workspace"
+        data-layout={openingsViewMode}
+        className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2 xl:py-2"
+      >
+        {openingsViewMode === "drill" && (
+          <div
+            data-testid="openings-drill-bar"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3.5 py-2 text-xs text-[#E2E8F0]"
+          >
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                Memory Drills · SM-2
+              </span>
+              <span className="text-[#CBD5E1] tabular-nums">
+                {dueCount} {dueCount === 1 ? "line" : "lines"} due · Distraction-free spaced repetition
+              </span>
+            </div>
+            <Link
+              href="/openings"
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              ← Opening Tree
+            </Link>
+          </div>
+        )}
+
+        {openingsViewMode === "spar" && (
+          <div
+            data-testid="openings-spar-bar"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3.5 py-2 text-xs text-[#E2E8F0]"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                Sparring Lab · Maia
+              </span>
+              {nodes.filter((n) => !n.locked).length > 0 && (
+                <select
+                  aria-label="Choose opening line to spar"
+                  data-testid="openings-spar-select"
+                  value={activeTarget?.id ?? ""}
+                  onChange={(e) => {
+                    const found = nodes.find((n) => n.id === e.target.value);
+                    if (found) {
+                      sparAutoStartedRef.current = false;
+                      selectOpeningNode(found, { clearWarmupUrl: true });
+                    }
+                  }}
+                  className="max-w-[320px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                >
+                  {sortedNodes
+                    .filter((n) => !n.locked)
+                    .map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.eco} · {n.name} ({n.color})
+                      </option>
+                    ))}
+                </select>
+              )}
+            </div>
+            <Link
+              href="/openings"
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              ← Opening Tree
+            </Link>
+          </div>
+        )}
+
+        {sourceFilter === "study" && openingsViewMode !== "spar" && (
           <div
             data-testid="openings-pinned-indicator"
             className="flex items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3 py-1.5 text-xs text-[#E2E8F0]"
@@ -1799,14 +1920,24 @@ export default function OpeningTreePage() {
           </section>
         ) : (
           <div
-            className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:grid-cols-[344px_minmax(0,1fr)_336px] xl:items-stretch xl:gap-4 ${
+            className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-4 ${
+              openingsViewMode === "spar"
+                ? "xl:grid-cols-[minmax(440px,1.08fr)_minmax(340px,420px)]"
+                : "xl:grid-cols-[344px_minmax(0,1fr)_336px]"
+            } ${
               warmupSpec || warmupError
                 ? "xl:h-[calc(100dvh-204px)]"
-                : "xl:h-[calc(100dvh-124px)]"
+                : openingsViewMode === "drill" || openingsViewMode === "spar"
+                  ? "xl:h-[calc(100dvh-172px)]"
+                  : "xl:h-[calc(100dvh-124px)]"
             }`}
           >
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
-            <section className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden">
+            {openingsViewMode !== "spar" && (
+            <section
+              data-testid="openings-gates-sidebar"
+              className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden"
+            >
               <div className="shrink-0 space-y-2 pb-2.5">
                 <div className="flex items-center justify-between gap-1.5">
                   <div
@@ -2186,9 +2317,14 @@ export default function OpeningTreePage() {
               </div>
               )}
             </section>
+            )}
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
-            <section className="order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 lg:col-span-7 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5">
+            <section
+              className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5 ${
+                openingsViewMode === "spar" ? "lg:col-span-12" : "lg:col-span-7"
+              }`}
+            >
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
               {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
                 <div className="mx-auto mb-3 w-full max-w-[540px] shrink-0 lg:hidden">
@@ -2734,7 +2870,11 @@ export default function OpeningTreePage() {
 
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
             <aside className="order-3 hidden min-h-0 min-w-0 flex-col gap-2 xl:flex xl:h-full xl:overflow-y-auto">
-              <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
+              {openingsViewMode !== "spar" && (
+              <section
+                data-testid="openings-memory-review-card"
+                className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                     Memory Review &amp; Drill Status
@@ -2813,9 +2953,13 @@ export default function OpeningTreePage() {
                   </Link>
                 </div>
               </section>
+              )}
 
-              {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
+              {openingsViewMode !== "drill" && !activeTarget.isWarmupMode && (
+                <section
+                  data-testid="openings-maia-card"
+                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                       Spar Your Opening

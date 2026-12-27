@@ -39,6 +39,32 @@ export const VYUHAM_NAV: readonly NavItem[] = [
     shortLabel: "Openings",
     href: "/openings",
     mobileBottomSlot: "left",
+    children: [
+      {
+        id: "openings-tree",
+        label: "Opening Tree & Gates",
+        href: "/openings",
+        description: "Full repertoire explorer, ECO filters & board",
+      },
+      {
+        id: "openings-pinned",
+        label: "Pinned Repertoire",
+        href: "/openings?tab=pinned",
+        description: "Study-linked lines & clean-game progress",
+      },
+      {
+        id: "openings-drill",
+        label: "Memory Drills — SM-2",
+        href: "/openings?mode=drill",
+        description: "Distraction-free spaced-repetition queue",
+      },
+      {
+        id: "openings-spar",
+        label: "Sparring Lab — Maia",
+        href: "/openings?mode=spar",
+        description: "Dedicated 1100–2200 Elo Maia sparring board",
+      },
+    ],
   },
   {
     id: "mistakes",
