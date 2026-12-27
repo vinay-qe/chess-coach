@@ -31,6 +31,7 @@ import {
   runLiveLichessSync,
   saveSyncHealth,
   setLastActiveUserId,
+  setStudioHandoff,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
@@ -42,9 +43,14 @@ import {
   resetCloudSyncCooldown,
   syncUserCloudState,
 } from "@/lib/training/cloudSync";
+import { PROFILE_UPDATED_EVENT } from "@/lib/settings/accountSettings";
+import { deleteOtbPhotoBlob } from "@/lib/storage/offlineDb";
 import {
   SYNC_QUEUE_EVENT,
   getSyncQueueSummary,
+  listPendingOfflineMutations,
+  removeOfflineMutation,
+  type QueuedMutation,
   type SyncStateKind,
 } from "@/lib/storage/offlineSync";
 
@@ -196,6 +202,8 @@ export function AppShell({
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [offlineQueueModalOpen, setOfflineQueueModalOpen] = useState(false);
+  const [queueSyncBusy, setQueueSyncBusy] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
 
@@ -210,11 +218,14 @@ export function AppShell({
         syncData: null as LichessSyncPayload | null,
         mistakeCount: 0,
         queueSummary: { pendingCount: 0, state: "committed" as SyncStateKind },
+        pendingQueueItems: [] as QueuedMutation[],
         backendState: null as BackendConnectionState | null,
         userId: null as string | null,
         isOnline: true,
       };
     }
+    const queueSummary = getSyncQueueSummary();
+    const pendingQueueItems = listPendingOfflineMutations();
     if (
       isGuestDemoCookieEnabled() ||
       new URLSearchParams(window.location.search).get("demo") === "1"
@@ -226,7 +237,8 @@ export function AppShell({
         lichessHandle: "",
         syncData: null as LichessSyncPayload | null,
         mistakeCount: 0,
-        queueSummary: { pendingCount: 0, state: "committed" as SyncStateKind },
+        queueSummary,
+        pendingQueueItems,
         backendState: cachedBackendState,
         userId: null as string | null,
         isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -241,7 +253,8 @@ export function AppShell({
       lichessHandle: cachedProfile?.lichessHandle || cachedSync?.username || "",
       syncData: cachedSync,
       mistakeCount: getMistakeQueue().filter((m) => !m.solved).length,
-      queueSummary: getSyncQueueSummary(),
+      queueSummary,
+      pendingQueueItems,
       backendState: cachedBackendState,
       userId: cachedUserId,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -258,6 +271,7 @@ export function AppShell({
     syncDataOverride !== undefined ? syncDataOverride : initialLocal.syncData;
   const mistakeCount = initialLocal.mistakeCount;
   const queueSummary = initialLocal.queueSummary;
+  const pendingQueueItems = initialLocal.pendingQueueItems;
   const isOnline = isOnlineOverride !== undefined ? isOnlineOverride : initialLocal.isOnline;
   const profileLoaded =
     profileLoadedOverride !== undefined
@@ -549,9 +563,21 @@ export function AppShell({
       setLocalTick((t) => t + 1);
     }
 
+    function onProfileUpdated() {
+      const updated = loadCachedShellProfile();
+      if (updated) {
+        setDisplayNameOverride(updated.displayName);
+        setHandleOverride(updated.lichessHandle);
+      }
+      const latestSync = loadCachedLichessSync();
+      if (latestSync) setSyncDataOverride(latestSync);
+      setLocalTick((t) => t + 1);
+    }
+
     window.addEventListener(SYNC_EVENT, onSyncEvent);
     window.addEventListener(MISTAKES_EVENT, onMistakesEvent);
     window.addEventListener(SYNC_QUEUE_EVENT, onQueueEvent);
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
@@ -559,6 +585,7 @@ export function AppShell({
       window.removeEventListener(SYNC_EVENT, onSyncEvent);
       window.removeEventListener(MISTAKES_EVENT, onMistakesEvent);
       window.removeEventListener(SYNC_QUEUE_EVENT, onQueueEvent);
+      window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -1133,12 +1160,19 @@ export function AppShell({
               </button>
 
               {queueSummary.pendingCount > 0 && (
-                <span
-                  title="Offline mutations staged locally in IndexedDB and queued for FIFO replay on reconnect."
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                <button
+                  type="button"
+                  data-testid="pending-sync-btn"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setHandleEditorOpen(false);
+                    setOfflineQueueModalOpen(true);
+                  }}
+                  title="Offline items waiting locally in IndexedDB — click to inspect, open in Studio, sync, or remove."
+                  className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     queueSummary.state === "queued"
-                      ? "border-sky-400/40 bg-sky-500/15 text-sky-300"
-                      : "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24]"
+                      ? "border-sky-400/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                      : "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
                   }`}
                 >
                   <span
@@ -1158,7 +1192,7 @@ export function AppShell({
                       ? `Pending Sync (${queueSummary.pendingCount})`
                       : `Local Only (${queueSummary.pendingCount})`}
                   </span>
-                </span>
+                </button>
               )}
 
               {!isOnline ? (
@@ -1387,20 +1421,32 @@ export function AppShell({
                           Pro Tier
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-[11px] text-[#94A3B8]">
-                        {email && email !== resolvedUserLabel ? `${email} · ` : ""}
-                        {isOnline ? "Online · Offline Ready" : "Offline Ready"}
-                      </p>
+                      {email && (
+                        <p
+                          data-testid="profile-menu-email"
+                          className="mt-1 truncate text-[11px] text-[#94A3B8]"
+                          title={email}
+                        >
+                          {email}
+                        </p>
+                      )}
                     </div>
                     <div className="my-1 border-t border-[#334155]" />
-                    <button
-                      type="button"
+                    <Link
+                      href="/settings"
                       role="menuitem"
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        setHandleDraft(lichessHandle);
-                        setHandleEditorOpen(true);
-                      }}
+                      data-testid="profile-settings-link"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155]"
+                    >
+                      <span className="truncate">Account &amp; Settings</span>
+                      <span className="shrink-0 text-[10px] text-[#94A3B8]">→</span>
+                    </Link>
+                    <Link
+                      href="/settings?tab=accounts"
+                      role="menuitem"
+                      data-testid="profile-linked-accounts-link"
+                      onClick={() => setProfileMenuOpen(false)}
                       className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#E2E8F0] transition-colors hover:bg-[#334155]"
                     >
                       <span className="truncate">Linked Chess Accounts</span>
@@ -1409,7 +1455,7 @@ export function AppShell({
                           @{syncData?.username ?? lichessHandle}
                         </span>
                       )}
-                    </button>
+                    </Link>
                     <div className="my-1 border-t border-[#334155]" />
                     <button
                       id="desktop-sign-out-btn"
@@ -1796,7 +1842,15 @@ export function AppShell({
               })}
             </div>
 
-            <div className="mt-3 border-t border-[#1E293B] pt-2">
+            <div className="mt-3 space-y-1 border-t border-[#1E293B] pt-2">
+              <Link
+                href="/settings"
+                onClick={(e) => handleMobileNavClick(e, "/settings")}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#E2E8F0] hover:bg-[#1E293B]"
+              >
+                <span>Account &amp; Settings</span>
+                <span className="text-[11px] text-[#94A3B8]">→</span>
+              </Link>
               <button
                 id="mobile-sign-out-btn"
                 type="button"
@@ -1808,6 +1862,173 @@ export function AppShell({
             </div>
           </div>
         </>
+      )}
+
+      {offlineQueueModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F1A]/75 p-3 backdrop-blur-xs sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOfflineQueueModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="offline-queue-title"
+            data-testid="offline-queue-modal"
+            className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#334155]/70 px-5 py-3.5">
+              <div>
+                <h2
+                  id="offline-queue-title"
+                  className="text-base font-bold text-[#F8FAFC]"
+                >
+                  Offline Sync Queue ({pendingQueueItems.length})
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                  Staged locally in IndexedDB on this device until transcribed/synced or removed.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOfflineQueueModalOpen(false)}
+                aria-label="Close offline queue modal"
+                className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] hover:bg-[#334155] hover:text-[#F8FAFC]"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-3">
+              {pendingQueueItems.length === 0 ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center text-xs text-emerald-200">
+                  All local items are synced or cleared.
+                </div>
+              ) : (
+                pendingQueueItems.map((item) => {
+                  const payload = (item.payload ?? {}) as {
+                    blobId?: string;
+                    fileName?: string;
+                    title?: string;
+                    name?: string;
+                  };
+                  const kindLabel =
+                    item.kind === "otb_photo"
+                      ? "OTB Photo"
+                      : item.kind === "otb_game"
+                        ? "OTB Game"
+                        : "Study Update";
+                  const itemLabel =
+                    payload.fileName ||
+                    payload.title ||
+                    payload.name ||
+                    `Queued item #${item.seq}`;
+                  const ageLabel = formatShortSyncAge(item.createdAt);
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid="offline-queue-item"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              item.kind === "otb_photo"
+                                ? "bg-[#F59E0B]/15 text-[#FBBF24]"
+                                : item.kind === "otb_game"
+                                  ? "bg-sky-500/15 text-sky-300"
+                                  : "bg-emerald-500/15 text-emerald-300"
+                            }`}
+                          >
+                            {kindLabel}
+                          </span>
+                          <span className="text-[10px] text-[#94A3B8]">
+                            {item.status === "queued" ? "Pending Sync" : "Local Only"} · {ageLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-xs font-semibold text-[#F8FAFC]">
+                          {itemLabel}
+                        </p>
+                        {item.lastError && (
+                          <p className="mt-0.5 text-[10px] text-amber-300">
+                            Last error: {item.lastError}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {item.kind === "otb_photo" && payload.blobId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStudioHandoff({
+                                pgn: "",
+                                title: payload.fileName || "OTB Scoresheet",
+                                white: lichessHandle || displayName || "White",
+                                black: "Opponent",
+                                result: "*",
+                                source: "otb",
+                                photoBlobId: payload.blobId,
+                                photoFileName: payload.fileName || "OTB Scoresheet",
+                              });
+                              setOfflineQueueModalOpen(false);
+                              router.push("/studio");
+                            }}
+                            className="rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                          >
+                            Open in Studio →
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="offline-queue-remove-btn"
+                          onClick={() => {
+                            removeOfflineMutation(item.id);
+                            if (item.kind === "otb_photo" && payload.blobId) {
+                              void deleteOtbPhotoBlob(payload.blobId);
+                            }
+                          }}
+                          className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-rose-500/50 hover:text-rose-300"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#334155]/70 bg-[#1E293B] px-5 py-2.5">
+              <button
+                type="button"
+                disabled={!isOnline || queueSyncBusy || pendingQueueItems.length === 0}
+                onClick={async () => {
+                  setQueueSyncBusy(true);
+                  try {
+                    await replayPendingCloudMutations(userId ?? undefined);
+                    setLocalTick((t) => t + 1);
+                  } finally {
+                    setQueueSyncBusy(false);
+                  }
+                }}
+                className="min-h-[36px] rounded-xl bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {queueSyncBusy ? "Syncing…" : "Sync Now"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOfflineQueueModalOpen(false)}
+                className="min-h-[36px] rounded-xl border border-[#334155] bg-[#0F172A] px-3.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155] hover:text-[#F8FAFC]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ImportScanModal

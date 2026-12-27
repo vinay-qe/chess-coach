@@ -154,6 +154,40 @@ export function getSyncQueueSummary(): {
   };
 }
 
+/** Returns all uncommitted offline mutations sorted in ascending FIFO `seq` order. */
+export function listPendingOfflineMutations(): QueuedMutation[] {
+  return readQueueLocal()
+    .filter((m) => m.status !== "committed")
+    .sort((a, b) => a.seq - b.seq);
+}
+
+/** Removes a single offline mutation by id and notifies listeners. */
+export function removeOfflineMutation(id: string): void {
+  const all = readQueueLocal();
+  const next = all.filter((m) => m.id !== id);
+  if (next.length === all.length) return;
+  writeQueueLocal(next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SYNC_QUEUE_EVENT));
+  }
+}
+
+/** Removes any pending `otb_photo` mutation associated with the given IndexedDB blob id. */
+export function removeOfflineMutationByPhotoBlobId(blobId: string): void {
+  if (!blobId) return;
+  const all = readQueueLocal();
+  const next = all.filter((m) => {
+    if (m.status === "committed" || m.kind !== "otb_photo") return true;
+    const payload = m.payload as { blobId?: string } | null;
+    return payload?.blobId !== blobId;
+  });
+  if (next.length === all.length) return;
+  writeQueueLocal(next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SYNC_QUEUE_EVENT));
+  }
+}
+
 export function enqueueOfflineMutation<T>(params: {
   kind: QueuedMutation<T>["kind"];
   payload: T;

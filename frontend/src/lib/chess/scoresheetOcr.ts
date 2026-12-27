@@ -7,6 +7,48 @@ export interface SanitizedOcrResult {
   flaggedToken: string | null;
 }
 
+export type OcrGameResult = "1-0" | "0-1" | "1/2-1/2" | "*";
+
+export interface ParsedOcrScoresheet extends SanitizedOcrResult {
+  white: string | null;
+  black: string | null;
+  result: OcrGameResult | null;
+  event: string | null;
+}
+
+function normalizeOcrName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().replace(/^["']|["']$/g, "").trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (
+    lower === "?" ||
+    lower === "white" ||
+    lower === "black" ||
+    lower === "unknown" ||
+    lower === "tbd" ||
+    lower === "n/a" ||
+    lower === "none"
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
+function normalizeOcrResult(value: unknown): OcrGameResult | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().replace(/^["']|["']$/g, "").replace(/½/g, "1/2");
+  if (cleaned === "1-0" || cleaned === "0-1" || cleaned === "1/2-1/2" || cleaned === "*") {
+    return cleaned;
+  }
+  if (/^1\s*-\s*0$/.test(cleaned)) return "1-0";
+  if (/^0\s*-\s*1$/.test(cleaned)) return "0-1";
+  if (/^1\/2\s*-\s*1\/2$/.test(cleaned) || /^0\.5\s*-\s*0\.5$/.test(cleaned)) {
+    return "1/2-1/2";
+  }
+  return null;
+}
+
 /**
  * Strips markdown fences, move numbers, comments, and OCR noise, normalizes
  * castling zeros (`0-0` -> `O-O`, `0-0-0` -> `O-O-O`), and replays through
@@ -76,6 +118,113 @@ export function sanitizeOcrMoveSequence(rawText: string): SanitizedOcrResult {
   };
 }
 
+/**
+ * Parses a Vision OCR response into structured header metadata (`white`, `black`,
+ * `result`, `event`) plus sanitized legal SAN moves. Accepts JSON (with or without
+ * markdown code fences), PGN tag headers, or labeled `White:`/`Black:` lines.
+ */
+export function parseOcrScoresheetResponse(rawText: string): ParsedOcrScoresheet {
+  const unfenced = rawText
+    .replace(/```(?:json|pgn|text)?\s*/gi, "")
+    .replace(/```/g, "")
+    .trim();
+
+  if (!unfenced) {
+    return {
+      white: null,
+      black: null,
+      result: null,
+      event: null,
+      validPgn: "",
+      validSanMoves: [],
+      flaggedToken: null,
+    };
+  }
+
+  // 1. Prefer JSON object payload when present
+  const jsonStart = unfenced.indexOf("{");
+  const jsonEnd = unfenced.lastIndexOf("}");
+  if (jsonStart !== -1 && jsonEnd > jsonStart) {
+    try {
+      const parsed = JSON.parse(unfenced.slice(jsonStart, jsonEnd + 1)) as Record<
+        string,
+        unknown
+      >;
+      if (parsed && typeof parsed === "object") {
+        const movesField =
+          typeof parsed.moves === "string"
+            ? parsed.moves
+            : typeof parsed.pgn === "string"
+              ? parsed.pgn
+              : "";
+        const sanitized = sanitizeOcrMoveSequence(movesField);
+        return {
+          white: normalizeOcrName(parsed.white),
+          black: normalizeOcrName(parsed.black),
+          result: normalizeOcrResult(parsed.result),
+          event: normalizeOcrName(parsed.event),
+          ...sanitized,
+        };
+      }
+    } catch {
+      // Fall through to PGN / labeled-line parser
+    }
+  }
+
+  // 2. Fallback: extract PGN tag headers `[Key "Value"]` and labeled header lines
+  let white: string | null = null;
+  let black: string | null = null;
+  let result: OcrGameResult | null = null;
+  let event: string | null = null;
+  const moveLines: string[] = [];
+
+  for (const line of unfenced.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const pgnTag = trimmed.match(/^\[(White|Black|Result|Event)\s+"([^"]*)"\]$/i);
+    if (pgnTag) {
+      const key = pgnTag[1].toLowerCase();
+      const val = pgnTag[2];
+      if (key === "white") white = normalizeOcrName(val);
+      else if (key === "black") black = normalizeOcrName(val);
+      else if (key === "result") result = normalizeOcrResult(val);
+      else if (key === "event") event = normalizeOcrName(val);
+      continue;
+    }
+
+    const labelLine = trimmed.match(/^(White|Black|Result|Event)\s*:\s*(.+)$/i);
+    if (labelLine) {
+      const key = labelLine[1].toLowerCase();
+      const val = labelLine[2];
+      if (key === "white") white = normalizeOcrName(val);
+      else if (key === "black") black = normalizeOcrName(val);
+      else if (key === "result") result = normalizeOcrResult(val);
+      else if (key === "event") event = normalizeOcrName(val);
+      continue;
+    }
+
+    moveLines.push(trimmed);
+  }
+
+  const moveSource = moveLines.join(" ");
+  if (!result) {
+    const trailingRes = moveSource.match(/\b(1-0|0-1|1\/2-1\/2|½-½)\s*$/);
+    if (trailingRes) {
+      result = normalizeOcrResult(trailingRes[1]);
+    }
+  }
+
+  const sanitized = sanitizeOcrMoveSequence(moveSource);
+  return {
+    white,
+    black,
+    result,
+    event,
+    ...sanitized,
+  };
+}
+
 /** Compresses an uploaded image file client-side to a bounded JPEG data URL for Vision OCR. */
 export async function fileToCompressedDataUrl(
   file: File,
@@ -106,12 +255,12 @@ export async function fileToCompressedDataUrl(
 
 /**
  * Calls an OpenAI-compatible Vision endpoint using the user's configured BYOK key
- * to transcribe handwritten/printed SAN moves from a scoresheet photo.
+ * to transcribe header metadata and handwritten/printed SAN moves from a scoresheet photo.
  */
 export async function extractScoresheetMovesWithByok(
   imageDataUrl: string,
   byok: ByokSettings,
-): Promise<SanitizedOcrResult & { rawText: string }> {
+): Promise<ParsedOcrScoresheet & { rawText: string }> {
   const apiKey = byok.apiKey.trim();
   if (!apiKey) {
     throw new Error("No BYOK API key configured.");
@@ -130,14 +279,14 @@ export async function extractScoresheetMovesWithByok(
         {
           role: "system",
           content:
-            "You are a chess scoresheet OCR engine. Transcribe only the chess moves in standard algebraic notation (SAN) in numbered order (e.g., '1. e4 e5 2. Nf3 Nc6'). Do not add explanations, commentary, or markdown fences. Stop before unreadable signatures.",
+            'You are a chess scoresheet OCR engine. Return ONLY a JSON object with keys {"white":"","black":"","result":"*","event":"","moves":""}. Set "white" and "black" to player names if readable on the header (otherwise ""). Set "result" to "1-0", "0-1", "1/2-1/2", or "*". Set "event" to the tournament/round label if readable (otherwise ""). Set "moves" to numbered SAN moves only (e.g. "1. e4 e5 2. Nf3 Nc6"). No commentary or markdown fences. Stop moves before unreadable signatures.',
         },
         {
           role: "user",
           content: [
             {
               type: "text",
-              text: "Transcribe all chess moves from this OTB scoresheet image in clean SAN.",
+              text: "Extract the scoresheet header (white, black, result, event) and all chess moves in clean SAN as JSON.",
             },
             {
               type: "image_url",
@@ -167,6 +316,6 @@ export async function extractScoresheetMovesWithByok(
         ? content.map((part) => part.text ?? "").join(" ")
         : "";
 
-  const sanitized = sanitizeOcrMoveSequence(rawText);
-  return { ...sanitized, rawText };
+  const parsed = parseOcrScoresheetResponse(rawText);
+  return { ...parsed, rawText };
 }

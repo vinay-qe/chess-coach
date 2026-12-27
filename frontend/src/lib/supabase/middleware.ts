@@ -39,7 +39,12 @@ export async function updateSession(request: NextRequest) {
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
   const isGuestDemoRoute =
-    path === "/studio" || path.startsWith("/studio/") || path === "/prep" || path.startsWith("/prep/");
+    path === "/studio" ||
+    path.startsWith("/studio/") ||
+    path === "/prep" ||
+    path.startsWith("/prep/") ||
+    path === "/settings" ||
+    path.startsWith("/settings/");
   const wantsDemoParam = request.nextUrl.searchParams.get("demo") === "1";
   const hasDemoCookie = request.cookies.get("vyuham_guest_demo")?.value === "1";
 

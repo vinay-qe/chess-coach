@@ -724,16 +724,23 @@ function StudioContent({
               handoff.fallbackPgn,
             )
           : { timeline: EMPTY_TIMELINE, meta: DEFAULT_META };
-      const resolvedWhite = !isPlaceholderName(parsed.meta.white)
+      const isOtbHandoff = handoff.source === "otb" || Boolean(handoff.photoBlobId);
+      const rawWhiteCandidate = !isPlaceholderName(parsed.meta.white)
         ? parsed.meta.white
         : !isPlaceholderName(handoff.white)
           ? handoff.white!.trim()
-          : "White";
-      const resolvedBlack = !isPlaceholderName(parsed.meta.black)
+          : null;
+      const rawBlackCandidate = !isPlaceholderName(parsed.meta.black)
         ? parsed.meta.black
         : !isPlaceholderName(handoff.black)
           ? handoff.black!.trim()
-          : "Black";
+          : null;
+      const resolvedWhite =
+        rawWhiteCandidate ??
+        (isOtbHandoff && rawBlackCandidate ? "Opponent" : "White");
+      const resolvedBlack =
+        rawBlackCandidate ??
+        (isOtbHandoff && rawWhiteCandidate ? "Opponent" : "Black");
       const resolvedResult =
         parsed.meta.result && parsed.meta.result !== "*"
           ? parsed.meta.result
@@ -758,13 +765,19 @@ function StudioContent({
       };
     } catch {
       if (handoff.photoBlobId) {
+        const rawWhite = !isPlaceholderName(handoff.white)
+          ? handoff.white!.trim()
+          : null;
+        const rawBlack = !isPlaceholderName(handoff.black)
+          ? handoff.black!.trim()
+          : null;
         return {
           timeline: EMPTY_TIMELINE,
           meta: {
             ...DEFAULT_META,
             title: handoff.title || "OTB Scoresheet",
-            white: handoff.white?.trim() || "White",
-            black: handoff.black?.trim() || "Black",
+            white: rawWhite ?? (rawBlack ? "Opponent" : "White"),
+            black: rawBlack ?? (rawWhite ? "Opponent" : "Black"),
             result: handoff.result || "*",
             date: handoff.date || "",
             eco: handoff.eco || "",
@@ -2614,7 +2627,9 @@ function StudioContent({
                         <img
                           src={otbPhotoUrl}
                           alt="Uploaded OTB scoresheet reference"
-                          className="max-h-56 w-full rounded-lg bg-[#0F172A] object-contain"
+                          className={`w-full rounded-lg bg-[#0F172A] object-contain ${
+                            movePairs.length === 0 ? "max-h-44" : "max-h-52"
+                          }`}
                         />
                         <p className="text-[10px] text-[#94A3B8]">
                           Play moves directly on the board to transcribe your scoresheet.
@@ -2625,13 +2640,21 @@ function StudioContent({
                 )}
 
                 {movePairs.length === 0 ? (
-                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155]">
-                    <p className="text-sm font-semibold text-[#F8FAFC]">
-                      Board ready for analysis
-                    </p>
-                    <p className="mx-auto mt-1 max-w-xs text-xs text-[#94A3B8]">
-                      Drag pieces to test lines, right-drag to draw arrows, or paste a FEN/PGN below.
-                    </p>
+                  <div
+                    data-testid="studio-empty-analysis-card"
+                    className="mt-2 flex min-h-[96px] flex-1 flex-col overflow-y-auto rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155]"
+                  >
+                    <div className="my-auto space-y-1.5">
+                      <p
+                        data-testid="studio-board-ready-heading"
+                        className="text-sm font-semibold text-[#F8FAFC]"
+                      >
+                        Board ready for analysis
+                      </p>
+                      <p className="mx-auto max-w-xs text-xs text-[#94A3B8]">
+                        Drag pieces to test lines, right-drag to draw arrows, or paste a FEN/PGN below.
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <>

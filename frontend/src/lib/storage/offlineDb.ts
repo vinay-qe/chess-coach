@@ -472,3 +472,17 @@ export async function getOtbPhotoBlob(id: string): Promise<StagedOtbBlob | null>
     return null;
   }
 }
+
+/** Deletes a staged OTB scoresheet image Blob from IndexedDB. */
+export async function deleteOtbPhotoBlob(id: string): Promise<void> {
+  if (!id) return;
+  const db = await openOfflineDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(OTB_BLOBS_STORE, "readwrite");
+    tx.objectStore(OTB_BLOBS_STORE).delete(id);
+    await txDone(tx);
+  } catch {
+    // Graceful no-op
+  }
+}

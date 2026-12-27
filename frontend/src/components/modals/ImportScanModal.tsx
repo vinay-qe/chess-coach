@@ -15,7 +15,10 @@ import {
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import { stageOtbPhotoBlob } from "@/lib/storage/offlineDb";
-import { enqueueOfflineMutation } from "@/lib/storage/offlineSync";
+import {
+  enqueueOfflineMutation,
+  removeOfflineMutationByPhotoBlobId,
+} from "@/lib/storage/offlineSync";
 import { OPENINGS_EVENT, setStudioHandoff } from "@/lib/training/hub";
 
 interface ImportScanModalProps {
@@ -93,7 +96,7 @@ export function ImportScanModal({
     if (!byok.apiKey.trim()) {
       setOcrNotice({
         tone: "info",
-        text: 'Add a Vision/BYOK API key in Agent ⚙ to auto-read handwritten scoresheets — or click "Open Photo in Studio →" below to enter moves directly on the board alongside your photo.',
+        text: 'Add a Vision/BYOK API key in Settings → AI & BYOK (or Agent ⚙) to auto-read handwritten scoresheets — or click "Open Photo in Studio →" below to enter moves directly beside your photo.',
       });
       return;
     }
@@ -102,13 +105,36 @@ export function ImportScanModal({
     try {
       const dataUrl = await fileToCompressedDataUrl(stagedPhoto.file);
       const res = await extractScoresheetMovesWithByok(dataUrl, byok);
+      const populated: string[] = [];
+      if (res.white) {
+        setWhiteName(res.white);
+        populated.push(`White: ${res.white}`);
+      }
+      if (res.black) {
+        setBlackName(res.black);
+        populated.push(`Black: ${res.black}`);
+      }
+      if (res.result && res.result !== "*") {
+        setResult(res.result);
+        populated.push(`Result: ${res.result}`);
+      }
+      if (res.event && !eventTitle.trim()) {
+        setEventTitle(res.event);
+        populated.push(`Event: ${res.event}`);
+      }
+      const metaSuffix = populated.length > 0 ? ` (${populated.join(" · ")})` : "";
       if (res.validPgn) {
         setMovesText(res.validPgn);
         setOcrNotice({
           tone: res.flaggedToken ? "warn" : "ok",
           text: res.flaggedToken
-            ? `Read ${res.validSanMoves.length} legal moves — stopped at unclear token "${res.flaggedToken}". Review & finish below.`
-            : `✓ Read ${res.validSanMoves.length} legal moves — review & edit below.`,
+            ? `Read ${res.validSanMoves.length} legal moves${metaSuffix} — stopped at unclear token "${res.flaggedToken}". Review & finish below.`
+            : `✓ Read ${res.validSanMoves.length} legal moves${metaSuffix} — review & edit below.`,
+        });
+      } else if (populated.length > 0) {
+        setOcrNotice({
+          tone: "warn",
+          text: `Read header details${metaSuffix}, but no readable SAN moves were verified. Open Photo in Studio → to enter moves on the board.`,
         });
       } else {
         setOcrNotice({
@@ -136,7 +162,7 @@ export function ImportScanModal({
     setError(null);
 
     const resolvedWhite = whiteName.trim() || defaultPlayerName || "White";
-    const resolvedBlack = blackName.trim() || "Black";
+    const resolvedBlack = blackName.trim() || "Opponent";
     const resolvedEvent = eventTitle.trim() || "OTB Tournament";
     const todayIso = new Date().toISOString().slice(0, 10);
     const pgnDate = todayIso.replace(/-/g, ".");
@@ -249,6 +275,9 @@ export function ImportScanModal({
         });
       }
       window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+      if (tab === "otb" && stagedPhoto) {
+        removeOfflineMutationByPhotoBlobId(stagedPhoto.id);
+      }
     }
 
     setStudioHandoff({
@@ -288,277 +317,283 @@ export function ImportScanModal({
         data-testid={inline ? "import-page-card" : "import-modal-card"}
         className={
           inline
-            ? "mx-auto w-full max-w-2xl rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
-            : "max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[#1E293B] p-5 shadow-2xl ring-1 ring-[#334155] sm:p-6"
+            ? "mx-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
+            : "flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
         }
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2
-              id="import-modal-title"
-              className="text-lg font-bold tracking-tight text-[#F8FAFC]"
-            >
-              Scan OTB Scoresheet or Import PGN
-            </h2>
-            <p className="mt-0.5 text-xs text-[#94A3B8]">
-              Snap a scoresheet photo offline, record SAN moves, and launch Analysis Studio.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="rounded-lg p-1.5 text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
-          >
-            <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setTab("otb");
-              setError(null);
-            }}
-            className={`min-h-[38px] rounded-lg py-2 text-xs font-semibold transition-all ${
-              tab === "otb"
-                ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
-                : "text-[#CBD5E1] hover:text-[#F8FAFC]"
-            }`}
-          >
-            OTB Scoresheet (CFC / FIDE)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab("pgn");
-              setError(null);
-            }}
-            className={`min-h-[38px] rounded-lg py-2 text-xs font-semibold transition-all ${
-              tab === "pgn"
-                ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
-                : "text-[#CBD5E1] hover:text-[#F8FAFC]"
-            }`}
-          >
-            Raw PGN or FEN
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-          {tab === "otb" ? (
-            <>
-              {/* Native Mobile Camera Capture & Offline IndexedDB Blob Staging (TC-OTB-01) */}
-              <div className="rounded-xl border border-dashed border-[#F59E0B]/45 bg-[#0F172A]/80 p-3">
-                <input
-                  ref={cameraInputRef}
-                  id="otb-camera-input"
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleCameraCapture}
-                  className="sr-only"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#F8FAFC]">
-                      OTB Scoresheet Photo (Accepted &amp; Saved Offline)
-                    </p>
-                    <p className="text-[11px] text-[#94A3B8]">
-                      Camera or gallery images are saved offline. Auto-read SAN moves with your Vision/BYOK key, or open the photo directly inside Studio.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
-                  >
-                    📷 Capture / Upload Image
-                  </button>
-                </div>
-
-                {stagedPhoto && (
-                  <div className="mt-2.5 space-y-2 rounded-lg border border-[#334155] bg-[#1E293B] p-2.5">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={stagedPhoto.previewUrl}
-                        alt="Staged OTB scoresheet preview"
-                        className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
-                      />
-                      <div className="min-w-0 flex-1 text-[11px]">
-                        <p className="truncate font-semibold text-[#F8FAFC]">
-                          {stagedPhoto.fileName}
-                        </p>
-                        <p className="text-emerald-300">
-                          ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
-                        </p>
-                        <p className="text-[10px] text-[#94A3B8]">
-                          Auto-read moves below, or open this photo directly inside Analysis Studio.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="otb-ocr-extract-btn"
-                        disabled={ocrBusy}
-                        onClick={() => void handleAutoReadOcr()}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:opacity-60"
-                      >
-                        {ocrBusy ? "Reading…" : "✨ Auto-Read Moves (Vision OCR)"}
-                      </button>
-                    </div>
-                    {ocrNotice && (
-                      <p
-                        data-testid="otb-ocr-notice"
-                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
-                          ocrNotice.tone === "ok"
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                            : ocrNotice.tone === "warn"
-                              ? "border-amber-500/40 bg-amber-950/35 text-amber-200"
-                              : "border-[#F59E0B]/35 bg-[#0F172A] text-[#CBD5E1]"
-                        }`}
-                      >
-                        {ocrNotice.text}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    Tournament &amp; Round
-                  </label>
-                  <input
-                    type="text"
-                    value={eventTitle}
-                    onChange={(e) => setEventTitle(e.target.value)}
-                    placeholder="Tournament name & round"
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    Federation
-                  </label>
-                  <select
-                    value={federation}
-                    onChange={(e) =>
-                      setFederation(e.target.value as "CFC" | "FIDE")
-                    }
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  >
-                    <option value="CFC">CFC</option>
-                    <option value="FIDE">FIDE</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    White
-                  </label>
-                  <input
-                    type="text"
-                    value={whiteName}
-                    onChange={(e) => setWhiteName(e.target.value)}
-                    placeholder={defaultPlayerName || "White player"}
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    Black
-                  </label>
-                  <input
-                    type="text"
-                    value={blackName}
-                    onChange={(e) => setBlackName(e.target.value)}
-                    placeholder="Opponent name"
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    Result
-                  </label>
-                  <select
-                    value={result}
-                    onChange={(e) =>
-                      setResult(
-                        e.target.value as "1-0" | "0-1" | "1/2-1/2" | "*",
-                      )
-                    }
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-2 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  >
-                    <option value="1-0">1-0 (White)</option>
-                    <option value="0-1">0-1 (Black)</option>
-                    <option value="1/2-1/2">½-½ (Draw)</option>
-                    <option value="*">In progress (*)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                  Moves (SAN)
-                </label>
-                <textarea
-                  rows={4}
-                  value={movesText}
-                  onChange={(e) => setMovesText(e.target.value)}
-                  placeholder="Enter SAN moves from scoresheet…"
-                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                />
-              </div>
-            </>
-          ) : (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                PGN or FEN String
-              </label>
-              <textarea
-                rows={7}
-                value={rawPgnOrFen}
-                onChange={(e) => setRawPgnOrFen(e.target.value)}
-                placeholder="Paste a full PGN scoresheet or a single-line FEN position..."
-                className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-              />
+        {/* Pinned Header */}
+        <div className="shrink-0 border-b border-[#334155]/70 px-5 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="import-modal-title"
+                className="text-base font-bold tracking-tight text-[#F8FAFC] sm:text-lg"
+              >
+                Scan OTB Scoresheet or Import PGN
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                Snap a scoresheet photo offline, record SAN moves, and launch Analysis Studio.
+              </p>
             </div>
-          )}
-
-          {error && (
-            <p className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-medium text-[#F87171]">
-              {error}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155] hover:text-[#F8FAFC]"
+              aria-label="Close modal"
+              className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] transition-colors hover:bg-[#334155] hover:text-[#F8FAFC]"
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setTab("otb");
+                setError(null);
+              }}
+              className={`min-h-[34px] rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                tab === "otb"
+                  ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
+                  : "text-[#CBD5E1] hover:text-[#F8FAFC]"
+              }`}
+            >
+              OTB Scoresheet (CFC / FIDE)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("pgn");
+                setError(null);
+              }}
+              className={`min-h-[34px] rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                tab === "pgn"
+                  ? "bg-[#1E293B] text-[#FBBF24] ring-1 ring-[#334155]"
+                  : "text-[#CBD5E1] hover:text-[#F8FAFC]"
+              }`}
+            >
+              Raw PGN or FEN
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          {/* Scrollable Body */}
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-5 py-3">
+            {tab === "otb" ? (
+              <>
+                {/* Native Mobile Camera Capture & Offline IndexedDB Blob Staging (TC-OTB-01) */}
+                <div className="rounded-xl border border-dashed border-[#F59E0B]/45 bg-[#0F172A]/80 p-2.5">
+                  <input
+                    ref={cameraInputRef}
+                    id="otb-camera-input"
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleCameraCapture}
+                    className="sr-only"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-[#F8FAFC]">
+                        OTB Scoresheet Photo (Saved Offline)
+                      </p>
+                      <p className="text-[11px] leading-snug text-[#94A3B8]">
+                        Saved locally in IndexedDB. Auto-read header &amp; SAN moves with Vision/BYOK, or open beside the board.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="otb-capture-upload-btn"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                    >
+                      📷 Capture / Upload Image
+                    </button>
+                  </div>
+
+                  {stagedPhoto && (
+                    <div className="mt-2 space-y-1.5 rounded-lg border border-[#334155] bg-[#1E293B] p-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={stagedPhoto.previewUrl}
+                          alt="Staged OTB scoresheet preview"
+                          className="h-12 w-12 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
+                        />
+                        <div className="min-w-0 flex-1 text-[11px]">
+                          <p className="truncate font-semibold text-[#F8FAFC]">
+                            {stagedPhoto.fileName}
+                          </p>
+                          <p className="text-emerald-300">
+                            ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="otb-ocr-extract-btn"
+                          disabled={ocrBusy}
+                          onClick={() => void handleAutoReadOcr()}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 disabled:opacity-60"
+                        >
+                          {ocrBusy ? "Reading…" : "✨ Auto-Read Moves (Vision OCR)"}
+                        </button>
+                      </div>
+                      {ocrNotice && (
+                        <p
+                          data-testid="otb-ocr-notice"
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+                            ocrNotice.tone === "ok"
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                              : ocrNotice.tone === "warn"
+                                ? "border-amber-500/40 bg-amber-950/35 text-amber-200"
+                                : "border-[#F59E0B]/35 bg-[#0F172A] text-[#CBD5E1]"
+                          }`}
+                        >
+                          {ocrNotice.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                      Tournament &amp; Round
+                    </label>
+                    <input
+                      type="text"
+                      value={eventTitle}
+                      onChange={(e) => setEventTitle(e.target.value)}
+                      placeholder="Tournament name & round"
+                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                      Federation
+                    </label>
+                    <select
+                      value={federation}
+                      onChange={(e) =>
+                        setFederation(e.target.value as "CFC" | "FIDE")
+                      }
+                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                    >
+                      <option value="CFC">CFC</option>
+                      <option value="FIDE">FIDE</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                      White
+                    </label>
+                    <input
+                      type="text"
+                      value={whiteName}
+                      onChange={(e) => setWhiteName(e.target.value)}
+                      placeholder={defaultPlayerName || "White player"}
+                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                      Black
+                    </label>
+                    <input
+                      type="text"
+                      value={blackName}
+                      onChange={(e) => setBlackName(e.target.value)}
+                      placeholder="Opponent name"
+                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                      Result
+                    </label>
+                    <select
+                      value={result}
+                      onChange={(e) =>
+                        setResult(
+                          e.target.value as "1-0" | "0-1" | "1/2-1/2" | "*",
+                        )
+                      }
+                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                    >
+                      <option value="1-0">1-0 (White)</option>
+                      <option value="0-1">0-1 (Black)</option>
+                      <option value="1/2-1/2">½-½ (Draw)</option>
+                      <option value="*">In progress (*)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                    Moves (SAN)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={movesText}
+                    onChange={(e) => setMovesText(e.target.value)}
+                    placeholder="Enter SAN moves from scoresheet…"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-2.5 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                  PGN or FEN String
+                </label>
+                <textarea
+                  rows={6}
+                  value={rawPgnOrFen}
+                  onChange={(e) => setRawPgnOrFen(e.target.value)}
+                  placeholder="Paste a full PGN scoresheet or a single-line FEN position..."
+                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-2.5 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                />
+              </div>
+            )}
+
+            {error && (
+              <p className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-medium text-[#F87171]">
+                {error}
+              </p>
+            )}
+          </div>
+
+          {/* Pinned Single-Row Footer */}
+          <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 border-t border-[#334155]/70 bg-[#1E293B] px-5 py-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-3.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:bg-[#334155] hover:text-[#F8FAFC]"
             >
               Cancel
             </button>
             {tab === "otb" && stagedPhoto && !movesText.trim() && (
               <button
                 type="button"
+                data-testid="import-save-offline-btn"
                 onClick={onClose}
-                className="min-h-[40px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                className="min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
               >
-                ✓ Keep Photo Saved Offline
+                Save Offline
               </button>
             )}
             <button
               type="submit"
               disabled={busy}
               data-testid="import-submit-btn"
-              className="min-h-[40px] rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] disabled:opacity-60"
+              className="min-h-[36px] shrink-0 whitespace-nowrap rounded-xl bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] disabled:opacity-60"
             >
               {busy
                 ? "Validating…"
