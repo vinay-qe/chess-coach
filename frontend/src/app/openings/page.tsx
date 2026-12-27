@@ -1449,12 +1449,19 @@ export default function OpeningTreePage() {
       if (next.viewMode === "pinned") {
         pinnedForcedRef.current = true;
         setSourceFilter("study");
-      } else if (next.viewMode === "tree" && pinnedForcedRef.current) {
+      } else if (
+        pinnedForcedRef.current ||
+        next.viewMode === "drill" ||
+        next.viewMode === "spar"
+      ) {
         pinnedForcedRef.current = false;
         setSourceFilter("all");
       }
       if (next.viewMode !== "spar") {
         sparAutoStartedRef.current = false;
+        setSparringActive(false);
+        setSparringThinking(false);
+        setSparringTopLinesVisible(false);
       }
     },
     [],
@@ -1539,6 +1546,9 @@ export default function OpeningTreePage() {
   const progressPct =
     steps.length > 0 ? Math.round((stepIdx / steps.length) * 100) : 0;
 
+  const isFocusedTwoCol =
+    openingsViewMode === "drill" || openingsViewMode === "spar";
+
   const openingsLeafLabel = activeTarget
     ? activeTarget.isWarmupMode
       ? `Warm-Up · ${activeTarget.eco}`
@@ -1574,16 +1584,51 @@ export default function OpeningTreePage() {
             data-testid="openings-drill-bar"
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3.5 py-2 text-xs text-[#E2E8F0]"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
                 Memory Drills · SM-2
               </span>
+              {nodes.filter((n) => !n.locked).length > 0 && (
+                <select
+                  aria-label="Choose opening line to drill"
+                  data-testid="openings-drill-select"
+                  value={activeTarget?.id ?? ""}
+                  onChange={(e) => {
+                    const found = nodes.find((n) => n.id === e.target.value);
+                    if (found) {
+                      selectOpeningNode(found, { clearWarmupUrl: true });
+                    }
+                  }}
+                  className="max-w-[320px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                >
+                  {sortedNodes
+                    .filter((n) => !n.locked)
+                    .map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.eco} · {n.name} ({n.color})
+                      </option>
+                    ))}
+                </select>
+              )}
               <span className="text-[#CBD5E1] tabular-nums">
                 {dueCount} {dueCount === 1 ? "line" : "lines"} due · Distraction-free spaced repetition
               </span>
             </div>
             <Link
               href="/openings"
+              onClick={(e) => {
+                if (
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  e.button !== 0
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                window.history.pushState(null, "", "/openings");
+              }}
               className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
             >
               ← Opening Tree
@@ -1626,6 +1671,19 @@ export default function OpeningTreePage() {
             </div>
             <Link
               href="/openings"
+              onClick={(e) => {
+                if (
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  e.button !== 0
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                window.history.pushState(null, "", "/openings");
+              }}
               className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
             >
               ← Opening Tree
@@ -1633,21 +1691,33 @@ export default function OpeningTreePage() {
           </div>
         )}
 
-        {sourceFilter === "study" && openingsViewMode !== "spar" && (
+        {openingsViewMode === "pinned" && (
           <div
             data-testid="openings-pinned-indicator"
             className="flex items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3 py-1.5 text-xs text-[#E2E8F0]"
           >
             <span>
-              <strong className="text-[#FBBF24]">Pinned Repertoire</strong> — filtered to lines linked from your Lichess Studies.
+              <strong className="text-[#FBBF24]">Pinned Repertoire</strong> — lines linked from your Lichess Studies ({sourceCounts.study}).
             </span>
-            <button
-              type="button"
-              onClick={() => setSourceFilter("all")}
-              className="shrink-0 rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            <Link
+              href="/openings"
+              onClick={(e) => {
+                if (
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  e.button !== 0
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                window.history.pushState(null, "", "/openings");
+              }}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
             >
-              Show All Lines
-            </button>
+              ← Opening Tree
+            </Link>
           </div>
         )}
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
@@ -1921,19 +1991,19 @@ export default function OpeningTreePage() {
         ) : (
           <div
             className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-4 ${
-              openingsViewMode === "spar"
+              isFocusedTwoCol
                 ? "xl:grid-cols-[minmax(440px,1.08fr)_minmax(340px,420px)]"
                 : "xl:grid-cols-[344px_minmax(0,1fr)_336px]"
             } ${
               warmupSpec || warmupError
                 ? "xl:h-[calc(100dvh-204px)]"
-                : openingsViewMode === "drill" || openingsViewMode === "spar"
+                : isFocusedTwoCol || openingsViewMode === "pinned"
                   ? "xl:h-[calc(100dvh-172px)]"
                   : "xl:h-[calc(100dvh-124px)]"
             }`}
           >
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
-            {openingsViewMode !== "spar" && (
+            {!isFocusedTwoCol && (
             <section
               data-testid="openings-gates-sidebar"
               className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden"
@@ -1964,6 +2034,7 @@ export default function OpeningTreePage() {
                       role="tab"
                       aria-selected={leftTab === "traps"}
                       data-testid="openings-tab-traps"
+                      title="My Trap List"
                       onClick={() => setLeftTab("traps")}
                       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition-colors ${
                         leftTab === "traps"
@@ -1978,7 +2049,7 @@ export default function OpeningTreePage() {
                             aria-hidden="true"
                           />
                         )}
-                      <span>My Trap List ({trapVaultData.displayedTraps.length})</span>
+                      <span>Traps ({trapVaultData.displayedTraps.length})</span>
                     </button>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -2052,7 +2123,11 @@ export default function OpeningTreePage() {
                         ))}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
+                    {openingsViewMode !== "pinned" && (
+                    <div
+                      data-testid="openings-source-filter-pills"
+                      className="flex flex-wrap items-center gap-1"
+                    >
                       {(
                         [
                           { id: "all", label: `All (${nodes.length})` },
@@ -2085,6 +2160,7 @@ export default function OpeningTreePage() {
                         </button>
                       ))}
                     </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -2322,7 +2398,7 @@ export default function OpeningTreePage() {
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
             <section
               className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5 ${
-                openingsViewMode === "spar" ? "lg:col-span-12" : "lg:col-span-7"
+                isFocusedTwoCol ? "lg:col-span-12" : "lg:col-span-7"
               }`}
             >
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
@@ -2479,10 +2555,12 @@ export default function OpeningTreePage() {
 
               <div
                 data-testid="openings-board-wrap"
-                className={`mx-auto aspect-square min-h-0 w-full max-w-[540px] ${
+                className={`mx-auto aspect-square shrink-0 w-full max-w-[540px] ${
                   warmupSpec || warmupError
                     ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
-                    : "xl:max-h-[calc(100dvh-318px)] xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                    : openingsViewMode !== "tree"
+                      ? "xl:max-h-[calc(100dvh-368px)] xl:max-w-[clamp(220px,calc(100dvh-368px),460px)]"
+                      : "xl:max-h-[calc(100dvh-318px)] xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
                 }`}
               >
                 <ChessgroundBoard
@@ -2540,7 +2618,9 @@ export default function OpeningTreePage() {
                 className={`mx-auto w-full max-w-[540px] shrink-0 ${
                   warmupSpec || warmupError
                     ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
-                    : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
+                    : openingsViewMode !== "tree"
+                      ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-368px),520px)]"
+                      : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
                 }`}
               >
                 {sparringActive ? (
@@ -2955,7 +3035,7 @@ export default function OpeningTreePage() {
               </section>
               )}
 
-              {openingsViewMode !== "drill" && !activeTarget.isWarmupMode && (
+              {(openingsViewMode === "tree" || openingsViewMode === "spar") && !activeTarget.isWarmupMode && (
                 <section
                   data-testid="openings-maia-card"
                   className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
@@ -3014,8 +3094,11 @@ export default function OpeningTreePage() {
                 </section>
               )}
 
-              {!activeTarget.isWarmupMode && (
-                <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs">
+              {openingsViewMode === "tree" && !activeTarget.isWarmupMode && (
+                <section
+                  data-testid="openings-gold-gate-card"
+                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+                >
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
                   <ul className="mt-1.5 space-y-1 border-t border-[#334155] pt-1.5 text-xs tabular-nums text-[#E2E8F0]">
                     <li>Lock Level: Gate {activeTarget.gate ?? 1}{(activeTarget.gate ?? 1) >= 3 ? "+" : ""}</li>
