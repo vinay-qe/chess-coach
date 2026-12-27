@@ -32,10 +32,10 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  // getUser() validates the JWT with Supabase; don't trust getSession() here.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() verifies the JWT cryptographically against cached JWKS locally (<1ms)
+  // instead of hitting the remote Supabase Auth server on every route prefetch/navigation.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const isAuthenticated = Boolean(claimsData?.claims?.sub);
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
   const isGuestDemoRoute =
@@ -43,7 +43,7 @@ export async function updateSession(request: NextRequest) {
   const wantsDemoParam = request.nextUrl.searchParams.get("demo") === "1";
   const hasDemoCookie = request.cookies.get("vyuham_guest_demo")?.value === "1";
 
-  if (!user && isGuestDemoRoute && (wantsDemoParam || hasDemoCookie)) {
+  if (!isAuthenticated && isGuestDemoRoute && (wantsDemoParam || hasDemoCookie)) {
     if (wantsDemoParam && !hasDemoCookie) {
       response.cookies.set("vyuham_guest_demo", "1", {
         path: "/",
@@ -53,12 +53,12 @@ export async function updateSession(request: NextRequest) {
     return response;
   }
 
-  if (!user && !isPublic) {
+  if (!isAuthenticated && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
-  if (user && isPublic) {
+  if (isAuthenticated && isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
     return NextResponse.redirect(url);

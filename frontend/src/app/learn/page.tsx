@@ -16,9 +16,12 @@ function LearnHubContent() {
     searchParams.get("tab") === "endgame" ? "endgame" : "gate0";
 
   const selectTab = (tab: LearnTab) => {
-    router.replace(tab === "endgame" ? "/learn?tab=endgame" : "/learn", {
-      scroll: false,
-    });
+    const nextUrl = tab === "endgame" ? "/learn?tab=endgame" : "/learn";
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", nextUrl);
+    } else {
+      router.replace(nextUrl, { scroll: false });
+    }
   };
 
   const breadcrumbSegments =

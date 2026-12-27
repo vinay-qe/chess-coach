@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   VYUHAM_NAV,
   isSubItemActive,
@@ -13,12 +13,22 @@ import {
 interface DesktopNavMenuProps {
   section: NavSection;
   mistakeCount: number;
+  onCrossRouteNavigate?: (targetHref: string) => void;
 }
 
 const FOCUS_RING_CLASS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A]";
 
-export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
+function basePath(href: string): string {
+  return href.split("?")[0] || "/";
+}
+
+export function DesktopNavMenu({
+  section,
+  mistakeCount,
+  onCrossRouteNavigate,
+}: DesktopNavMenuProps) {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchQuery = searchParams.toString();
@@ -26,9 +36,85 @@ export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
   const [openMenuId, setOpenMenuId] = useState<NavSection | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openedByHoverRef = useRef<{ id: NavSection; at: number } | null>(null);
+  const prefetchedRef = useRef<Set<string>>(new Set());
   const navRef = useRef<HTMLElement | null>(null);
   const chevronRefs = useRef<Partial<Record<NavSection, HTMLButtonElement | null>>>({});
   const menuRefs = useRef<Partial<Record<NavSection, HTMLDivElement | null>>>({});
+
+  const prefetchHref = useCallback(
+    (href: string) => {
+      if (!href || prefetchedRef.current.has(href)) return;
+      prefetchedRef.current.add(href);
+      try {
+        router.prefetch(href);
+      } catch {
+        // Ignore transient prefetch errors
+      }
+    },
+    [router],
+  );
+
+  const prefetchGroup = useCallback(
+    (item: NavItem) => {
+      prefetchHref(item.href);
+      for (const sub of item.children ?? []) {
+        const subBase = basePath(sub.href);
+        if (subBase !== pathname) {
+          prefetchHref(subBase);
+        }
+        prefetchHref(sub.href);
+      }
+    },
+    [pathname, prefetchHref],
+  );
+
+  // Eagerly warm every top-level & submenu route chunk during browser idle time
+  useEffect(() => {
+    const paths = new Set<string>();
+    for (const item of VYUHAM_NAV) {
+      const itemBase = basePath(item.href);
+      if (itemBase !== pathname) paths.add(itemBase);
+      for (const sub of item.children ?? []) {
+        const subBase = basePath(sub.href);
+        if (subBase !== pathname) paths.add(subBase);
+      }
+    }
+    const run = () => {
+      for (const p of paths) prefetchHref(p);
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(run, { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 250);
+    return () => window.clearTimeout(timer);
+  }, [pathname, prefetchHref]);
+
+  const handleNavLinkClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+  ) => {
+    setOpenMenuId(null);
+    openedByHoverRef.current = null;
+
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+
+    const targetPath = basePath(href);
+    if (targetPath === pathname) {
+      // Instant 0ms same-route submenu switch: Next.js App Router syncs useSearchParams() locally
+      e.preventDefault();
+      window.history.pushState(null, "", href);
+      return;
+    }
+
+    onCrossRouteNavigate?.(href);
+  };
 
   const cancelCloseTimer = () => {
     if (closeTimerRef.current) {
@@ -170,7 +256,11 @@ export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
               key={`topnav-${item.id}`}
               id={`topnav-${item.id}`}
               href={item.href}
+              prefetch={true}
               title={item.label}
+              onMouseEnter={() => prefetchHref(item.href)}
+              onFocus={() => prefetchHref(item.href)}
+              onClick={(e) => handleNavLinkClick(e, item.href)}
               className={`relative shrink-0 whitespace-nowrap rounded-md px-1.5 py-5 text-[12px] font-medium transition-colors 2xl:px-2.5 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
                 active
                   ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
@@ -188,21 +278,21 @@ export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
             className="relative flex shrink-0 items-center"
             onMouseEnter={() => {
               cancelCloseTimer();
+              prefetchGroup(item);
               if (openMenuId !== item.id) {
                 openedByHoverRef.current = { id: item.id, at: Date.now() };
                 setOpenMenuId(item.id);
               }
             }}
+            onFocus={() => prefetchGroup(item)}
             onMouseLeave={scheduleClose}
           >
             <Link
               id={`topnav-${item.id}`}
               href={item.href}
+              prefetch={true}
               title={item.label}
-              onClick={() => {
-                setOpenMenuId(null);
-                openedByHoverRef.current = null;
-              }}
+              onClick={(e) => handleNavLinkClick(e, item.href)}
               className={`relative shrink-0 whitespace-nowrap rounded-l-md py-5 pl-1.5 pr-0.5 text-[12px] font-medium transition-colors 2xl:pl-2.5 2xl:pr-1 2xl:text-[13px] ${FOCUS_RING_CLASS} ${
                 active
                   ? "font-semibold text-[#FBBF24] after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#F59E0B]"
@@ -222,6 +312,7 @@ export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
               aria-label={`Toggle ${item.shortLabel} submenu`}
               onClick={() => {
                 cancelCloseTimer();
+                prefetchGroup(item);
                 const recentHover = openedByHoverRef.current;
                 if (
                   recentHover &&
@@ -272,8 +363,10 @@ export function DesktopNavMenu({ section, mistakeCount }: DesktopNavMenuProps) {
                       key={sub.id}
                       role="menuitem"
                       href={sub.href}
+                      prefetch={true}
                       data-testid={`nav-subitem-${sub.id}`}
-                      onClick={() => setOpenMenuId(null)}
+                      onMouseEnter={() => prefetchHref(sub.href)}
+                      onClick={(e) => handleNavLinkClick(e, sub.href)}
                       className={`block px-3 py-2 text-left transition-colors ${FOCUS_RING_CLASS} ${
                         subActive
                           ? "bg-[#F59E0B]/15 text-[#FBBF24]"

@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import { useIsClient } from "@/lib/clientHydration";
@@ -145,9 +145,35 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const isClient = useIsClient();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [navPendingPath, setNavPendingPath] = useState<string | null>(null);
+  const navPending = navPendingPath !== null && navPendingPath !== pathname;
+
+  useEffect(() => {
+    if (!navPendingPath) return;
+    const timer = window.setTimeout(() => setNavPendingPath(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [navPendingPath]);
+
+  const handleMobileNavClick = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+      setMobileDrawerOpen(false);
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const targetPath = href.split("?")[0] || "/";
+      if (targetPath === pathname) {
+        e.preventDefault();
+        window.history.pushState(null, "", href);
+        return;
+      }
+      setNavPendingPath(targetPath);
+    },
+    [pathname],
+  );
   const [expandedMobileGroups, setExpandedMobileGroups] = useState<Partial<Record<NavSection, boolean>>>(
     () => ({ [section]: true }),
   );
@@ -920,6 +946,15 @@ export function AppShell({
               : "border-slate-200/80 bg-white/92"
           }`}
         >
+          {navPending && (
+            <div
+              data-testid="nav-loading-bar"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-[#F59E0B]/20"
+            >
+              <div className="h-full w-2/3 animate-pulse bg-[#F59E0B]" />
+            </div>
+          )}
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-2.5 sm:px-5 lg:px-6 xl:max-w-none xl:gap-2 xl:px-4 xl:py-0 2xl:gap-3 2xl:px-8">
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
@@ -950,7 +985,11 @@ export function AppShell({
                   <div className="ml-1.5 hidden h-9 w-[420px] shrink-0 xl:block" aria-hidden="true" />
                 }
               >
-                <DesktopNavMenu section={section} mistakeCount={mistakeCount} />
+                <DesktopNavMenu
+                  section={section}
+                  mistakeCount={mistakeCount}
+                  onCrossRouteNavigate={(href) => setNavPendingPath(href.split("?")[0] || "/")}
+                />
               </Suspense>
 
               <nav
@@ -1673,7 +1712,7 @@ export function AppShell({
                     <Link
                       key={item.id}
                       href={item.href}
-                      onClick={() => setMobileDrawerOpen(false)}
+                      onClick={(e) => handleMobileNavClick(e, item.href)}
                       className={`flex min-h-[44px] items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                         active
                           ? "bg-[#F59E0B]/15 text-[#FBBF24]"
@@ -1693,7 +1732,7 @@ export function AppShell({
                     <div className="flex items-center">
                       <Link
                         href={item.href}
-                        onClick={() => setMobileDrawerOpen(false)}
+                        onClick={(e) => handleMobileNavClick(e, item.href)}
                         className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-l-xl px-3 py-2 text-xs font-semibold ${
                           active ? "text-[#FBBF24]" : "text-[#E2E8F0]"
                         }`}
@@ -1737,7 +1776,7 @@ export function AppShell({
                           <Link
                             key={sub.id}
                             href={sub.href}
-                            onClick={() => setMobileDrawerOpen(false)}
+                            onClick={(e) => handleMobileNavClick(e, sub.href)}
                             className="flex min-h-[40px] flex-col justify-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[#334155]"
                           >
                             <span className="text-xs font-medium text-[#F8FAFC]">

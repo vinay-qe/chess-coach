@@ -321,7 +321,12 @@ function MistakeQueueContent() {
       }
       setFocusQueueDrawerOpen(false);
       const qs = sp.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      const nextUrl = qs ? `${pathname}?${qs}` : pathname;
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", nextUrl);
+      } else {
+        router.replace(nextUrl, { scroll: false });
+      }
     },
     [pathname, router, searchParams],
   );
