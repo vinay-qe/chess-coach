@@ -208,6 +208,7 @@ export default function OpeningTreePage() {
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [maiaElo, setMaiaElo] = useState<MaiaEloTier>(1500);
   const [sparringActive, setSparringActive] = useState(false);
+  const [activeSparElo, setActiveSparElo] = useState<MaiaEloTier | null>(null);
   const [sparringFen, setSparringFen] = useState<string>(DEFAULT_POSITION);
   const [sparringLastMove, setSparringLastMove] = useState<[Key, Key] | undefined>(undefined);
   const [sparringThinking, setSparringThinking] = useState(false);
@@ -1439,6 +1440,7 @@ export default function OpeningTreePage() {
       `Sparring vs. Maia (${maiaElo}) from end of ${activeTarget?.eco ?? "opening"} line.`,
     );
     setSparringActive(true);
+    setActiveSparElo(maiaElo);
     setSyncToken((t) => t + 1);
   }, [activeTarget?.eco, maiaElo, steps]);
 
@@ -1460,6 +1462,7 @@ export default function OpeningTreePage() {
       if (next.viewMode !== "spar") {
         sparAutoStartedRef.current = false;
         setSparringActive(false);
+        setActiveSparElo(null);
         setSparringThinking(false);
         setSparringTopLinesVisible(false);
       }
@@ -1548,6 +1551,8 @@ export default function OpeningTreePage() {
 
   const isFocusedTwoCol =
     openingsViewMode === "drill" || openingsViewMode === "spar";
+  const isDrillActiveOnBoard =
+    !sparringActive && !activeTrap && !isCompleted && steps.length > 0;
 
   const openingsLeafLabel = activeTarget
     ? activeTarget.isWarmupMode
@@ -1610,8 +1615,8 @@ export default function OpeningTreePage() {
                     ))}
                 </select>
               )}
-              <span className="text-[#CBD5E1] tabular-nums">
-                {dueCount} {dueCount === 1 ? "line" : "lines"} due · Distraction-free spaced repetition
+              <span className="text-[#CBD5E1]">
+                Distraction-free spaced repetition
               </span>
             </div>
             <Link
@@ -2058,11 +2063,16 @@ export default function OpeningTreePage() {
                         <button
                           id="open-focus-modal-btn"
                           type="button"
+                          data-testid="openings-focus-pill"
                           onClick={() => setFocusDrawerOpen(true)}
                           title="Configure your 2–4 Active Focus openings"
                           className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                         >
-                          Focus ({nodes.filter((n) => n.canonicalSource !== "warmup").length})
+                          Focus (
+                          {openingsViewMode === "pinned"
+                            ? sourceCounts.study
+                            : nodes.filter((n) => n.canonicalSource !== "warmup").length}
+                          )
                         </button>
                         {nodes.length > 1 && (
                           <div className="inline-flex rounded-lg border border-[#334155] bg-[#0F172A]/80 p-0.5 text-[10px] font-semibold">
@@ -2397,6 +2407,7 @@ export default function OpeningTreePage() {
 
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
             <section
+              data-testid="openings-center-column"
               className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5 ${
                 isFocusedTwoCol ? "lg:col-span-12" : "lg:col-span-7"
               }`}
@@ -2560,7 +2571,7 @@ export default function OpeningTreePage() {
                     ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
                     : openingsViewMode !== "tree"
                       ? "xl:max-h-[calc(100dvh-368px)] xl:max-w-[clamp(220px,calc(100dvh-368px),460px)]"
-                      : "xl:max-h-[calc(100dvh-318px)] xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                      : "xl:max-h-[calc(100dvh-340px)] xl:max-w-[clamp(240px,calc(100dvh-340px),460px)]"
                 }`}
               >
                 <ChessgroundBoard
@@ -2620,7 +2631,7 @@ export default function OpeningTreePage() {
                     ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
                     : openingsViewMode !== "tree"
                       ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-368px),520px)]"
-                      : "mt-2.5 space-y-2 xl:max-w-[clamp(320px,calc(100dvh-316px),520px)]"
+                      : "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-340px),520px)]"
                 }`}
               >
                 {sparringActive ? (
@@ -2636,27 +2647,20 @@ export default function OpeningTreePage() {
                         Top Lines Hint: {formatFigurineSan(sparringDerived.hintMove.san)} ({sparringDerived.hintMove.uci})
                       </p>
                     )}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-2 flex flex-nowrap items-center gap-1.5">
                       <button
                         type="button"
                         data-testid="openings-maia-hint-btn"
                         aria-pressed={sparringTopLinesVisible}
                         onClick={() => setSparringTopLinesVisible((v) => !v)}
-                        className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:bg-[#D97706]"
+                        className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:bg-[#D97706]"
                       >
                         {sparringTopLinesVisible ? "Hide Top Lines Hint" : "Top Lines Hint"}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setPlanModalOpen(true)}
-                        className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[10px] font-semibold text-[#FBBF24] hover:border-[#F59E0B]"
-                      >
-                        Middlegame Plan
-                      </button>
-                      <button
-                        type="button"
                         onClick={handleStartMaiaSparring}
-                        className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]"
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]"
                       >
                         Reset
                       </button>
@@ -2665,10 +2669,11 @@ export default function OpeningTreePage() {
                         data-testid="exit-maia-spar-btn"
                         onClick={() => {
                           setSparringActive(false);
+                          setActiveSparElo(null);
                           setSparringThinking(false);
                           setSparringTopLinesVisible(false);
                         }}
-                        className="ml-auto text-[10px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                        className="ml-auto shrink-0 whitespace-nowrap text-[10px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
                       >
                         Exit Spar
                       </button>
@@ -2949,11 +2954,14 @@ export default function OpeningTreePage() {
             </section>
 
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
-            <aside className="order-3 hidden min-h-0 min-w-0 flex-col gap-2 xl:flex xl:h-full xl:overflow-y-auto">
+            <aside
+              data-testid="openings-right-rail"
+              className="order-3 hidden min-h-0 min-w-0 flex-col gap-1.5 xl:flex xl:h-full xl:overflow-y-auto"
+            >
               {openingsViewMode !== "spar" && (
               <section
                 data-testid="openings-memory-review-card"
-                className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+                className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
@@ -2993,7 +3001,7 @@ export default function OpeningTreePage() {
                     </span>
                   </div>
                 </div>
-                <ul className="mt-2 space-y-0.5 border-t border-[#334155] pt-2 text-xs tabular-nums text-[#E2E8F0]">
+                <ul className="mt-1.5 space-y-0.5 border-t border-[#334155] pt-1.5 text-[11px] leading-snug tabular-nums text-[#E2E8F0]">
                   <li className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />Spaced Repetition Review (SM-2)</li>
                   <li className="text-[#CBD5E1]">{dueCount} {dueCount === 1 ? "line" : "lines"} due for review today</li>
                   <li className="text-[#CBD5E1]">{goldCount} / {nodes.length} Tournament Gold lines verified</li>
@@ -3004,22 +3012,27 @@ export default function OpeningTreePage() {
                 </ul>
                 <button
                   type="button"
+                  data-testid="openings-memory-drill-cta"
                   onClick={handleNextDueLine}
-                  className="mt-2 w-full rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold uppercase tracking-wide tabular-nums text-[#0F172A] hover:bg-[#D97706]"
+                  className="mt-1.5 w-full rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold uppercase tracking-wide tabular-nums text-[#0F172A] hover:bg-[#D97706]"
                 >
-                  Start Memory Drill ({dueCount} due)
+                  {isDrillActiveOnBoard
+                    ? dueCount > 1
+                      ? "Next Due Line →"
+                      : "Skip Line →"
+                    : `Start Memory Drill (${dueCount} due)`}
                 </button>
                 <div className="mt-1.5 grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     onClick={() => setQuickWarmupOpen(true)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-1.5 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-1 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
                   >
                     ⚡ Warm-Up
                   </button>
                   <Link
                     href="/studies"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1.5 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                   >
                     Studies →
                   </Link>
@@ -3027,7 +3040,7 @@ export default function OpeningTreePage() {
                     href="/learn?tab=endgame"
                     data-testid="openings-endgame-lab-link"
                     title="Open Endgame Conversion Lab"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1.5 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#334155] bg-[#0F172A] px-1.5 py-1 text-[10px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                   >
                     Endgame →
                   </Link>
@@ -3038,7 +3051,7 @@ export default function OpeningTreePage() {
               {(openingsViewMode === "tree" || openingsViewMode === "spar") && !activeTarget.isWarmupMode && (
                 <section
                   data-testid="openings-maia-card"
-                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
@@ -3070,9 +3083,17 @@ export default function OpeningTreePage() {
                     type="button"
                     data-testid="openings-spar-maia-btn"
                     onClick={handleStartMaiaSparring}
-                    className="mt-2 w-full rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-[#0F172A] hover:bg-[#D97706]"
+                    className={`mt-1.5 w-full rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-wide transition-colors ${
+                      sparringActive && (activeSparElo === null || maiaElo === activeSparElo)
+                        ? "border border-[#F59E0B]/45 bg-[#0F172A] text-[#FBBF24] hover:bg-[#F59E0B]/15"
+                        : "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                    }`}
                   >
-                    Spar vs. Maia {maiaElo}
+                    {sparringActive && activeSparElo !== null && maiaElo !== activeSparElo
+                      ? `Switch to Maia ${maiaElo}`
+                      : sparringActive
+                        ? `New Spar (Maia ${maiaElo})`
+                        : `Spar vs. Maia ${maiaElo}`}
                   </button>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
@@ -3097,10 +3118,10 @@ export default function OpeningTreePage() {
               {openingsViewMode === "tree" && !activeTarget.isWarmupMode && (
                 <section
                   data-testid="openings-gold-gate-card"
-                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs"
+                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
                 >
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
-                  <ul className="mt-1.5 space-y-1 border-t border-[#334155] pt-1.5 text-xs tabular-nums text-[#E2E8F0]">
+                  <ul className="mt-1.5 space-y-0.5 border-t border-[#334155] pt-1.5 text-[11px] leading-snug tabular-nums text-[#E2E8F0]">
                     <li>Lock Level: Gate {activeTarget.gate ?? 1}{(activeTarget.gate ?? 1) >= 3 ? "+" : ""}</li>
                     <li className={(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "text-emerald-300" : "text-[#FBBF24]"}>
                       {(activeTargetSm2Node?.masteryPct ?? 0) >= GOLD_MASTERY_THRESHOLD ? "✓" : "○"} Drill accuracy ≥ {GOLD_MASTERY_THRESHOLD}% (Current: {activeTargetSm2Node?.masteryPct ?? 0}%)
@@ -3109,7 +3130,7 @@ export default function OpeningTreePage() {
                       {(activeTarget.verifiedCleanGames ?? 0) >= 1 ? "✓" : "○"} Verified clean game ≥ 1 ({activeTarget.verifiedCleanGames ?? 0} played clean)
                     </li>
                   </ul>
-                  <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+                  <p className="mt-1 text-[10.5px] leading-snug text-[#94A3B8]">
                     Play a game in this line without opening blunders to unlock the next gate.
                   </p>
                 </section>
