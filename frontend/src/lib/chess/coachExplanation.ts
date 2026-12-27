@@ -355,6 +355,32 @@ export function detectPositionFeature(params: {
   return { kind: "tactical_threat", evalSwingPawns, allowsMate };
 }
 
+function mapFamilyToFeatureKind(family?: string): MistakeFeatureKind | null {
+  if (!family) return null;
+  const normalized = family.trim().toLowerCase();
+  if (normalized === "hanging_material") return "hanging_piece";
+  if (normalized === "king_safety") return "king_safety";
+  if (normalized === "back_rank") return "back_rank";
+  if (
+    normalized === "opening_time_loss" ||
+    normalized === "opening_deviation" ||
+    normalized === "opening_prep" ||
+    normalized === "positional_drift"
+  ) {
+    return "center_tension";
+  }
+  if (
+    normalized === "calculation_collapse" ||
+    normalized === "one_move_tactical" ||
+    normalized === "missed_opponent_threat" ||
+    normalized === "tactical_oversight" ||
+    normalized === "hope_chess"
+  ) {
+    return "tactical_threat";
+  }
+  return null;
+}
+
 export function formatMistakeDiagnosis({
   sideToMove,
   playedMove,
@@ -363,6 +389,7 @@ export function formatMistakeDiagnosis({
   evalTransition,
   motif,
   cognitiveCause,
+  family,
 }: {
   sideToMove: ChessSide;
   playedMove: string;
@@ -374,6 +401,7 @@ export function formatMistakeDiagnosis({
   motif?: string;
   cognitiveCause?: string;
   severity?: string;
+  family?: string;
 }): string {
   const move = stripMoveAnnotations(playedMove) || "That move";
   const feature = detectPositionFeature({
@@ -385,6 +413,7 @@ export function formatMistakeDiagnosis({
     motif,
     cognitiveCause,
   });
+  const effectiveKind = mapFamilyToFeatureKind(family) ?? feature.kind;
 
   const swing = feature.allowsMate
     ? " (mate threat)"
@@ -392,7 +421,7 @@ export function formatMistakeDiagnosis({
       ? ` (~${feature.evalSwingPawns.toFixed(1)} pawn swing)`
       : "";
 
-  switch (feature.kind) {
+  switch (effectiveKind) {
     case "back_rank":
       return `${move} leaves your back rank exposed to a forcing check or mate threat${swing}. Look for a defensive move or escape square before playing elsewhere.`;
     case "hanging_piece":

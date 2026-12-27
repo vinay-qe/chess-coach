@@ -1413,7 +1413,7 @@ function MistakeQueueContent() {
               <VyuhamCard className="p-3 sm:p-3.5">
                 <div
                   data-testid="mistakes-board-wrap"
-                  className="mx-auto aspect-square w-full max-w-[min(520px,calc(100dvh-248px))]"
+                  className="mx-auto aspect-square w-full max-w-[min(540px,calc(100dvh-206px))]"
                 >
                   <ChessgroundBoard
                     key={`endurance:${activeEndurancePuzzle.id}`}
@@ -1428,20 +1428,6 @@ function MistakeQueueContent() {
                     syncToken={syncToken}
                     onMove={handleMove}
                   />
-                </div>
-                <div className="mx-auto mt-2.5 grid w-full max-w-[min(520px,calc(100dvh-248px))] grid-cols-2 gap-2">
-                  <SlateButton onClick={() => resetEndurancePuzzle()}>
-                    Reset 90s Clock
-                  </SlateButton>
-                  <GoldButton
-                    onClick={() =>
-                      resetEndurancePuzzle(
-                        (enduranceIdx + 1) % endurancePuzzles.length,
-                      )
-                    }
-                  >
-                    Next Puzzle →
-                  </GoldButton>
                 </div>
               </VyuhamCard>
 
@@ -1459,18 +1445,32 @@ function MistakeQueueContent() {
                   cctEval={enduranceCctEval}
                   metrics={enduranceMetrics}
                   manualUnlocked={enduranceManualUnlock}
+                  hideClock
                   onManualUnlock={() => setEnduranceManualUnlock(true)}
                   onToggleCheck={(san) => {
-                    const next = enduranceCctChecks.includes(san)
+                    const removing = enduranceCctChecks.includes(san);
+                    const nextChecks = removing
                       ? enduranceCctChecks.filter((x) => x !== san)
                       : [...enduranceCctChecks, san];
-                    setEnduranceCctChecks(next);
+                    const isSharedCapture =
+                      activeEndurancePuzzle.cct.captureCandidates.includes(san);
+                    const nextCaptures = isSharedCapture
+                      ? removing
+                        ? enduranceCctCaptures.filter((x) => x !== san)
+                        : enduranceCctCaptures.includes(san)
+                          ? enduranceCctCaptures
+                          : [...enduranceCctCaptures, san]
+                      : enduranceCctCaptures;
+                    setEnduranceCctChecks(nextChecks);
+                    if (isSharedCapture) {
+                      setEnduranceCctCaptures(nextCaptures);
+                    }
                     if (
                       enduranceCctUnlockedSec === null &&
                       evaluateCctSelection(
                         activeEndurancePuzzle.cct,
-                        next,
-                        enduranceCctCaptures,
+                        nextChecks,
+                        nextCaptures,
                         enduranceThreatScanned,
                       ).unlocked
                     ) {
@@ -1480,16 +1480,29 @@ function MistakeQueueContent() {
                     }
                   }}
                   onToggleCapture={(san) => {
-                    const next = enduranceCctCaptures.includes(san)
+                    const removing = enduranceCctCaptures.includes(san);
+                    const nextCaptures = removing
                       ? enduranceCctCaptures.filter((x) => x !== san)
                       : [...enduranceCctCaptures, san];
-                    setEnduranceCctCaptures(next);
+                    const isSharedCheck =
+                      activeEndurancePuzzle.cct.checkCandidates.includes(san);
+                    const nextChecks = isSharedCheck
+                      ? removing
+                        ? enduranceCctChecks.filter((x) => x !== san)
+                        : enduranceCctChecks.includes(san)
+                          ? enduranceCctChecks
+                          : [...enduranceCctChecks, san]
+                      : enduranceCctChecks;
+                    setEnduranceCctCaptures(nextCaptures);
+                    if (isSharedCheck) {
+                      setEnduranceCctChecks(nextChecks);
+                    }
                     if (
                       enduranceCctUnlockedSec === null &&
                       evaluateCctSelection(
                         activeEndurancePuzzle.cct,
-                        enduranceCctChecks,
-                        next,
+                        nextChecks,
+                        nextCaptures,
                         enduranceThreatScanned,
                       ).unlocked
                     ) {
@@ -1703,12 +1716,12 @@ function MistakeQueueContent() {
                     : "min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
                 }
               >
-                <VyuhamCard className="p-3.5 sm:p-4">
+                <VyuhamCard className={activeLayout === "focus" ? "p-2.5 sm:p-3" : "p-3 sm:p-3.5"}>
                   <div
                     data-testid="mistakes-board-wrap"
                     className={
                       activeLayout === "focus"
-                        ? "mx-auto w-full max-w-[520px] xl:max-w-[500px]"
+                        ? "mx-auto aspect-square w-full max-w-[476px] xl:max-h-[calc(100dvh-256px)] xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
                         : "mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
                     }
                   >
@@ -1735,7 +1748,13 @@ function MistakeQueueContent() {
                   </div>
 
                 {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
-                <div className="mx-auto mt-2.5 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                <div
+                  className={
+                    activeLayout === "focus"
+                      ? "mx-auto mt-2 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
+                      : "mx-auto mt-2 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
+                  }
+                >
                   <div className="flex items-center gap-1.5">
                     <button
                       id="avd-overlay-toggle"
@@ -1838,7 +1857,7 @@ function MistakeQueueContent() {
               className={
                 activeLayout === "focus"
                   ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1"
-                  : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
+                  : "min-w-0 space-y-1.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
               }
             >
               {/* Compact Inspect Source Blunder toggle in Threat Lab Focus mode */}
@@ -1874,7 +1893,7 @@ function MistakeQueueContent() {
               {/* Active Error Summary Card (expanded in Queue mode, collapsible in Threat Lab Focus mode) */}
               {current && (activeLayout === "queue" || inspectSourceBlunder) && (
               <>
-              <VyuhamCard className="p-3 sm:p-3.5">
+              <VyuhamCard className="p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[#F8FAFC]">
                     Active Error
@@ -1896,7 +1915,7 @@ function MistakeQueueContent() {
                   </StatusPill>
                 </div>
 
-                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-1.5 text-xs">
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1 text-xs">
                   <span className="font-mono text-sm font-bold text-[#F8FAFC]">
                     {formatFigurineSan((activeBoardItem ?? current).playedSan)}
                   </span>
@@ -1930,7 +1949,7 @@ function MistakeQueueContent() {
                   )}
                 </div>
 
-                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
                   <span className="truncate font-semibold text-[#FBBF24]">
                     {(activeBoardItem ?? current).eco} · {(activeBoardItem ?? current).opening}
                   </span>
@@ -1940,7 +1959,7 @@ function MistakeQueueContent() {
                 </div>
 
                 {activeClassification && (
-                  <div className="mt-2 space-y-1 border-t border-[#334155]/80 pt-1.5">
+                  <div className="mt-1.5 space-y-1 border-t border-[#334155]/80 pt-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                       <span
                         data-testid="active-mistake-family"
@@ -1978,13 +1997,13 @@ function MistakeQueueContent() {
                 role="status"
                 aria-live="polite"
                 data-testid="socratic-diagnosis-card"
-                className={`rounded-2xl border p-3 text-xs leading-relaxed ${
+                className={`rounded-2xl border p-2.5 text-xs leading-snug ${
                   status === "solved"
                     ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
                     : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
                 }`}
               >
-                <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                   {status === "solved"
                     ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : (activeBoardItem ?? current).bestSan)}`
                     : "Socratic Diagnosis · Why It Failed"}
@@ -2038,6 +2057,7 @@ function MistakeQueueContent() {
                       motif: (activeBoardItem ?? current).tacticalMotif,
                       cognitiveCause: (activeBoardItem ?? current).cognitiveCause,
                       severity: (activeBoardItem ?? current).severity,
+                      family: activeClassification?.mistakeFamily,
                     })}
                   </p>
                 )}
@@ -2047,7 +2067,7 @@ function MistakeQueueContent() {
                   (activeBoardItem ?? current).topLinesSan!.length > 0 && (
                     <div
                       data-testid="mistake-top-lines"
-                      className="mt-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-3 py-2 text-[11px] text-[#CBD5E1]"
+                      className="mt-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-2.5 py-1.5 text-[11px] text-[#CBD5E1]"
                     >
                       <span className="font-semibold text-[#FBBF24]">
                         Top Lines:{" "}
@@ -2073,7 +2093,7 @@ function MistakeQueueContent() {
                     setHighlightedThreatSqs([]);
                     navigateMistakesMode({ mode: "quick", view: null });
                   }}
-                  className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                  className={`rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "quick"
                       ? "bg-[#334155] text-[#F8FAFC]"
                       : "text-[#CBD5E1] hover:text-[#F8FAFC]"
@@ -2091,7 +2111,7 @@ function MistakeQueueContent() {
                     setHighlightedThreatSqs([]);
                     navigateMistakesMode({ mode: "threat-lab", view: null });
                   }}
-                  className={`rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                  className={`rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "threat-lab"
                       ? "bg-[#F59E0B] font-bold text-[#0F172A]"
                       : "text-[#FBBF24] hover:bg-[#1E293B]"
@@ -2108,7 +2128,7 @@ function MistakeQueueContent() {
                     resetEndurancePuzzle();
                     navigateMistakesMode({ mode: "endurance", view: null });
                   }}
-                  className={`whitespace-nowrap rounded-lg py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                  className={`whitespace-nowrap rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     labMode === "endurance"
                       ? "bg-[#F59E0B] font-bold text-[#0F172A]"
                       : "text-[#FBBF24] hover:bg-[#1E293B]"
@@ -2152,10 +2172,14 @@ function MistakeQueueContent() {
 
               {/* Compact 1-Line Blunder DNA Context Pill + Deficit Drawer Trigger (Queue only) */}
               {activeLayout === "queue" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-[11px]">
+              <div
+                data-testid="mistakes-dna-footer"
+                title="Most frequent blunder family across your entire queue"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-[11px]"
+              >
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate font-semibold text-[#CBD5E1]">
-                    DNA:{" "}
+                    Top DNA Leak:{" "}
                     <span className="text-[#F8FAFC]">
                       {blunderDna.topFamilies[0]?.label ?? "No blunders logged"}
                     </span>
@@ -2214,9 +2238,6 @@ function MistakeQueueContent() {
                     <h1 className="truncate text-xs font-bold text-[#F8FAFC]">
                       Queue Controller
                     </h1>
-                    <span className="shrink-0 rounded-full bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#94A3B8]">
-                      {items.length}
-                    </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {activeLayout === "focus" && (

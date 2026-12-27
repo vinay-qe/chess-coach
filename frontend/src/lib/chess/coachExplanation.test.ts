@@ -123,6 +123,16 @@ test("detectPositionFeature and diagnosis identify hanging piece, king safety, b
     evalTransition: "+0.2 → +1.6",
   });
   assert.match(tacticalDiagnosis, /sharp tactical threat/i);
+
+  // 6. Classified family overrides generic fallback to prevent badge/prose contradiction
+  const alignedDiagnosis = formatMistakeDiagnosis({
+    sideToMove: "white",
+    playedMove: "Qf3??",
+    evalTransition: "+0.4 → -3.1",
+    family: "hanging_material",
+  });
+  assert.match(alignedDiagnosis, /vulnerable to a direct capture/i);
+  assert.doesNotMatch(alignedDiagnosis, /sharp tactical threat/i);
 });
 
 test("isRedundantEngineComment flags boilerplate engine comments and preserves human notes", () => {

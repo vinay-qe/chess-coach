@@ -28,6 +28,7 @@ interface DeepCalculationEnduranceCardProps {
   onNext: () => void;
   manualUnlocked?: boolean;
   onManualUnlock?: () => void;
+  hideClock?: boolean;
 }
 
 export function DeepCalculationEnduranceCard({
@@ -50,6 +51,7 @@ export function DeepCalculationEnduranceCard({
   onNext,
   manualUnlocked = false,
   onManualUnlock,
+  hideClock = false,
 }: DeepCalculationEnduranceCardProps) {
   const clockPct = Math.max(
     0,
@@ -97,19 +99,21 @@ export function DeepCalculationEnduranceCard({
         </div>
 
         <div className="shrink-0 text-right">
-          <div
-            data-testid="endurance-clock"
-            className={`rounded-lg border px-2 py-1 font-mono text-sm font-bold tabular-nums ${
-              status === "solved"
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                : status === "timeout" || lowTime
-                  ? "border-rose-500/50 bg-rose-500/20 text-rose-200"
-                  : "border-[#F59E0B]/50 bg-[#0F172A] text-[#FBBF24]"
-            }`}
-          >
-            {formatCountdownClock(secondsLeft)}
-          </div>
-          <p className="mt-0.5 text-[9px] tabular-nums text-[#94A3B8]">
+          {!hideClock && (
+            <div
+              data-testid="endurance-clock"
+              className={`rounded-lg border px-2 py-1 font-mono text-sm font-bold tabular-nums ${
+                status === "solved"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : status === "timeout" || lowTime
+                    ? "border-rose-500/50 bg-rose-500/20 text-rose-200"
+                    : "border-[#F59E0B]/50 bg-[#0F172A] text-[#FBBF24]"
+              }`}
+            >
+              {formatCountdownClock(secondsLeft)}
+            </div>
+          )}
+          <p className={`${hideClock ? "" : "mt-0.5 "}text-[9px] tabular-nums text-[#94A3B8]`}>
             Ply {Math.min(plyIndex, puzzle.totalPlies)}/{puzzle.totalPlies}
           </p>
         </div>

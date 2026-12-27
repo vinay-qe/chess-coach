@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyOcrCandidateFix,
   parseOcrScoresheetResponse,
   sanitizeOcrMoveSequence,
+  tokenizeOcrMoves,
+  validateAndRepairOcrTokens,
 } from "./scoresheetOcr.ts";
 
 test("sanitizeOcrMoveSequence parses clean moves, strips fences/headers, and normalizes castling zeros", () => {
@@ -57,6 +60,9 @@ test("parseOcrScoresheetResponse parses fenced JSON metadata, half-point draw, a
   assert.equal(parsed.event, "Autumn Open Rd 2");
   assert.equal(parsed.validPgn, "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6");
   assert.equal(parsed.flaggedToken, null);
+  assert.equal(parsed.review.redCount, 0);
+  assert.equal(parsed.review.amberCount, 1);
+  assert.equal(parsed.review.greenCount, 7);
 });
 
 test("parseOcrScoresheetResponse falls back to PGN headers and strips placeholder names", () => {
@@ -85,4 +91,64 @@ Black: Unknown
   assert.equal(parsed.black, null);
   assert.equal(parsed.result, "0-1");
   assert.equal(parsed.validPgn, "1. e4 c5 2. Nf3 d6 3. d4 cxd4");
+});
+
+test("validateAndRepairOcrTokens marks clean sequence all Green", () => {
+  const state = validateAndRepairOcrTokens(tokenizeOcrMoves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"));
+  assert.equal(state.greenCount, 6);
+  assert.equal(state.amberCount, 0);
+  assert.equal(state.redCount, 0);
+  assert.equal(state.firstIssueIndex, null);
+  assert.deepEqual(state.remainingRawTokens, []);
+});
+
+test("validateAndRepairOcrTokens auto-repairs Amber shorthands (dc -> dxc5, 0-0 -> O-O) and ambiguous Nd7", () => {
+  // dc shorthand -> dxc5
+  const capState = validateAndRepairOcrTokens(tokenizeOcrMoves("1. d4 c5 2. dc e6"));
+  assert.equal(capState.plies[2].status, "amber");
+  assert.equal(capState.plies[2].san, "dxc5");
+  assert.deepEqual(capState.plies[2].candidates, ["dxc5"]);
+  assert.equal(capState.plies[3].status, "green");
+  assert.equal(capState.redCount, 0);
+
+  // Castling 0-0 -> O-O auto-repair
+  const castleState = validateAndRepairOcrTokens(
+    tokenizeOcrMoves("1. e4 e5 2. Nf3 Nc6 3. d4 Nf6 4. Nc3 Bb4 5. Bd3 d6 6. 0-0 0-0"),
+  );
+  assert.equal(castleState.plies[10].status, "amber");
+  assert.equal(castleState.plies[10].san, "O-O");
+  assert.equal(castleState.plies[11].status, "amber");
+  assert.equal(castleState.plies[11].san, "O-O");
+  assert.equal(castleState.redCount, 0);
+
+  // True two-knight ambiguity: both f8 and f6 knights can reach d7
+  const nd7Ambig = validateAndRepairOcrTokens(
+    tokenizeOcrMoves("1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 c6 5. e3 Nbd7 6. Bd3 Be7 7. O-O O-O 8. b3 Re8 9. Bb2 Nf8 10. e4 Nd7"),
+  );
+  assert.equal(nd7Ambig.plies[19].status, "amber");
+  assert.ok(nd7Ambig.plies[19].candidates.length >= 2);
+  assert.equal(nd7Ambig.redCount, 0);
+});
+
+test("validateAndRepairOcrTokens flags illegal Rd7 as Red with Nd7 ranked #1 and cascades on tap", () => {
+  const tokens = tokenizeOcrMoves(
+    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Rd7 5. Nf3 Ngf6 6. Bd3 Nxe4 7. Bxe4 Nf6 8. Bd3 Bg4 9. 0-0",
+  );
+  const state = validateAndRepairOcrTokens(tokens);
+  assert.equal(state.redCount, 1);
+  assert.equal(state.firstIssueIndex, 7);
+  const redPly = state.plies[7];
+  assert.equal(redPly.status, "red");
+  assert.equal(redPly.rawToken, "Rd7");
+  assert.equal(redPly.candidates[0], "Nd7");
+  assert.equal(state.remainingRawTokens.length, 9);
+
+  const fixed = applyOcrCandidateFix(state, 7, redPly.candidates[0]);
+  assert.equal(fixed.redCount, 0);
+  assert.equal(fixed.amberCount, 1);
+  assert.equal(fixed.greenCount, 16);
+  assert.equal(fixed.validSanMoves.length, 17);
+  assert.equal(fixed.plies[7].san, "Nd7");
+  assert.equal(fixed.plies[16].san, "O-O");
+  assert.equal(fixed.plies[16].status, "amber");
 });

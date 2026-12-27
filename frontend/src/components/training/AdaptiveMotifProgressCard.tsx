@@ -42,7 +42,7 @@ export function AdaptiveMotifProgressCard({
 
   return (
     <div data-testid="adaptive-motif-progress-card" className="min-w-0">
-      <VyuhamCard className="min-w-0 p-3">
+      <VyuhamCard className="min-w-0 p-2.5">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <h3
             data-testid="adaptive-motif-header"
@@ -91,7 +91,7 @@ export function AdaptiveMotifProgressCard({
 
         <div
           data-testid="adaptive-motif-chips"
-          className="mt-2 grid min-w-0 grid-cols-4 gap-1.5"
+          className="mt-1.5 grid min-w-0 grid-cols-4 gap-1.5"
         >
           {plan.slots.map((slot) => {
             const isActive = slot.slotNumber === activeSlotNumber;

@@ -1,14 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Chess } from "chess.js";
 import { loadByokSettings } from "@/lib/aow/byokStorage";
 import { apiFetch } from "@/lib/api/client";
 import {
+  applyOcrCandidateFix,
   extractScoresheetMovesWithByok,
   fileToCompressedDataUrl,
+  tokenizeOcrMoves,
+  validateAndRepairOcrTokens,
+  type OcrReviewState,
 } from "@/lib/chess/scoresheetOcr";
 import {
   loadSavedWorkbenchGames,
@@ -31,6 +35,32 @@ interface ImportScanModalProps {
 
 type ModalTab = "otb" | "pgn";
 
+function buildOcrSummaryText(
+  review: OcrReviewState,
+  metaSuffix: string,
+): { tone: "ok" | "warn"; text: string } {
+  const total = review.plies.length;
+  if (review.redCount > 0) {
+    const firstRed = review.plies.find((p) => p.status === "red");
+    const waiting = review.remainingRawTokens.length;
+    const waitText = waiting > 0 ? ` · ${waiting} pending cascade check` : "";
+    return {
+      tone: "warn",
+      text: `${review.greenCount} verified · ${review.amberCount} auto-repaired · 1 illegal ("${firstRed?.rawToken}")${waitText}${metaSuffix}. Tap a legal fix chip below.`,
+    };
+  }
+  if (review.amberCount > 0) {
+    return {
+      tone: "ok",
+      text: `✓ ${total} legal moves (${review.greenCount} exact, ${review.amberCount} auto-repaired)${metaSuffix} — tap amber chips to confirm or open in Studio.`,
+    };
+  }
+  return {
+    tone: "ok",
+    text: `✓ All ${review.greenCount} moves verified legal${metaSuffix} — ready for Studio.`,
+  };
+}
+
 export function ImportScanModal({
   open,
   onClose,
@@ -39,13 +69,22 @@ export function ImportScanModal({
 }: ImportScanModalProps) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fixPanelRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<ModalTab>("otb");
   const [eventTitle, setEventTitle] = useState("");
-  const [federation, setFederation] = useState<"CFC" | "FIDE">("CFC");
   const [whiteName, setWhiteName] = useState(defaultPlayerName);
   const [blackName, setBlackName] = useState("");
   const [result, setResult] = useState<"1-0" | "0-1" | "1/2-1/2" | "*">("*");
   const [movesText, setMovesText] = useState("");
+  const [showRawEditor, setShowRawEditor] = useState(false);
+  const [ocrReview, setOcrReview] = useState<OcrReviewState | null>(null);
+  const [selectedReviewPly, setSelectedReviewPly] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (selectedReviewPly !== null) {
+      fixPanelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [selectedReviewPly, ocrReview]);
   const [rawPgnOrFen, setRawPgnOrFen] = useState("");
   const [stagedPhoto, setStagedPhoto] = useState<{
     id: string;
@@ -70,6 +109,8 @@ export function ImportScanModal({
     if (!file) return;
     setError(null);
     setOcrNotice(null);
+    setOcrReview(null);
+    setSelectedReviewPly(null);
     try {
       const meta = await stageOtbPhotoBlob(file);
       const previewUrl = URL.createObjectURL(file);
@@ -89,6 +130,48 @@ export function ImportScanModal({
       setError("Could not stage scoresheet photo locally.");
     }
     e.target.value = "";
+  }
+
+  function focusNextIssue(review: OcrReviewState) {
+    const firstRed = review.plies.find((p) => p.status === "red");
+    const firstAmbigAmber = review.plies.find(
+      (p) => p.status === "amber" && p.candidates.length > 1,
+    );
+    const firstAmber = review.plies.find((p) => p.status === "amber");
+    setSelectedReviewPly(
+      firstRed?.plyIndex ??
+        firstAmbigAmber?.plyIndex ??
+        firstAmber?.plyIndex ??
+        null,
+    );
+  }
+
+  function handlePickCandidate(plyIndex: number, chosenSan: string) {
+    if (!ocrReview) return;
+    setError(null);
+    const next = applyOcrCandidateFix(ocrReview, plyIndex, chosenSan);
+    setOcrReview(next);
+    setMovesText(next.validPgn);
+    focusNextIssue(next);
+    const summary = buildOcrSummaryText(next, "");
+    setOcrNotice(summary);
+  }
+
+  function handleValidateRawMoves() {
+    setError(null);
+    const tokens = tokenizeOcrMoves(movesText);
+    if (tokens.length === 0) {
+      setOcrReview(null);
+      setSelectedReviewPly(null);
+      return;
+    }
+    const review = validateAndRepairOcrTokens(tokens);
+    setOcrReview(review);
+    if (review.redCount === 0) {
+      setMovesText(review.validPgn);
+    }
+    focusNextIssue(review);
+    setOcrNotice(buildOcrSummaryText(review, ""));
   }
 
   async function handleAutoReadOcr() {
@@ -126,25 +209,24 @@ export function ImportScanModal({
         populated.push(`Event: ${res.event}`);
       }
       const metaSuffix = populated.length > 0 ? ` (${populated.join(" · ")})` : "";
-      if (res.validPgn) {
-        setMovesText(res.validPgn);
-        setOcrNotice({
-          tone: res.flaggedToken ? "warn" : "ok",
-          text: res.flaggedToken
-            ? `Read ${res.validSanMoves.length} legal moves${metaSuffix} — stopped at unclear token "${res.flaggedToken}". Review & finish below.`
-            : `✓ Read ${res.validSanMoves.length} legal moves${metaSuffix} — review & edit below.`,
-        });
+      if (res.review.plies.length > 0) {
+        setOcrReview(res.review);
+        setMovesText(res.review.validPgn);
+        focusNextIssue(res.review);
+        setOcrNotice(buildOcrSummaryText(res.review, metaSuffix));
       } else if (populated.length > 0) {
+        setOcrReview(null);
+        setSelectedReviewPly(null);
         setOcrNotice({
           tone: "warn",
           text: `Read header details${metaSuffix}, but no readable SAN moves were verified. Open Photo in Studio → to enter moves on the board.`,
         });
       } else {
+        setOcrReview(null);
+        setSelectedReviewPly(null);
         setOcrNotice({
           tone: "warn",
-          text: res.flaggedToken
-            ? `Could not verify move "${res.flaggedToken}" from the photo. Open Photo in Studio → to enter moves directly on the board.`
-            : "No readable SAN moves detected in the photo. Open Photo in Studio → to enter moves on the board.",
+          text: "No readable SAN moves detected in the photo. Open Photo in Studio → to enter moves on the board.",
         });
       }
     } catch (err) {
@@ -164,18 +246,30 @@ export function ImportScanModal({
     e.preventDefault();
     setError(null);
 
+    if (tab === "otb" && ocrReview && ocrReview.redCount > 0) {
+      setError(
+        "Fix the highlighted red move by tapping a legal suggestion chip above (or edit raw SAN).",
+      );
+      return;
+    }
+
     const resolvedWhite = whiteName.trim() || defaultPlayerName || "White";
     const resolvedBlack = blackName.trim() || "Opponent";
     const resolvedEvent = eventTitle.trim() || "OTB Tournament";
     const todayIso = new Date().toISOString().slice(0, 10);
     const pgnDate = todayIso.replace(/-/g, ".");
-    const headersOnlyPgn = `[Event "${resolvedEvent} (${federation})"]\n[Date "${pgnDate}"]\n[White "${resolvedWhite}"]\n[Black "${resolvedBlack}"]\n[Result "${result}"]`;
+    const headersOnlyPgn = `[Event "${resolvedEvent}"]\n[Date "${pgnDate}"]\n[White "${resolvedWhite}"]\n[Black "${resolvedBlack}"]\n[Result "${result}"]`;
 
     // Photo-only handoff: let the user open their scoresheet photo right inside Analysis Studio
-    if (tab === "otb" && stagedPhoto && !movesText.trim()) {
+    if (
+      tab === "otb" &&
+      stagedPhoto &&
+      !movesText.trim() &&
+      !(ocrReview && ocrReview.plies.length > 0)
+    ) {
       setStudioHandoff({
         pgn: `${headersOnlyPgn}\n\n${result}`,
-        title: `${resolvedEvent} (${federation})`,
+        title: resolvedEvent,
         white: resolvedWhite,
         black: resolvedBlack,
         result,
@@ -197,7 +291,7 @@ export function ImportScanModal({
     if (!payloadText || (tab === "otb" && !movesText.trim())) {
       setError(
         tab === "otb"
-          ? "Upload a scoresheet photo to open it in Studio, or enter the SAN moves below."
+          ? "Upload a scoresheet photo to open it in Studio, or click Edit raw SAN / PGN to enter moves."
           : "Paste a PGN game or a single-line FEN string.",
       );
       return;
@@ -259,7 +353,7 @@ export function ImportScanModal({
         id: savedId,
         title:
           tab === "otb"
-            ? `${resolvedEvent} (${federation})`
+            ? resolvedEvent
             : parsedHeaders.Event || "Imported Game",
         white: resolvedWhiteName,
         black: resolvedBlackName,
@@ -287,7 +381,7 @@ export function ImportScanModal({
       pgn: payloadText,
       title:
         tab === "otb"
-          ? `${resolvedEvent} (${federation})`
+          ? resolvedEvent
           : parsedHeaders.Event || "Imported Position",
       white: resolvedWhiteName,
       black: resolvedBlackName,
@@ -320,7 +414,7 @@ export function ImportScanModal({
         data-testid={inline ? "import-page-card" : "import-modal-card"}
         className={
           inline
-            ? "mx-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
+            ? "mx-auto flex max-h-[calc(100dvh-128px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
             : "flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-[#1E293B] shadow-2xl ring-1 ring-[#334155]"
         }
       >
@@ -363,7 +457,7 @@ export function ImportScanModal({
                   : "text-[#CBD5E1] hover:text-[#F8FAFC]"
               }`}
             >
-              OTB Scoresheet (CFC / FIDE)
+              OTB Scoresheet
             </button>
             <button
               type="button"
@@ -404,7 +498,7 @@ export function ImportScanModal({
                         OTB Scoresheet Photo (Saved Offline)
                       </p>
                       <p className="text-[11px] leading-snug text-[#94A3B8]">
-                        Saved locally in IndexedDB. Auto-read header &amp; SAN moves with Vision/BYOK, or open beside the board.
+                        Saved locally in IndexedDB. Auto-read header &amp; moves with Vision/BYOK, then tap only amber/red chips to verify.
                       </p>
                     </div>
                     <button
@@ -475,34 +569,17 @@ export function ImportScanModal({
                   )}
                 </div>
 
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                      Tournament &amp; Round
-                    </label>
-                    <input
-                      type="text"
-                      value={eventTitle}
-                      onChange={(e) => setEventTitle(e.target.value)}
-                      placeholder="Tournament name & round"
-                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                      Federation
-                    </label>
-                    <select
-                      value={federation}
-                      onChange={(e) =>
-                        setFederation(e.target.value as "CFC" | "FIDE")
-                      }
-                      className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                    >
-                      <option value="CFC">CFC</option>
-                      <option value="FIDE">FIDE</option>
-                    </select>
-                  </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
+                    Tournament &amp; Round
+                  </label>
+                  <input
+                    type="text"
+                    value={eventTitle}
+                    onChange={(e) => setEventTitle(e.target.value)}
+                    placeholder="Tournament name & round"
+                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                  />
                 </div>
 
                 <div className="grid gap-2.5 sm:grid-cols-3">
@@ -551,17 +628,200 @@ export function ImportScanModal({
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#E2E8F0]">
-                    Moves (SAN)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={movesText}
-                    onChange={(e) => setMovesText(e.target.value)}
-                    placeholder="Enter SAN moves from scoresheet…"
-                    className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-2.5 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
+                {/* Minimal-Input Green / Amber / Red OCR Review Flow */}
+                <div className="space-y-2 rounded-xl border border-[#334155] bg-[#0F172A]/70 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                      {ocrReview && ocrReview.plies.length > 0 ? (
+                        <>
+                          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                            ✓ {ocrReview.greenCount} Green
+                          </span>
+                          <span className="rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[#FBBF24]">
+                            ~ {ocrReview.amberCount} Amber
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 ${
+                              ocrReview.redCount > 0
+                                ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
+                                : "border-[#334155] bg-[#1E293B] text-[#64748B]"
+                            }`}
+                          >
+                            ! {ocrReview.redCount} Red
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#94A3B8]">
+                          Moves validated automatically after Auto-Read OCR.
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="otb-toggle-raw-editor-btn"
+                      onClick={() => setShowRawEditor((v) => !v)}
+                      className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#1E293B] px-2 py-1 text-[10px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      {showRawEditor ? "Hide raw SAN / PGN" : "Edit raw SAN / PGN"}
+                    </button>
+                  </div>
+
+                  {ocrReview && ocrReview.plies.length > 0 && (
+                    <div
+                      data-testid="otb-ocr-review-strip"
+                      className="space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#334155]/80 bg-[#0F172A] p-2">
+                        {ocrReview.plies.map((ply) => {
+                          const isSelected = selectedReviewPly === ply.plyIndex;
+                          const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${ply.san ?? ply.rawToken}`;
+                          const chipClass =
+                            ply.status === "green"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                              : ply.status === "amber"
+                                ? isSelected
+                                  ? "border-[#F59E0B] bg-[#F59E0B]/25 text-[#FDE68A] ring-1 ring-[#F59E0B]"
+                                  : "border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                : isSelected
+                                  ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400"
+                                  : "border-rose-500/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30";
+                          return (
+                            <button
+                              key={ply.plyIndex}
+                              type="button"
+                              disabled={ply.status === "green"}
+                              data-testid={`otb-ply-chip-${ply.plyIndex}`}
+                              data-status={ply.status}
+                              title={ply.repairReason ?? `Verified legal (${ply.rawToken})`}
+                              onClick={() =>
+                                setSelectedReviewPly(
+                                  isSelected ? null : ply.plyIndex,
+                                )
+                              }
+                              className={`rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${chipClass} ${
+                                ply.status === "green" ? "cursor-default" : "cursor-pointer"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                        {ocrReview.remainingRawTokens.length > 0 && (
+                          <span className="ml-1 inline-flex items-center gap-1 rounded-md border border-dashed border-[#475569] bg-[#1E293B]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+                            +{ocrReview.remainingRawTokens.length} pending cascade
+                          </span>
+                        )}
+                      </div>
+
+                      {(() => {
+                        const activePly =
+                          selectedReviewPly !== null
+                            ? ocrReview.plies.find(
+                                (p) =>
+                                  p.plyIndex === selectedReviewPly &&
+                                  p.status !== "green",
+                              )
+                            : null;
+                        if (!activePly) return null;
+                        const rowPct = Math.min(
+                          90,
+                          Math.max(
+                            5,
+                            Math.round((activePly.moveNumber / Math.max(20, Math.ceil(ocrReview.rawTokens.length / 2))) * 85),
+                          ),
+                        );
+                        return (
+                          <div
+                            ref={fixPanelRef}
+                            data-testid="otb-fix-panel"
+                            className={`space-y-1.5 rounded-lg border p-2 ${
+                              activePly.status === "red"
+                                ? "border-rose-500/45 bg-rose-950/30"
+                                : "border-[#F59E0B]/45 bg-amber-950/25"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <p className="font-semibold text-[#F8FAFC]">
+                                Move {activePly.moveNumber}
+                                {activePly.color === "w" ? "." : "..."}{" "}
+                                <span className="font-mono text-[#FBBF24]">
+                                  {activePly.rawToken}
+                                </span>
+                                <span className="ml-1.5 font-normal text-[#CBD5E1]">
+                                  — {activePly.repairReason}
+                                </span>
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReviewPly(null)}
+                                className="text-[10px] font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+
+                            {stagedPhoto && (
+                              <div className="overflow-hidden rounded-md border border-[#334155] bg-[#0F172A]">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={stagedPhoto.previewUrl}
+                                  alt={`Scoresheet strip near move ${activePly.moveNumber}`}
+                                  style={{ objectPosition: `50% ${rowPct}%` }}
+                                  className="h-7 w-full object-cover opacity-90"
+                                />
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {activePly.candidates.map((cand, idx) => (
+                                <button
+                                  key={cand}
+                                  type="button"
+                                  data-testid={`otb-candidate-chip-${cand}`}
+                                  onClick={() =>
+                                    handlePickCandidate(activePly.plyIndex, cand)
+                                  }
+                                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
+                                    idx === 0
+                                      ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                                      : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
+                                  }`}
+                                >
+                                  {cand}
+                                </button>
+                              ))}
+                              <span className="text-[10px] text-[#94A3B8]">
+                                One tap re-checks remaining moves
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {showRawEditor && (
+                    <div className="space-y-1.5 pt-1">
+                      <textarea
+                        rows={3}
+                        data-testid="otb-raw-san-textarea"
+                        value={movesText}
+                        onChange={(e) => setMovesText(e.target.value)}
+                        placeholder="Enter SAN moves from scoresheet…"
+                        className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-2.5 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          data-testid="otb-validate-raw-btn"
+                          onClick={handleValidateRawMoves}
+                          className="rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                        >
+                          Validate SAN
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
@@ -595,16 +855,19 @@ export function ImportScanModal({
             >
               Cancel
             </button>
-            {tab === "otb" && stagedPhoto && !movesText.trim() && (
-              <button
-                type="button"
-                data-testid="import-save-offline-btn"
-                onClick={onClose}
-                className="min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-              >
-                Save Offline
-              </button>
-            )}
+            {tab === "otb" &&
+              stagedPhoto &&
+              !movesText.trim() &&
+              !(ocrReview && ocrReview.plies.length > 0) && (
+                <button
+                  type="button"
+                  data-testid="import-save-offline-btn"
+                  onClick={onClose}
+                  className="min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  Save Offline
+                </button>
+              )}
             <button
               type="submit"
               disabled={busy}
@@ -613,7 +876,10 @@ export function ImportScanModal({
             >
               {busy
                 ? "Validating…"
-                : tab === "otb" && stagedPhoto && !movesText.trim()
+                : tab === "otb" &&
+                    stagedPhoto &&
+                    !movesText.trim() &&
+                    !(ocrReview && ocrReview.plies.length > 0)
                   ? "Open Photo in Studio →"
                   : "Validate & Open in Studio →"}
             </button>
