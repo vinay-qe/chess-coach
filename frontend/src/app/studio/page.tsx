@@ -48,6 +48,7 @@ import {
   MaiaSparringClient,
   type MaiaEloTier,
   type MaiaMoveResult,
+  type MaiaStatus,
 } from "@/lib/chess/maiaSparring";
 import {
   classifyMoveQuality,
@@ -621,7 +622,7 @@ function StudioContent({
   handoffParam = null,
   studyParam,
   chapterParam,
-  sparParam = null,
+  sparParam: _sparParam = null,
   eloParam = null,
 }: {
   handoffParam?: string | null;
@@ -630,6 +631,7 @@ function StudioContent({
   sparParam?: string | null;
   eloParam?: string | null;
 }) {
+  void _sparParam;
   const isClient = useIsClient();
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
@@ -640,12 +642,58 @@ function StudioContent({
       ? (parsed as MaiaEloTier)
       : 1500;
   })();
-  const [studioMaiaActive, setStudioMaiaActive] = useState(sparParam === "1");
+  // Never auto-initialize Maia on study/game load; start only after explicit user click.
+  const [studioMaiaStatus, setStudioMaiaStatus] = useState<MaiaStatus>("idle");
   const [studioMaiaElo, setStudioMaiaElo] = useState<MaiaEloTier>(initialMaiaElo);
   const [studioMaiaThinking, setStudioMaiaThinking] = useState(false);
   const [studioMaiaLastInfo, setStudioMaiaLastInfo] = useState<MaiaMoveResult | null>(null);
   const [studioPlanModalOpen, setStudioPlanModalOpen] = useState(false);
   const studioMaiaRef = useRef<MaiaSparringClient | null>(null);
+  const maiaSessionGenRef = useRef(0);
+  const maiaInitInFlightRef = useRef(false);
+  const activeSfLinesRef = useRef<StockfishEvalResult["lines"]>([]);
+
+  const resetStudioMaia = useCallback(() => {
+    maiaSessionGenRef.current += 1;
+    maiaInitInFlightRef.current = false;
+    studioMaiaRef.current?.dispose();
+    studioMaiaRef.current = null;
+    setStudioMaiaStatus("idle");
+    setStudioMaiaThinking(false);
+    setStudioMaiaLastInfo(null);
+  }, []);
+
+  const startStudioMaia = useCallback(async (targetElo: MaiaEloTier) => {
+    if (maiaInitInFlightRef.current) return;
+    maiaInitInFlightRef.current = true;
+    const gen = ++maiaSessionGenRef.current;
+    setStudioMaiaStatus("loading");
+    setStudioMaiaThinking(false);
+    setStudioMaiaLastInfo(null);
+    try {
+      if (!studioMaiaRef.current) {
+        studioMaiaRef.current = new MaiaSparringClient(targetElo);
+      }
+      const result = await studioMaiaRef.current.initWithStatus(targetElo, 4500);
+      if (maiaSessionGenRef.current !== gen) return;
+      if (result.status === "ready") {
+        setStudioMaiaStatus("ready");
+      } else {
+        studioMaiaRef.current?.dispose();
+        studioMaiaRef.current = null;
+        setStudioMaiaStatus("unavailable");
+      }
+    } catch {
+      if (maiaSessionGenRef.current !== gen) return;
+      studioMaiaRef.current?.dispose();
+      studioMaiaRef.current = null;
+      setStudioMaiaStatus("unavailable");
+    } finally {
+      if (maiaSessionGenRef.current === gen) {
+        maiaInitInFlightRef.current = false;
+      }
+    }
+  }, []);
   const [directLoadInput, setDirectLoadInput] = useState("");
   const [directLoadError, setDirectLoadError] = useState<string | null>(null);
   const [directLoadDrawerOpen, setDirectLoadDrawerOpen] = useState(false);
@@ -843,6 +891,7 @@ function StudioContent({
 
   useEffect(() => {
     return () => {
+      maiaSessionGenRef.current += 1;
       studioMaiaRef.current?.dispose();
       studioMaiaRef.current = null;
     };
@@ -1189,6 +1238,7 @@ function StudioContent({
 
   useEffect(() => {
     function applyPendingHandoff(handoff: StudioHandoffPayload) {
+      resetStudioMaia();
       if (handoff.photoBlobId) {
         setOtbPhotoDismissed(false);
         setOtbPhotoIdOverride(handoff.photoBlobId);
@@ -1299,7 +1349,7 @@ function StudioContent({
       if (clearTimer !== null) window.clearTimeout(clearTimer);
       window.removeEventListener(STUDIO_HANDOFF_EVENT, loadHandoffIfPresent);
     };
-  }, [initialHandoff, showToast]);
+  }, [initialHandoff, resetStudioMaia, showToast]);
 
   useEffect(() => {
     const container = scoresheetScrollRef.current;
@@ -1581,8 +1631,13 @@ function StudioContent({
   );
 
   useEffect(() => {
-    if (!studioMaiaActive) return;
+    activeSfLinesRef.current = activeSfResult?.lines ?? [];
+  }, [activeSfResult?.lines]);
+
+  useEffect(() => {
+    if (studioMaiaStatus !== "ready" || !studioMaiaRef.current) return;
     let cancelled = false;
+    const gen = maiaSessionGenRef.current;
     try {
       const board = new Chess(currentSnap.fen);
       const turnColor: Color = board.turn() === "w" ? "white" : "black";
@@ -1590,16 +1645,12 @@ function StudioContent({
       if (board.isGameOver() || turnColor === orientation) return;
 
       const timer = window.setTimeout(async () => {
-        if (cancelled) return;
+        if (cancelled || maiaSessionGenRef.current !== gen || !studioMaiaRef.current) {
+          return;
+        }
         setStudioMaiaThinking(true);
         try {
-          if (!studioMaiaRef.current) {
-            studioMaiaRef.current = new MaiaSparringClient(studioMaiaElo);
-            await studioMaiaRef.current.init(studioMaiaElo);
-          } else if (studioMaiaRef.current.getElo() !== studioMaiaElo) {
-            await studioMaiaRef.current.init(studioMaiaElo);
-          }
-          const topLines = (activeSfResult?.lines ?? [])
+          const topLines = activeSfLinesRef.current
             .filter((l) => Boolean(l.bestMoveUci) && typeof l.score.cp === "number")
             .map((l) => ({
               uci: l.bestMoveUci!,
@@ -1609,15 +1660,23 @@ function StudioContent({
             currentSnap.fen,
             topLines,
           );
-          if (cancelled || !reply) return;
+          if (cancelled || maiaSessionGenRef.current !== gen || !reply) return;
           setStudioMaiaLastInfo(reply);
           applyMove(
             reply.from as Key,
             reply.to as Key,
             reply.promotion as "q" | "r" | "b" | "n" | undefined,
           );
+        } catch {
+          if (!cancelled && maiaSessionGenRef.current === gen) {
+            studioMaiaRef.current?.dispose();
+            studioMaiaRef.current = null;
+            setStudioMaiaStatus("unavailable");
+          }
         } finally {
-          if (!cancelled) setStudioMaiaThinking(false);
+          if (!cancelled && maiaSessionGenRef.current === gen) {
+            setStudioMaiaThinking(false);
+          }
         }
       }, 360);
 
@@ -1628,14 +1687,7 @@ function StudioContent({
     } catch {
       return;
     }
-  }, [
-    activeSfResult?.lines,
-    applyMove,
-    currentSnap.fen,
-    orientation,
-    studioMaiaActive,
-    studioMaiaElo,
-  ]);
+  }, [applyMove, currentSnap.fen, orientation, studioMaiaStatus]);
 
   function handleDirectLoad(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -1659,6 +1711,7 @@ function StudioContent({
       const next = parseTextToTimeline(
         parsed.kind === "fen" ? parsed.initialFen : directLoadInput.trim(),
       );
+      resetStudioMaia();
       setTimeline(next.timeline);
       setMeta(next.meta);
       setSourceKind("scratchpad");
@@ -1715,6 +1768,7 @@ function StudioContent({
       });
     }
 
+    resetStudioMaia();
     setTimeline(parsed.timeline);
     setMeta(parsed.meta);
     setSourceKind("scratchpad");
@@ -2190,6 +2244,7 @@ function StudioContent({
             <button
               type="button"
               onClick={() => {
+                resetStudioMaia();
                 setTimeline([{ fen: DEFAULT_POSITION }]);
                 setCurrentPly(0);
                 setMeta(DEFAULT_META);
@@ -2555,29 +2610,47 @@ function StudioContent({
             {/* Compact Maia ONNX Sparring Bar */}
             <div
               data-testid="studio-maia-bar"
+              data-maia-status={studioMaiaStatus}
               className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1 text-[10px]"
             >
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   data-testid="studio-spar-maia-btn"
-                  aria-pressed={studioMaiaActive}
-                  onClick={() => setStudioMaiaActive((v) => !v)}
-                  className={`rounded-md px-2 py-0.5 font-bold transition-colors ${
-                    studioMaiaActive
+                  aria-pressed={studioMaiaStatus === "ready"}
+                  disabled={studioMaiaStatus === "loading"}
+                  onClick={() => {
+                    if (studioMaiaStatus === "ready") {
+                      resetStudioMaia();
+                    } else {
+                      void startStudioMaia(studioMaiaElo);
+                    }
+                  }}
+                  className={`rounded-md px-2 py-0.5 font-bold transition-colors disabled:opacity-60 ${
+                    studioMaiaStatus === "ready"
                       ? "bg-[#F59E0B] text-[#0F172A]"
                       : "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
                   }`}
                 >
-                  {studioMaiaActive ? "Sparring Maia" : "Spar vs. Maia"}
+                  {studioMaiaStatus === "ready"
+                    ? "Sparring Maia"
+                    : studioMaiaStatus === "loading"
+                      ? "Loading Maia…"
+                      : "Spar vs. Maia"}
                 </button>
                 <div className="inline-flex rounded-md border border-[#334155] bg-[#1E293B] p-0.5 font-mono font-bold tabular-nums">
                   {MAIA_ELO_TIERS.map((tier) => (
                     <button
                       key={tier}
                       type="button"
-                      onClick={() => setStudioMaiaElo(tier)}
-                      className={`rounded px-1.5 py-px transition-colors ${
+                      disabled={studioMaiaStatus === "loading"}
+                      onClick={() => {
+                        setStudioMaiaElo(tier);
+                        if (studioMaiaStatus === "ready" && tier !== studioMaiaElo) {
+                          void startStudioMaia(tier);
+                        }
+                      }}
+                      className={`rounded px-1.5 py-px transition-colors disabled:opacity-60 ${
                         studioMaiaElo === tier
                           ? "bg-[#F59E0B] text-[#0F172A]"
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -2588,15 +2661,38 @@ function StudioContent({
                   ))}
                 </div>
               </div>
-              <span className="truncate font-mono text-[#CBD5E1]">
-                {studioMaiaActive
-                  ? studioMaiaThinking
-                    ? `Maia ${studioMaiaElo} thinking…`
-                    : studioMaiaLastInfo
-                      ? `Maia: ${studioMaiaLastInfo.san}`
-                      : "Your move"
-                  : "Top Lines assist ready"}
-              </span>
+              <div
+                data-testid="studio-maia-status"
+                className="flex min-w-0 items-center gap-1.5 font-mono text-[#CBD5E1]"
+              >
+                {studioMaiaStatus === "unavailable" ? (
+                  <>
+                    <span className="truncate text-[#FBBF24]">
+                      Maia unavailable — continuing with Top Lines
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="studio-maia-retry-btn"
+                      onClick={() => void startStudioMaia(studioMaiaElo)}
+                      className="shrink-0 rounded border border-[#F59E0B]/50 bg-[#1E293B] px-1.5 py-px font-sans text-[10px] font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                    >
+                      Retry
+                    </button>
+                  </>
+                ) : (
+                  <span className="truncate">
+                    {studioMaiaStatus === "loading"
+                      ? `Loading Maia ${studioMaiaElo}…`
+                      : studioMaiaStatus === "ready"
+                        ? studioMaiaThinking
+                          ? `Maia ${studioMaiaElo} thinking…`
+                          : studioMaiaLastInfo
+                            ? `Maia: ${studioMaiaLastInfo.san}`
+                            : "Your move"
+                        : "Top Lines assist ready"}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-1 flex-col justify-center">
@@ -2853,6 +2949,7 @@ function StudioContent({
                         id="studio-reset-btn"
                         type="button"
                         onClick={() => {
+                          resetStudioMaia();
                           setTimeline([{ fen: DEFAULT_POSITION }]);
                           setCurrentPly(0);
                           setMeta(DEFAULT_META);
@@ -3923,6 +4020,7 @@ function StudioContent({
                 onLoadDrillFen={(fen, title, side) => {
                   try {
                     const next = parseTextToTimeline(fen);
+                    resetStudioMaia();
                     setTimeline(next.timeline);
                     setMeta({ ...next.meta, title });
                     setOrientation(side);

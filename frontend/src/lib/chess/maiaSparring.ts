@@ -217,6 +217,49 @@ export function selectCalibratedMaiaMove(
   };
 }
 
+export type MaiaStatus = "idle" | "loading" | "ready" | "unavailable";
+
+export interface MaiaInitResult {
+  ok: boolean;
+  status: "ready" | "unavailable";
+  mode: "onnx" | "fallback";
+  elo: MaiaEloTier;
+  reason?: string;
+}
+
+export function resolveMaiaInitTransition(
+  res: Record<string, unknown> | null,
+  elo: MaiaEloTier,
+): MaiaInitResult {
+  if (!res) {
+    return {
+      ok: false,
+      status: "unavailable",
+      mode: "fallback",
+      elo,
+      reason: "init-timeout",
+    };
+  }
+  if (res.ok === false || res.assetReady === false) {
+    return {
+      ok: false,
+      status: "unavailable",
+      mode: "fallback",
+      elo,
+      reason:
+        typeof res.reason === "string" && res.reason.trim().length > 0
+          ? res.reason
+          : "model-unavailable",
+    };
+  }
+  return {
+    ok: true,
+    status: "ready",
+    mode: res.mode === "onnx" ? "onnx" : "fallback",
+    elo,
+  };
+}
+
 export class MaiaSparringClient {
   private worker: Worker | null = null;
   private elo: MaiaEloTier = 1500;
@@ -236,6 +279,83 @@ export class MaiaSparringClient {
     return this.elo;
   }
 
+  private ensureWorker(): Worker | null {
+    if (typeof Worker === "undefined") return null;
+    if (this.worker) return this.worker;
+    const worker = new Worker("/maia-worker.js");
+    worker.onmessage = (event) => {
+      const data = event.data as Record<string, unknown>;
+      const id = typeof data?.id === "number" ? data.id : -1;
+      const resolver = this.pending.get(id);
+      if (resolver) {
+        this.pending.delete(id);
+        resolver(data);
+      }
+    };
+    const handleWorkerFailure = () => {
+      const resolvers = Array.from(this.pending.values());
+      this.pending.clear();
+      if (this.worker === worker) {
+        this.worker.terminate();
+        this.worker = null;
+      }
+      for (const resolver of resolvers) {
+        resolver({ ok: false, assetReady: false, reason: "worker-error" });
+      }
+    };
+    worker.onerror = handleWorkerFailure;
+    worker.onmessageerror = handleWorkerFailure;
+    this.worker = worker;
+    return worker;
+  }
+
+  public async initWithStatus(
+    elo: MaiaEloTier,
+    timeoutMs = 4500,
+  ): Promise<MaiaInitResult> {
+    this.elo = elo;
+    if (typeof Worker === "undefined") {
+      this.mode = "fallback";
+      return {
+        ok: false,
+        status: "unavailable",
+        mode: "fallback",
+        elo,
+        reason: "worker-unavailable",
+      };
+    }
+    try {
+      const worker = this.ensureWorker();
+      if (!worker) {
+        this.mode = "fallback";
+        return {
+          ok: false,
+          status: "unavailable",
+          mode: "fallback",
+          elo,
+          reason: "worker-unavailable",
+        };
+      }
+      const res = await this.sendWorkerMessage({ type: "init", elo }, timeoutMs);
+      const result = resolveMaiaInitTransition(res, elo);
+      this.mode = result.mode;
+      if (result.status === "unavailable") {
+        this.dispose();
+      }
+      return result;
+    } catch {
+      this.mode = "fallback";
+      this.dispose();
+      return {
+        ok: false,
+        status: "unavailable",
+        mode: "fallback",
+        elo,
+        reason: "worker-error",
+      };
+    }
+  }
+
   public async init(elo: MaiaEloTier): Promise<"onnx" | "fallback"> {
     this.elo = elo;
     if (typeof Worker === "undefined") {
@@ -243,17 +363,9 @@ export class MaiaSparringClient {
       return this.mode;
     }
     try {
-      if (!this.worker) {
-        this.worker = new Worker("/maia-worker.js");
-        this.worker.onmessage = (event) => {
-          const data = event.data as Record<string, unknown>;
-          const id = typeof data?.id === "number" ? data.id : -1;
-          const resolver = this.pending.get(id);
-          if (resolver) {
-            this.pending.delete(id);
-            resolver(data);
-          }
-        };
+      if (!this.ensureWorker()) {
+        this.mode = "fallback";
+        return this.mode;
       }
       const res = await this.sendWorkerMessage({ type: "init", elo }, 2500);
       this.mode = res?.mode === "onnx" ? "onnx" : "fallback";
@@ -301,10 +413,14 @@ export class MaiaSparringClient {
   }
 
   public dispose(): void {
+    const resolvers = Array.from(this.pending.values());
     this.pending.clear();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
+    }
+    for (const resolver of resolvers) {
+      resolver({ ok: false, assetReady: false, reason: "disposed" });
     }
   }
 
@@ -323,7 +439,13 @@ export class MaiaSparringClient {
         clearTimeout(timer);
         resolve(data);
       });
-      this.worker?.postMessage({ ...payload, id });
+      try {
+        this.worker?.postMessage({ ...payload, id });
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve(null);
+      }
     });
   }
 }

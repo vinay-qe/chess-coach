@@ -249,12 +249,14 @@ function MistakeQueueContent() {
     const side: "white" | "black" | null =
       rawSide === "white" || rawSide === "black" ? rawSide : null;
     const rawMode = searchParams.get("mode");
-    const mode: "quick" | "threat-lab" | "endurance" =
-      rawMode === "threat-lab"
-        ? "threat-lab"
-        : rawMode === "endurance"
-          ? "endurance"
-          : "quick";
+    const mode: "quick" | "adaptive" | "threat-lab" | "endurance" =
+      rawMode === "adaptive"
+        ? "adaptive"
+        : rawMode === "threat-lab"
+          ? "threat-lab"
+          : rawMode === "endurance"
+            ? "endurance"
+            : "quick";
     const rawView = searchParams.get("view");
     const view: "dna" | null = rawView === "dna" ? "dna" : null;
     return {
@@ -271,18 +273,20 @@ function MistakeQueueContent() {
 
   const isDnaMatrix = urlParams.view === "dna";
   const labMode = urlParams.mode;
-  const activeLayout: "matrix" | "endurance" | "focus" | "queue" = isDnaMatrix
+  const activeLayout: "matrix" | "endurance" | "focus" | "adaptive" | "queue" = isDnaMatrix
     ? "matrix"
     : labMode === "endurance"
       ? "endurance"
       : labMode === "threat-lab"
         ? "focus"
-        : "queue";
+        : labMode === "adaptive"
+          ? "adaptive"
+          : "queue";
   const deficitOpen = deficitOpenOverride ?? false;
 
   const navigateMistakesMode = useCallback(
     (next: {
-      mode?: "quick" | "threat-lab" | "endurance";
+      mode?: "quick" | "adaptive" | "threat-lab" | "endurance";
       view?: "dna" | null;
       family?: MistakeFamily | null;
       severityTier?: SeverityTier | null;
@@ -297,7 +301,11 @@ function MistakeQueueContent() {
       if (next.mode === "quick") {
         sp.delete("mode");
         sp.delete("view");
-      } else if (next.mode === "threat-lab" || next.mode === "endurance") {
+      } else if (
+        next.mode === "adaptive" ||
+        next.mode === "threat-lab" ||
+        next.mode === "endurance"
+      ) {
         sp.set("mode", next.mode);
         sp.delete("view");
       }
@@ -693,15 +701,18 @@ function MistakeQueueContent() {
       ? rampDrillOverride
       : null;
 
-  const activeRampSlotNumber: 1 | 2 | 3 | 4 = activeRampOverride
-    ? activeRampOverride.slotNumber
-    : 1;
-  const activeRampSource: AdaptiveMotifSlot["source"] = activeRampOverride
-    ? activeRampOverride.source
-    : "exact";
-  const activeBoardItem: MistakePuzzleItem | null = activeRampOverride
-    ? activeRampOverride.item
-    : current;
+  const activeRampSlotNumber: 1 | 2 | 3 | 4 =
+    activeLayout === "adaptive" && activeRampOverride
+      ? activeRampOverride.slotNumber
+      : 1;
+  const activeRampSource: AdaptiveMotifSlot["source"] =
+    activeLayout === "adaptive" && activeRampOverride
+      ? activeRampOverride.source
+      : "exact";
+  const activeBoardItem: MistakePuzzleItem | null =
+    activeLayout === "adaptive" && activeRampOverride
+      ? activeRampOverride.item
+      : current;
 
   const solvedRampSlotNumbers = useMemo(() => {
     const set = new Set<number>();
@@ -1323,6 +1334,8 @@ function MistakeQueueContent() {
             onBackToQueue={() =>
               navigateMistakesMode({ view: null, mode: "quick" })
             }
+            onOpenDeficitProfile={() => setDeficitOpen(true)}
+            deficitCount={allItems.length}
             onDrillSlice={({ family, severityTier }) => {
               setQueueTab("due");
               setPage(1);
@@ -1639,14 +1652,20 @@ function MistakeQueueContent() {
           </VyuhamCard>
         ) : (
           <>
-            {activeLayout === "focus" && (
+            {(activeLayout === "focus" || activeLayout === "adaptive") && (
               <div
-                data-testid="focus-queue-strip"
+                data-testid={
+                  activeLayout === "adaptive"
+                    ? "adaptive-queue-strip"
+                    : "focus-queue-strip"
+                }
                 className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                    Threat Lab · 6-Step Anti-Hope Loop
+                    {activeLayout === "adaptive"
+                      ? "Adaptive Drills · 1:3 Motif Ramp"
+                      : "Threat Lab · 6-Step Anti-Hope Loop"}
                   </span>
                   {current && (
                     <span className="font-mono text-[11px] tabular-nums text-[#CBD5E1]">
@@ -1656,7 +1675,7 @@ function MistakeQueueContent() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {labMode === "threat-lab" && current && (
+                  {current && (
                     <>
                       <button
                         type="button"
@@ -1699,7 +1718,7 @@ function MistakeQueueContent() {
 
             <div
               className={
-                activeLayout === "focus"
+                activeLayout === "focus" || activeLayout === "adaptive"
                   ? "grid items-start gap-5 pb-6 lg:grid-cols-12 xl:grid-cols-[minmax(440px,1.02fr)_minmax(440px,1fr)]"
                   : `grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
                       !isOnline
@@ -1711,16 +1730,16 @@ function MistakeQueueContent() {
               {/* Column 1: Board & Action Controls */}
               <div
                 className={
-                  activeLayout === "focus"
+                  activeLayout === "focus" || activeLayout === "adaptive"
                     ? "min-w-0 lg:col-span-6 xl:col-span-1 xl:sticky xl:top-24"
                     : "min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
                 }
               >
-                <VyuhamCard className={activeLayout === "focus" ? "p-2.5 sm:p-3" : "p-3 sm:p-3.5"}>
+                <VyuhamCard className={activeLayout === "focus" || activeLayout === "adaptive" ? "p-2.5 sm:p-3" : "p-3 sm:p-3.5"}>
                   <div
                     data-testid="mistakes-board-wrap"
                     className={
-                      activeLayout === "focus"
+                      activeLayout === "focus" || activeLayout === "adaptive"
                         ? "mx-auto aspect-square w-full max-w-[476px] xl:max-h-[calc(100dvh-256px)] xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
                         : "mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
                     }
@@ -1750,7 +1769,7 @@ function MistakeQueueContent() {
                 {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
                 <div
                   className={
-                    activeLayout === "focus"
+                    activeLayout === "focus" || activeLayout === "adaptive"
                       ? "mx-auto mt-2 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
                       : "mx-auto mt-2 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
                   }
@@ -1851,15 +1870,25 @@ function MistakeQueueContent() {
               </VyuhamCard>
             </div>
 
-            {/* Column 2: Active Error + Socratic Diagnosis + 1:3 Adaptive Ramp + Collapsible Deficit Profile */}
+            {/* Column 2: Active Error + Socratic Diagnosis + Mode Controls (Queue) or Dedicated Adaptive / Threat Lab */}
             <div
               data-testid="mistakes-center-rail"
               className={
-                activeLayout === "focus"
+                activeLayout === "focus" || activeLayout === "adaptive"
                   ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1"
-                  : "min-w-0 space-y-1.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
+                  : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
               }
             >
+              {/* Dedicated 1:3 Adaptive Motif Progress card (Adaptive Drills view only) */}
+              {activeLayout === "adaptive" && motifRamp && (
+                <AdaptiveMotifProgressCard
+                  plan={motifRamp}
+                  activeSlotNumber={activeRampSlotNumber}
+                  solvedSlotNumbers={solvedRampSlotNumbers}
+                  onSelectSlot={handleSelectRampSlot}
+                />
+              )}
+
               {/* Compact Inspect Source Blunder toggle in Threat Lab Focus mode */}
               {current && activeLayout === "focus" && (
                 <button
@@ -1890,8 +1919,8 @@ function MistakeQueueContent() {
                 </button>
               )}
 
-              {/* Active Error Summary Card (expanded in Queue mode, collapsible in Threat Lab Focus mode) */}
-              {current && (activeLayout === "queue" || inspectSourceBlunder) && (
+              {/* Active Error Summary Card (expanded in Queue & Adaptive modes, collapsible in Threat Lab Focus mode) */}
+              {current && (activeLayout === "queue" || activeLayout === "adaptive" || inspectSourceBlunder) && (
               <>
               <VyuhamCard className="p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1953,8 +1982,19 @@ function MistakeQueueContent() {
                   <span className="truncate font-semibold text-[#FBBF24]">
                     {(activeBoardItem ?? current).eco} · {(activeBoardItem ?? current).opening}
                   </span>
-                  <span className="shrink-0 truncate">
-                    {(activeBoardItem ?? current).sourceGame}
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="truncate">
+                      {(activeBoardItem ?? current).sourceGame}
+                    </span>
+                    {!activeClassification && (
+                      <Link
+                        href="/mistakes?view=dna"
+                        data-testid="mistakes-view-in-dna-link"
+                        className="shrink-0 whitespace-nowrap text-[10px] font-semibold text-[#FBBF24] hover:underline"
+                      >
+                        View in DNA →
+                      </Link>
+                    )}
                   </span>
                 </div>
 
@@ -1978,6 +2018,13 @@ function MistakeQueueContent() {
                           {HOPE_CHESS_LABELS[activeClassification.hopeChessSubtype]}
                         </span>
                       )}
+                      <Link
+                        href="/mistakes?view=dna"
+                        data-testid="mistakes-view-in-dna-link"
+                        className="ml-auto shrink-0 whitespace-nowrap font-semibold text-[#FBBF24] hover:underline"
+                      >
+                        View in DNA →
+                      </Link>
                     </div>
                     <p
                       data-testid="active-mistake-microfix"
@@ -2161,59 +2208,11 @@ function MistakeQueueContent() {
                       : null
                   }
                 />
-              ) : motifRamp ? (
-                <AdaptiveMotifProgressCard
-                  plan={motifRamp}
-                  activeSlotNumber={activeRampSlotNumber}
-                  solvedSlotNumbers={solvedRampSlotNumbers}
-                  onSelectSlot={handleSelectRampSlot}
-                />
               ) : null}
-
-              {/* Compact 1-Line Blunder DNA Context Pill + Deficit Drawer Trigger (Queue only) */}
-              {activeLayout === "queue" && (
-              <div
-                data-testid="mistakes-dna-footer"
-                title="Most frequent blunder family across your entire queue"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-[11px]"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-semibold text-[#CBD5E1]">
-                    Top DNA Leak:{" "}
-                    <span className="text-[#F8FAFC]">
-                      {blunderDna.topFamilies[0]?.label ?? "No blunders logged"}
-                    </span>
-                  </span>
-                  <Link
-                    href="/mistakes?view=dna"
-                    data-testid="mistakes-view-in-dna-link"
-                    className="shrink-0 whitespace-nowrap font-semibold text-[#FBBF24] hover:underline"
-                  >
-                    View in DNA →
-                  </Link>
-                </div>
-                <button
-                  id="tactical-deficit-toggle"
-                  type="button"
-                  aria-expanded={deficitOpen}
-                  onClick={() => setDeficitOpen((v) => !v)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-                    deficitOpen
-                      ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24]"
-                      : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#475569]"
-                  }`}
-                >
-                  <span>Deficit Profile</span>
-                  <span className="font-mono tabular-nums text-[#94A3B8]">
-                    {allItems.length}
-                  </span>
-                </button>
-              </div>
-              )}
             </div>
 
-            {/* Focus Mode Queue Drawer Backdrop */}
-            {activeLayout === "focus" && focusQueueDrawerOpen && current && (
+            {/* Focus / Adaptive Mode Queue Drawer Backdrop */}
+            {(activeLayout === "focus" || activeLayout === "adaptive") && focusQueueDrawerOpen && current && (
               <div
                 className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs"
                 aria-hidden="true"
@@ -2221,12 +2220,16 @@ function MistakeQueueContent() {
               />
             )}
 
-            {/* Column 3: Pinned Queue Controller (Queue mode) or Slide-Over Drawer (Focus mode) */}
+            {/* Column 3: Pinned Queue Controller (Queue mode) or Slide-Over Drawer (Focus / Adaptive modes) */}
             {current && (activeLayout === "queue" || focusQueueDrawerOpen) && (
             <div
-              data-testid={activeLayout === "focus" ? "focus-queue-drawer" : "queue-controller-panel"}
+              data-testid={
+                activeLayout === "focus" || activeLayout === "adaptive"
+                  ? "focus-queue-drawer"
+                  : "queue-controller-panel"
+              }
               className={
-                activeLayout === "focus"
+                activeLayout === "focus" || activeLayout === "adaptive"
                   ? "fixed inset-y-0 right-0 z-50 flex w-96 max-w-[92vw] flex-col border-l border-[#334155] bg-[#1E293B] p-3.5 shadow-2xl"
                   : "flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden"
               }
@@ -2240,7 +2243,7 @@ function MistakeQueueContent() {
                     </h1>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {activeLayout === "focus" && (
+                    {(activeLayout === "focus" || activeLayout === "adaptive") && (
                       <button
                         type="button"
                         aria-label="Close Queue Drawer"
@@ -2675,8 +2678,8 @@ function MistakeQueueContent() {
           </>
         )}
 
-        {/* Non-blocking right-side slide-over Tactical Deficit Profile drawer */}
-        {deficitOpen && (
+        {/* Non-blocking right-side slide-over Tactical Deficit Profile drawer (Blunder DNA view only) */}
+        {activeLayout === "matrix" && deficitOpen && (
           <div className="pointer-events-none fixed inset-y-0 right-0 z-40 flex items-center p-4">
             <div
               role="dialog"

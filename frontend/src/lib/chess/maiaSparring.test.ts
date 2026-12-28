@@ -6,6 +6,7 @@ import {
   MAIA_TENSOR_LENGTH,
   MaiaSparringClient,
   encodeBoardToMaiaPlanes,
+  resolveMaiaInitTransition,
   selectCalibratedMaiaMove,
 } from "./maiaSparring.ts";
 
@@ -58,6 +59,75 @@ describe("Task 4.2 — Browser Maia Chess ONNX Sparring Bot", () => {
     assert.ok(mv);
     const probe = new Chess(DEFAULT_POSITION);
     assert.ok(probe.move({ from: mv.from, to: mv.to }));
+    client.dispose();
+  });
+
+  it("resolves Maia init state transitions cleanly across timeout, missing asset, worker error, and ready", () => {
+    assert.deepEqual(resolveMaiaInitTransition(null, 1500), {
+      ok: false,
+      status: "unavailable",
+      mode: "fallback",
+      elo: 1500,
+      reason: "init-timeout",
+    });
+    assert.deepEqual(
+      resolveMaiaInitTransition(
+        { ok: false, assetReady: false, reason: "model-asset-missing" },
+        1500,
+      ),
+      {
+        ok: false,
+        status: "unavailable",
+        mode: "fallback",
+        elo: 1500,
+        reason: "model-asset-missing",
+      },
+    );
+    assert.deepEqual(
+      resolveMaiaInitTransition(
+        { ok: false, reason: "worker-error" },
+        1900,
+      ),
+      {
+        ok: false,
+        status: "unavailable",
+        mode: "fallback",
+        elo: 1900,
+        reason: "worker-error",
+      },
+    );
+    assert.deepEqual(
+      resolveMaiaInitTransition(
+        { ok: true, mode: "onnx", assetReady: true },
+        2200,
+      ),
+      {
+        ok: true,
+        status: "ready",
+        mode: "onnx",
+        elo: 2200,
+      },
+    );
+    assert.deepEqual(
+      resolveMaiaInitTransition(
+        { ok: true, mode: "fallback", assetReady: true },
+        1100,
+      ),
+      {
+        ok: true,
+        status: "ready",
+        mode: "fallback",
+        elo: 1100,
+      },
+    );
+  });
+
+  it("returns unavailable from initWithStatus when Worker is absent", async () => {
+    const client = new MaiaSparringClient(1500);
+    const res = await client.initWithStatus(1500);
+    assert.equal(res.status, "unavailable");
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, "worker-unavailable");
     client.dispose();
   });
 });

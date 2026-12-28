@@ -78,7 +78,13 @@ export const VYUHAM_NAV: readonly NavItem[] = [
         id: "mistakes-queue",
         label: "Queue & Due Drills",
         href: "/mistakes",
-        description: "Quick solve queue & 1:3 motif ramp",
+        description: "Quick solve mistake queue & due drills",
+      },
+      {
+        id: "mistakes-adaptive",
+        label: "Adaptive Drills — 1:3 Ramp",
+        href: "/mistakes?mode=adaptive",
+        description: "1:3 adaptive motif ramp & reinforcement",
       },
       {
         id: "mistakes-threat-lab",
@@ -236,6 +242,7 @@ export interface BreadcrumbSegment {
 }
 
 const BREADCRUMB_LABEL_OVERRIDES: Partial<Record<string, string>> = {
+  "mistakes-adaptive": "Adaptive Drills (1:3)",
   "mistakes-threat-lab": "Threat Lab (6-Step)",
 };
 

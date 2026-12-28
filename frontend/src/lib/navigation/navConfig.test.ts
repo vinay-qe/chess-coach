@@ -29,6 +29,7 @@ test("VYUHAM_NAV exposes 8 unique top-level routes including Learn and Games", (
 test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
   const allSubHrefs = VYUHAM_NAV.flatMap((i) => (i.children ?? []).map((c) => c.href));
   for (const required of [
+    "/mistakes?mode=adaptive",
     "/mistakes?mode=threat-lab",
     "/mistakes?mode=endurance",
     "/mistakes?view=dna",
@@ -47,6 +48,8 @@ test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
 
 test("isSubItemActive distinguishes base routes from parameterized submenu routes", () => {
   assert.equal(isSubItemActive("/mistakes", "/mistakes", ""), true);
+  assert.equal(isSubItemActive("/mistakes", "/mistakes", "mode=adaptive"), false);
+  assert.equal(isSubItemActive("/mistakes?mode=adaptive", "/mistakes", "mode=adaptive"), true);
   assert.equal(isSubItemActive("/mistakes", "/mistakes", "mode=threat-lab"), false);
   assert.equal(isSubItemActive("/mistakes", "/mistakes", "view=dna"), false);
   assert.equal(isSubItemActive("/mistakes?mode=threat-lab", "/mistakes", "?mode=threat-lab"), true);
@@ -81,6 +84,13 @@ test("resolveNavBreadcrumb maps /mistakes and /openings modes and views to exact
       { label: "Mistakes", href: "/mistakes" },
       { label: "Queue & Due Drills", href: "/mistakes" },
       { label: "B20 · 10. Qf3??" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("mistakes", "/mistakes", "mode=adaptive"),
+    [
+      { label: "Mistakes", href: "/mistakes" },
+      { label: "Adaptive Drills (1:3)", href: "/mistakes?mode=adaptive" },
     ],
   );
   assert.deepEqual(

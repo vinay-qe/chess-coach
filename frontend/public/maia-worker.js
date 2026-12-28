@@ -1,5 +1,6 @@
 /* Browser Web Worker for Maia Chess ONNX Runtime inference (1100–2200 Elo).
- * Gracefully reports fallback mode when local ONNX model weights are absent.
+ * Reports explicit asset readiness so callers transition cleanly to unavailable
+ * when local ONNX model weights are missing or fail to initialize.
  */
 
 let activeElo = 1500;
@@ -8,22 +9,51 @@ let ortSession = null;
 async function tryInitOnnx(elo) {
   activeElo = elo;
   ortSession = null;
-  if (typeof self.ort === "undefined" || !self.ort || !self.ort.InferenceSession) {
-    return { ok: true, mode: "fallback", elo: activeElo, reason: "onnx-runtime-unavailable" };
-  }
   const modelUrl = `/models/maia_${elo}.onnx`;
   try {
     const res = await fetch(modelUrl, { method: "HEAD" });
     if (!res.ok) {
-      return { ok: true, mode: "fallback", elo: activeElo, reason: "weights-not-bundled" };
+      return {
+        ok: false,
+        mode: "fallback",
+        assetReady: false,
+        elo: activeElo,
+        reason: "model-asset-missing",
+      };
     }
-    ortSession = await self.ort.InferenceSession.create(modelUrl, {
-      executionProviders: ["wasm"],
-    });
-    return { ok: true, mode: "onnx", elo: activeElo };
+    if (typeof self.ort !== "undefined" && self.ort && self.ort.InferenceSession) {
+      try {
+        ortSession = await self.ort.InferenceSession.create(modelUrl, {
+          executionProviders: ["wasm"],
+        });
+        return { ok: true, mode: "onnx", assetReady: true, elo: activeElo };
+      } catch {
+        ortSession = null;
+        return {
+          ok: false,
+          mode: "fallback",
+          assetReady: false,
+          elo: activeElo,
+          reason: "onnx-session-error",
+        };
+      }
+    }
+    return {
+      ok: true,
+      mode: "fallback",
+      assetReady: true,
+      elo: activeElo,
+      reason: "calibrated-policy",
+    };
   } catch {
     ortSession = null;
-    return { ok: true, mode: "fallback", elo: activeElo, reason: "init-fallback" };
+    return {
+      ok: false,
+      mode: "fallback",
+      assetReady: false,
+      elo: activeElo,
+      reason: "model-asset-missing",
+    };
   }
 }
 

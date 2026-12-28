@@ -18,6 +18,8 @@ interface BlunderDnaMatrixViewProps {
   classificationsById: Map<string, BlunderClassificationResult>;
   onBackToQueue: () => void;
   onDrillSlice: (opts: { family?: MistakeFamily; severityTier?: SeverityTier }) => void;
+  onOpenDeficitProfile?: () => void;
+  deficitCount?: number;
 }
 
 const ALL_FAMILIES = Object.keys(MISTAKE_FAMILY_LABELS) as MistakeFamily[];
@@ -39,6 +41,8 @@ export function BlunderDnaMatrixView({
   classificationsById,
   onBackToQueue,
   onDrillSlice,
+  onOpenDeficitProfile,
+  deficitCount,
 }: BlunderDnaMatrixViewProps) {
   const [severityFilter, setSeverityFilter] = useState<SeverityTier | "all">("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | "online" | "study">("all");
@@ -202,6 +206,23 @@ export function BlunderDnaMatrixView({
               </strong>
             </span>
           </div>
+
+          {onOpenDeficitProfile && (
+            <button
+              type="button"
+              id="tactical-deficit-toggle"
+              data-testid="dna-deficit-profile-btn"
+              onClick={onOpenDeficitProfile}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+            >
+              <span>Deficit Profile</span>
+              {typeof deficitCount === "number" && (
+                <span className="font-mono tabular-nums text-[#94A3B8]">
+                  {deficitCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
