@@ -14,15 +14,26 @@ export class ApiError extends Error {
 
 /** Fetch against the FastAPI backend with the current Supabase JWT attached. */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const {
-    data: { session },
-  } = await createClient().auth.getSession();
+  let accessToken: string | undefined;
+  if (
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    try {
+      const {
+        data: { session },
+      } = await createClient().auth.getSession();
+      accessToken = session?.access_token;
+    } catch {
+      accessToken = undefined;
+    }
+  }
 
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     headers: {
       ...init.headers,
-      ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
   });
   if (!res.ok) {

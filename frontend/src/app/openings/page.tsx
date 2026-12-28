@@ -147,11 +147,22 @@ type OpeningsViewMode = "tree" | "pinned" | "drill" | "spar";
 function OpeningsQuerySync({
   onQueryChange,
 }: {
-  onQueryChange: (next: { viewMode: OpeningsViewMode; searchQuery: string }) => void;
+  onQueryChange: (next: {
+    viewMode: OpeningsViewMode;
+    searchQuery: string;
+    elo: MaiaEloTier | null;
+  }) => void;
 }) {
   const sp = useSearchParams();
   const tab = sp.get("tab");
   const mode = sp.get("mode");
+  const eloRaw = sp.get("elo");
+  const parsedElo = eloRaw ? Number(eloRaw) : Number.NaN;
+  const elo: MaiaEloTier | null = (MAIA_ELO_TIERS as readonly number[]).includes(
+    parsedElo,
+  )
+    ? (parsedElo as MaiaEloTier)
+    : null;
   const searchQuery = sp.toString();
   const viewMode: OpeningsViewMode =
     mode === "spar"
@@ -162,8 +173,8 @@ function OpeningsQuerySync({
           ? "pinned"
           : "tree";
   useEffect(() => {
-    onQueryChange({ viewMode, searchQuery });
-  }, [onQueryChange, searchQuery, viewMode]);
+    onQueryChange({ viewMode, searchQuery, elo });
+  }, [elo, onQueryChange, searchQuery, viewMode]);
   return null;
 }
 
@@ -1445,9 +1456,16 @@ export default function OpeningTreePage() {
   }, [activeTarget?.eco, maiaElo, steps]);
 
   const handleOpeningsQueryChange = useCallback(
-    (next: { viewMode: OpeningsViewMode; searchQuery: string }) => {
+    (next: {
+      viewMode: OpeningsViewMode;
+      searchQuery: string;
+      elo: MaiaEloTier | null;
+    }) => {
       setOpeningsViewMode(next.viewMode);
       setOpeningsSearchQuery(next.searchQuery);
+      if (next.viewMode === "spar" && next.elo) {
+        setMaiaElo(next.elo);
+      }
       if (next.viewMode === "pinned") {
         pinnedForcedRef.current = true;
         setSourceFilter("study");

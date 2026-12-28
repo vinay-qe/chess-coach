@@ -21,6 +21,16 @@ import {
   putScoutWatchlistEntry,
   type ScoutWatchlistEntry,
 } from "@/lib/storage/offlineDb";
+import {
+  buildDossierMarkdown,
+  buildOtbPublicLookupLinks,
+  buildRatingBandFallbackPlan,
+  formatOpponentDisplayName,
+} from "@/lib/prep/fallbackPlan";
+import {
+  loadOpeningMastery,
+  type OpeningMasteryNode,
+} from "@/lib/training/hub";
 
 interface ScoutRatings {
   rapid: number | null;
@@ -65,6 +75,11 @@ interface OpponentScoutResponse {
   as_white: ScoutOpeningLine[];
   as_black: ScoutOpeningLine[];
   scouted_at: string;
+  hall_notes?: string;
+  linked_handle?: {
+    platform: "lichess" | "chesscom";
+    username: string;
+  } | null;
 }
 
 interface FederationPlayerMatch {
@@ -166,6 +181,19 @@ export default function OpponentPrepPage() {
   );
   const [isOnlineOverride, setIsOnline] = useState<boolean | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
+  const [inlinePlatform, setInlinePlatform] = useState<"lichess" | "chesscom">("lichess");
+  const [inlineHandleDraft, setInlineHandleDraft] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
+  const [fallbackOverride, setFallbackOverride] = useState<{
+    key: string;
+    enabled: boolean;
+  } | null>(null);
+  const [hallNotesDraft, setHallNotesDraft] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
 
   const cachedWatchlist = useMemo(
     () => (isClient ? readCachedPrepWatchlist() : null),
@@ -176,9 +204,55 @@ export default function OpponentPrepPage() {
   const report =
     reportOverride !== undefined
       ? reportOverride
-      : cachedWatchlist && cachedWatchlist.length > 0 && cachedWatchlist[0].payload
-        ? (cachedWatchlist[0].payload as OpponentScoutResponse)
+      : watchlist.length > 0 && watchlist[0].payload
+        ? (watchlist[0].payload as OpponentScoutResponse)
         : null;
+  const activeDossierKey = report
+    ? `${report.platform}:${report.username.toLowerCase()}`
+    : "";
+  const inlineHandleValue =
+    inlineHandleDraft && inlineHandleDraft.key === activeDossierKey
+      ? inlineHandleDraft.value
+      : "";
+  const fallbackEnabled = report
+    ? fallbackOverride && fallbackOverride.key === activeDossierKey
+      ? fallbackOverride.enabled
+      : report.total_games_sampled === 0
+    : false;
+  const hallNotesValue = report
+    ? hallNotesDraft && hallNotesDraft.key === activeDossierKey
+      ? hallNotesDraft.value
+      : (report.hall_notes ?? "")
+    : "";
+  const coreLines = useMemo<OpeningMasteryNode[]>(() => {
+    if (!isClient) return [];
+    try {
+      const all = loadOpeningMastery();
+      const sortBest = (a: OpeningMasteryNode, b: OpeningMasteryNode) =>
+        b.masteryPct - a.masteryPct || b.sourceGames - a.sourceGames;
+      const white = all.filter((n) => n.color === "white").sort(sortBest).slice(0, 2);
+      const black = all.filter((n) => n.color === "black").sort(sortBest).slice(0, 2);
+      return [...white, ...black];
+    } catch {
+      return [];
+    }
+  }, [isClient]);
+  const fallbackPlan = useMemo(
+    () => (report ? buildRatingBandFallbackPlan(report.ratings) : null),
+    [report],
+  );
+  const publicLookupLinks = useMemo(
+    () =>
+      report
+        ? buildOtbPublicLookupLinks({
+            name: report.username,
+            federation: report.federation,
+            federationId: report.federation_id,
+            profileUrl: report.profile_url,
+          })
+        : [],
+    [report],
+  );
   const searchDrawerOpen =
     searchDrawerOpenOverride !== undefined
       ? searchDrawerOpenOverride
@@ -399,7 +473,7 @@ export default function OpponentPrepPage() {
       analyzed_games: 0,
       avg_game_moves: null,
       style_notes: [
-        `Official ${player.source} #${player.player_id}${player.federation ? ` (${player.federation})` : ""} profile loaded. Attach OTB PGN games or link their online handle below to map their opening repertoire.`,
+        `Official ${player.source} #${player.player_id}${player.federation ? ` (${player.federation})` : ""} profile loaded. No public Lichess/Chess.com handle auto-linked (common for youth & OTB-only profiles). Link a known handle below, attach OTB PGNs, or use Rating-Band Fallback prep.`,
       ],
       as_white: [],
       as_black: [],
@@ -424,6 +498,40 @@ export default function OpponentPrepPage() {
     setError(null);
   }
 
+  async function syncPinnedEntryIfSaved(
+    nextReport: OpponentScoutResponse,
+    previousId?: string | null,
+  ) {
+    const nextId = `${nextReport.platform}:${nextReport.username.toLowerCase()}`;
+    const wasSaved = watchlist.some(
+      (w) => w.id === nextId || (previousId && w.id === previousId),
+    );
+    if (!wasSaved) return;
+    const entry: ScoutWatchlistEntry = {
+      id: nextId,
+      opponentName: nextReport.username,
+      platform: nextReport.platform,
+      payload: nextReport,
+      cachedAt: new Date().toISOString(),
+    };
+    const optimistic = [
+      entry,
+      ...watchlist.filter((w) => w.id !== nextId && (!previousId || w.id !== previousId)),
+    ].slice(0, 8);
+    writeCachedPrepWatchlist(optimistic);
+    setWatchlist(optimistic);
+    try {
+      if (previousId && previousId !== nextId) {
+        await deleteScoutWatchlistEntry(previousId);
+      }
+      const updated = await putScoutWatchlistEntry(entry);
+      writeCachedPrepWatchlist(updated);
+      setWatchlist(updated);
+    } catch {
+      // Keep optimistic state if IDB throws
+    }
+  }
+
   async function handlePgnScout(e: React.FormEvent) {
     e.preventDefault();
     if (!pgnOpponentName.trim() || !pgnText.trim()) {
@@ -434,6 +542,16 @@ export default function OpponentPrepPage() {
     setError(null);
     try {
       const parsedRating = Number.parseInt(pgnRating, 10);
+      const prevId =
+        report &&
+        report.username.toLowerCase() === pgnOpponentName.trim().toLowerCase()
+          ? `${report.platform}:${report.username.toLowerCase()}`
+          : null;
+      const preservedNotes =
+        report &&
+        report.username.toLowerCase() === pgnOpponentName.trim().toLowerCase()
+          ? hallNotesValue
+          : undefined;
       const data = await apiFetch<OpponentScoutResponse>("/scout/pgn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -450,8 +568,12 @@ export default function OpponentPrepPage() {
           federation_id: pgnFedId || null,
         }),
       });
-      setReport(data);
+      const merged: OpponentScoutResponse = preservedNotes
+        ? { ...data, hall_notes: preservedNotes }
+        : data;
+      setReport(merged);
       setLookupResult(null);
+      await syncPinnedEntryIfSaved(merged, prevId);
       showToast(`Built OTB dossier from ${data.total_games_sampled} games`);
     } catch (err) {
       setError(
@@ -460,6 +582,71 @@ export default function OpponentPrepPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function linkHandleToCurrentReport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!report) return;
+    const clean = inlineHandleValue.trim().replace(/^@+/, "");
+    if (!clean) {
+      setError(`Enter a ${inlinePlatform === "lichess" ? "Lichess" : "Chess.com"} handle to link.`);
+      return;
+    }
+    if (!isOnline) {
+      setError("Connect to the network to scan and link a live online handle.");
+      return;
+    }
+    const previousReport = report;
+    const previousId = `${previousReport.platform}:${previousReport.username.toLowerCase()}`;
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await apiFetch<OpponentScoutResponse>(
+        `/scout/${inlinePlatform}/${encodeURIComponent(clean)}?max_games=60`,
+      );
+      const merged: OpponentScoutResponse = {
+        ...data,
+        username:
+          previousReport.federation && previousReport.platform === "otb"
+            ? `${previousReport.username} (@${clean})`
+            : data.username,
+        federation: previousReport.federation ?? data.federation ?? null,
+        federation_id: previousReport.federation_id ?? data.federation_id ?? null,
+        profile_url: data.profile_url || previousReport.profile_url,
+        ratings: {
+          classical: previousReport.ratings.classical ?? data.ratings.classical ?? null,
+          rapid: previousReport.ratings.rapid ?? data.ratings.rapid ?? null,
+          blitz: previousReport.ratings.blitz ?? data.ratings.blitz ?? null,
+        },
+        hall_notes: hallNotesValue.trim() || previousReport.hall_notes || undefined,
+        linked_handle: { platform: inlinePlatform, username: clean },
+      };
+      setReport(merged);
+      setInlineHandleDraft(null);
+      await syncPinnedEntryIfSaved(merged, previousId);
+      showToast(`Linked @${clean} (${merged.total_games_sampled} games parsed)`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Could not fetch games for @${clean}.`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveHallNotes() {
+    if (!report) return;
+    const trimmed = hallNotesValue.trim();
+    const nextReport: OpponentScoutResponse = {
+      ...report,
+      hall_notes: trimmed,
+    };
+    setReport(nextReport);
+    setHallNotesDraft({ key: activeDossierKey, value: trimmed });
+    await syncPinnedEntryIfSaved(nextReport);
+    showToast("Hall notes saved");
   }
 
   async function handlePgnFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -489,27 +676,45 @@ export default function OpponentPrepPage() {
 
   async function saveCurrentToWatchlist() {
     if (!report) return;
-    const id = `${report.platform}:${report.username.toLowerCase()}`;
+    const trimmedNotes = hallNotesValue.trim();
+    const payload: OpponentScoutResponse = trimmedNotes
+      ? { ...report, hall_notes: trimmedNotes }
+      : report;
+    const id = `${payload.platform}:${payload.username.toLowerCase()}`;
     const entry: ScoutWatchlistEntry = {
       id,
-      opponentName: report.username,
-      platform: report.platform,
-      payload: report,
-      cachedAt: report.scouted_at || new Date().toISOString(),
+      opponentName: payload.username,
+      platform: payload.platform,
+      payload,
+      cachedAt: new Date().toISOString(),
     };
-    await putScoutWatchlistEntry(entry);
-    const updated = await getAllScoutWatchlistEntries();
-    writeCachedPrepWatchlist(updated);
-    setWatchlist(updated);
-    showToast(`Pinned ${report.username} to Offline Watchlist`);
+    const optimistic = [entry, ...watchlist.filter((w) => w.id !== id)].slice(0, 8);
+    setReport(payload);
+    writeCachedPrepWatchlist(optimistic);
+    setWatchlist(optimistic);
+    setWatchlistPage(1);
+    showToast(`Pinned ${payload.username} to Offline Watchlist`);
+    try {
+      const updated = await putScoutWatchlistEntry(entry);
+      writeCachedPrepWatchlist(updated);
+      setWatchlist(updated);
+    } catch {
+      // Optimistic state already visible
+    }
   }
 
   async function removeFromWatchlist(id: string, name: string) {
-    await deleteScoutWatchlistEntry(id);
-    const updated = await getAllScoutWatchlistEntries();
-    writeCachedPrepWatchlist(updated);
-    setWatchlist(updated);
+    const optimistic = watchlist.filter((w) => w.id !== id);
+    writeCachedPrepWatchlist(optimistic);
+    setWatchlist(optimistic);
     showToast(`Removed ${name} from Watchlist`);
+    try {
+      const updated = await deleteScoutWatchlistEntry(id);
+      writeCachedPrepWatchlist(updated);
+      setWatchlist(updated);
+    } catch {
+      // Optimistic state already visible
+    }
   }
 
   const totalWatchlistPages = Math.max(
@@ -865,9 +1070,7 @@ export default function OpponentPrepPage() {
                       : "border-[#334155] bg-[#1E293B] text-[#E2E8F0]"
                   }`}
                 >
-                  {entry.platform === "otb"
-                    ? entry.opponentName
-                    : `@${entry.opponentName}`}
+                  {formatOpponentDisplayName(entry.platform, entry.opponentName)}
                 </button>
               );
             })}
@@ -936,9 +1139,7 @@ export default function OpponentPrepPage() {
                               className="min-w-0 flex-1 text-left"
                             >
                               <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                                {entry.platform === "otb"
-                                  ? entry.opponentName
-                                  : `@${entry.opponentName}`}
+                                {formatOpponentDisplayName(entry.platform, entry.opponentName)}
                                 {cachedRating ? (
                                   <span className="ml-1 font-mono font-normal text-[#94A3B8]">
                                     ({cachedRating})
@@ -1016,9 +1217,7 @@ export default function OpponentPrepPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-extrabold tracking-tight text-[#F8FAFC] sm:text-xl">
-                      {report.platform === "otb"
-                        ? report.username
-                        : `@${report.username}`}
+                      {formatOpponentDisplayName(report.platform, report.username)}
                       {primaryRating ? (
                         <span className="ml-2 font-mono text-base font-bold tabular-nums text-[#FBBF24]">
                           ({primaryRating}
@@ -1041,6 +1240,18 @@ export default function OpponentPrepPage() {
                         ? ` · ${report.blunder_rate_per_game.toFixed(1)} blunders/game`
                         : ""}
                     </p>
+                    {fallbackPlan && fallbackPlan.ratingBreakdown.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {fallbackPlan.ratingBreakdown.map((item) => (
+                          <span
+                            key={item.label}
+                            className="inline-flex items-center rounded-md border border-[#334155] bg-[#0F172A]/85 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#E2E8F0]"
+                          >
+                            {item.label === "Standard" ? "Std" : item.label} {item.value}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1053,34 +1264,16 @@ export default function OpponentPrepPage() {
                     )}
                     <SlateButton
                       onClick={() => {
-                        const lines: string[] = [
-                          `# Pre-Round Dossier: ${report.platform === "otb" ? report.username : `@${report.username}`}`,
-                          "",
-                          `- **Source:** ${report.platform.toUpperCase()}${report.federation ? ` (${report.federation}${report.federation_id ? ` #${report.federation_id}` : ""})` : ""}`,
-                          `- **Primary Rating:** ${primaryRating ?? "Unrated"}`,
-                          `- **Games Sampled:** ${report.total_games_sampled} (${report.recent_30d_games} in last 30 days)`,
-                          `- **Recent Form:** ${report.recent_form.wins}W / ${report.recent_form.draws}D / ${report.recent_form.losses}L (${report.recent_form.win_rate}%)`,
-                        ];
-                        if (report.avg_acpl !== null) lines.push(`- **Avg ACPL:** ${report.avg_acpl}`);
-                        if (report.blunder_rate_per_game !== null) lines.push(`- **Blunder Rate:** ${report.blunder_rate_per_game.toFixed(1)}/game`);
-                        lines.push("", "## As White");
-                        for (const op of report.as_white.slice(0, 6)) {
-                          lines.push(`- **${op.eco} ${op.name}** — ${op.games} games (${op.weighted_share_pct}% share, ${op.win_rate}% score)`);
-                        }
-                        lines.push("", "## As Black");
-                        for (const op of report.as_black.slice(0, 6)) {
-                          lines.push(`- **${op.eco} ${op.name}** — ${op.games} games (${op.weighted_share_pct}% share, ${op.win_rate}% score)`);
-                        }
-                        if (report.style_notes.length > 0) {
-                          lines.push("", "## Style Notes");
-                          for (const n of report.style_notes) lines.push(`- ${n}`);
-                        }
+                        const markdown = buildDossierMarkdown({
+                          ...report,
+                          hall_notes: hallNotesValue,
+                        });
                         const slug =
                           report.username
                             .toLowerCase()
                             .replace(/[^a-z0-9]+/g, "-")
                             .replace(/^-|-$/g, "") || "opponent";
-                        const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+                        const blob = new Blob([markdown], { type: "text/markdown" });
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement("a");
                         a.href = url;
@@ -1119,42 +1312,278 @@ export default function OpponentPrepPage() {
                   </div>
                 </div>
 
-                {/* 30-Day Recent Form / Notes Strip */}
-                <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs">
-                  <StatusPill tone="gold">
-                    {report.total_games_sampled > 0
-                      ? "30-Day Recent Form"
-                      : "OTB Profile"}
-                  </StatusPill>
-                  {report.total_games_sampled > 0 && (
-                    <span className="font-semibold text-[#F8FAFC] tabular-nums">
-                      {report.recent_form.wins}W–{report.recent_form.draws}D–
-                      {report.recent_form.losses}L ({report.recent_form.win_rate}% score)
-                    </span>
-                  )}
-                  {report.style_notes[0] && (
-                    <span className="text-[#E2E8F0]">
-                      {report.total_games_sampled > 0 ? "· " : ""}
-                      {report.style_notes[0]}
-                    </span>
+                {/* 30-Day Recent Form / OTB Profile + Inline Handle Override Strip */}
+                <div className="space-y-3 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <StatusPill tone="gold">
+                        {report.total_games_sampled > 0
+                          ? "30-Day Recent Form"
+                          : "OTB Profile"}
+                      </StatusPill>
+                      {report.total_games_sampled > 0 && (
+                        <span className="font-semibold text-[#F8FAFC] tabular-nums">
+                          {report.recent_form.wins}W–{report.recent_form.draws}D–
+                          {report.recent_form.losses}L ({report.recent_form.win_rate}% score)
+                        </span>
+                      )}
+                      {report.style_notes[0] && (
+                        <span className="text-[#E2E8F0]">
+                          {report.total_games_sampled > 0 ? "· " : ""}
+                          {report.style_notes[0]}
+                        </span>
+                      )}
+                    </div>
+                    {report.total_games_sampled === 0 && (
+                      <button
+                        type="button"
+                        data-testid="rating-band-fallback-toggle"
+                        aria-pressed={fallbackEnabled}
+                        onClick={() =>
+                          setFallbackOverride({
+                            key: activeDossierKey,
+                            enabled: !fallbackEnabled,
+                          })
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                          fallbackEnabled
+                            ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                            : "border-[#475569] bg-[#0F172A] text-[#E2E8F0] hover:border-[#F59E0B]"
+                        }`}
+                      >
+                        Rating-Band Fallback: {fallbackEnabled ? "On" : "Off"}
+                      </button>
+                    )}
+                  </div>
+
+                  {(report.total_games_sampled === 0 || report.platform === "otb") && (
+                    <form
+                      onSubmit={(e) => void linkHandleToCurrentReport(e)}
+                      className="flex flex-col gap-2 border-t border-[#F59E0B]/20 pt-2.5 sm:flex-row sm:items-center"
+                    >
+                      <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                        Handle Override
+                      </span>
+                      <select
+                        aria-label="Online handle platform"
+                        value={inlinePlatform}
+                        onChange={(e) =>
+                          setInlinePlatform(
+                            e.target.value === "chesscom" ? "chesscom" : "lichess",
+                          )
+                        }
+                        className="min-h-[36px] shrink-0 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                      >
+                        <option value="lichess">Lichess</option>
+                        <option value="chesscom">Chess.com</option>
+                      </select>
+                      <input
+                        type="text"
+                        data-testid="inline-handle-override-input"
+                        value={inlineHandleValue}
+                        onChange={(e) =>
+                          setInlineHandleDraft({
+                            key: activeDossierKey,
+                            value: e.target.value,
+                          })
+                        }
+                        placeholder="Link known Lichess / Chess.com handle..."
+                        className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-3 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="inline-handle-override-submit"
+                        disabled={busy}
+                        className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-[#F59E0B]/60 bg-[#0F172A] px-3 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] disabled:opacity-60"
+                      >
+                        {busy ? "Linking…" : "Link & Scan →"}
+                      </button>
+                    </form>
                   )}
                 </div>
+
+                {/* Rating-Band Fallback Prep Plan (shown when 0 games parsed & toggle is On) */}
+                {report.total_games_sampled === 0 && fallbackEnabled && fallbackPlan && (
+                  <div
+                    data-testid="rating-band-fallback-panel"
+                    className="space-y-4 rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold text-[#F8FAFC]">
+                            Rating-Band Fallback Prep Plan
+                          </h3>
+                          <StatusPill tone="gold">{fallbackPlan.bandLabel}</StatusPill>
+                          <StatusPill tone="slate">Maia {fallbackPlan.maiaElo}</StatusPill>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#CBD5E1]">
+                          {fallbackPlan.ratingSpreadNote}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Sparring & OTB Actions */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                      >
+                        ⚡ Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
+                      </Link>
+                      <Link
+                        href={`/openings?mode=spar&elo=${fallbackPlan.maiaElo}`}
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[#475569] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                      >
+                        Spar My Repertoire (Maia {fallbackPlan.maiaElo}) →
+                      </Link>
+                      <SlateButton
+                        onClick={() => {
+                          setPgnOpponentName(report.username);
+                          setPgnRating(primaryRating ? String(primaryRating) : "");
+                          setPgnFed(report.federation ?? "");
+                          setPgnFedId(report.federation_id ?? "");
+                          setMode("pgn");
+                          setSearchDrawerOpen(true);
+                        }}
+                      >
+                        + Attach OTB PGN
+                      </SlateButton>
+                    </div>
+
+                    {/* Dynamic Core Lines to Prep */}
+                    <div className="space-y-2 border-t border-[#334155] pt-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                        Your Core Lines to Prep
+                      </p>
+                      {coreLines.length > 0 ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {coreLines.map((node) => (
+                            <Link
+                              key={node.id}
+                              href="/openings?mode=drill"
+                              className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B]/70 px-3 py-2 text-xs transition-colors hover:border-[#F59E0B]/60"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-[#F8FAFC]">
+                                  <span className="mr-1.5 font-mono text-[#FBBF24]">
+                                    {node.eco}
+                                  </span>
+                                  {node.name}
+                                </p>
+                                <p className="text-[10px] capitalize text-[#94A3B8]">
+                                  {node.color} · {Math.round(node.masteryPct)}% mastery
+                                </p>
+                              </div>
+                              <span className="shrink-0 text-[11px] font-bold text-[#FBBF24]">
+                                Drill →
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#94A3B8]">
+                          No focus openings configured yet.{" "}
+                          <Link
+                            href="/openings"
+                            className="font-semibold text-[#FBBF24] hover:underline"
+                          >
+                            Configure Focus Openings →
+                          </Link>
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Checklist */}
+                    <ul className="space-y-1 border-t border-[#334155] pt-3 text-xs text-[#CBD5E1]">
+                      {fallbackPlan.prepChecklist.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <span className="mt-0.5 text-[#FBBF24]">•</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* Public OTB Context & Lookup Links */}
+                    {publicLookupLinks.length > 0 && (
+                      <div className="space-y-2 border-t border-[#334155] pt-3">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                          Public OTB Context &amp; Lookup Links
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {publicLookupLinks.map((lnk) => (
+                            <a
+                              key={lnk.label}
+                              href={lnk.href}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={lnk.hint}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                            >
+                              {lnk.label} ↗
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Hall Notes */}
+                    <div className="space-y-2 border-t border-[#334155] pt-3">
+                      <label
+                        htmlFor="scout-hall-notes"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]"
+                      >
+                        Hall Notes (Saved with Pinned Offline Dossier)
+                      </label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <textarea
+                          id="scout-hall-notes"
+                          data-testid="hall-notes-input"
+                          rows={2}
+                          value={hallNotesValue}
+                          onChange={(e) =>
+                            setHallNotesDraft({
+                              key: activeDossierKey,
+                              value: e.target.value,
+                            })
+                          }
+                          placeholder="Round #, board #, recent crosstable notes, or reminders for the hall..."
+                          className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                        />
+                        <SlateButton
+                          data-testid="hall-notes-save"
+                          onClick={() => void saveHallNotes()}
+                          className="self-start sm:self-end"
+                        >
+                          Save Note
+                        </SlateButton>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Side-by-Side White & Black Repertoire Cards */}
                 <div className="grid gap-4 md:grid-cols-2">
                   {/* White Repertoire */}
                   <div className="vyuham-subcard p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-[#F8FAFC]">
-                        ♔ White Repertoire
-                      </h3>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-[#F8FAFC]">
+                          ♔ White Repertoire
+                        </h3>
+                        {report.total_games_sampled === 0 && (
+                          <StatusPill tone="slate" className="py-0.5 text-[10px]">
+                            Unverified · 0 Games
+                          </StatusPill>
+                        )}
+                      </div>
                       <span className="text-[11px] text-[#94A3B8]">
                         You play Black
                       </span>
                     </div>
                     {report.as_white.length === 0 ? (
                       <p className="py-4 text-xs text-[#94A3B8]">
-                        No White games parsed yet. Attach an OTB PGN or link their online handle to populate their White lines.
+                        0 games parsed — treat as unverified. Link a handle above, attach OTB PGNs, or prep your own core lines via Rating-Band Fallback.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -1200,17 +1629,24 @@ export default function OpponentPrepPage() {
 
                   {/* Black Repertoire */}
                   <div className="vyuham-subcard p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-[#F8FAFC]">
-                        ♚ Black Repertoire
-                      </h3>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-[#F8FAFC]">
+                          ♚ Black Repertoire
+                        </h3>
+                        {report.total_games_sampled === 0 && (
+                          <StatusPill tone="slate" className="py-0.5 text-[10px]">
+                            Unverified · 0 Games
+                          </StatusPill>
+                        )}
+                      </div>
                       <span className="text-[11px] text-[#94A3B8]">
                         You play White
                       </span>
                     </div>
                     {report.as_black.length === 0 ? (
                       <p className="py-4 text-xs text-[#94A3B8]">
-                        No Black games parsed yet. Attach an OTB PGN or link their online handle to populate their Black defenses.
+                        0 games parsed — treat as unverified. Link a handle above, attach OTB PGNs, or prep your own core lines via Rating-Band Fallback.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -1254,6 +1690,18 @@ export default function OpponentPrepPage() {
                     )}
                   </div>
                 </div>
+
+                {/* Compact Hall Notes display when games are parsed and notes exist */}
+                {report.total_games_sampled > 0 && hallNotesValue.trim().length > 0 && (
+                  <div className="rounded-xl border border-[#334155] bg-[#0F172A]/70 px-3.5 py-2.5 text-xs">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      Saved Hall Notes
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap text-[#E2E8F0]">
+                      {hallNotesValue}
+                    </p>
+                  </div>
+                )}
 
                 {/* Bottom Pre-Game Warm-Up Recommendation Banner */}
                 {primaryWarmupLine && (

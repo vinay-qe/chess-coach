@@ -55,12 +55,20 @@ export function DesktopNavMenu({
   const searchQuery = searchParams.toString();
 
   const [openMenuId, setOpenMenuId] = useState<NavSection | null>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openedByHoverRef = useRef<{ id: NavSection; at: number } | null>(null);
   const prefetchedRef = useRef<Set<string>>(new Set());
   const navRef = useRef<HTMLElement | null>(null);
   const chevronRefs = useRef<Partial<Record<NavSection, HTMLButtonElement | null>>>({});
   const menuRefs = useRef<Partial<Record<NavSection, HTMLDivElement | null>>>({});
+
+  const cancelOpenTimer = () => {
+    if (openTimerRef.current) {
+      clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+  };
 
   const prefetchHref = useCallback(
     (href: string) => {
@@ -125,6 +133,7 @@ export function DesktopNavMenu({
     href: string,
     label: string,
   ) => {
+    cancelOpenTimer();
     setOpenMenuId(null);
     openedByHoverRef.current = null;
 
@@ -157,6 +166,7 @@ export function DesktopNavMenu({
   };
 
   const scheduleClose = () => {
+    cancelOpenTimer();
     cancelCloseTimer();
     closeTimerRef.current = setTimeout(() => {
       setOpenMenuId(null);
@@ -165,8 +175,28 @@ export function DesktopNavMenu({
   };
 
   useEffect(() => {
-    return () => cancelCloseTimer();
+    return () => {
+      cancelOpenTimer();
+      cancelCloseTimer();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const dismiss = () => {
+      cancelOpenTimer();
+      setOpenMenuId(null);
+      openedByHoverRef.current = null;
+    };
+    window.addEventListener("scroll", dismiss, { passive: true });
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("popstate", dismiss);
+    return () => {
+      window.removeEventListener("scroll", dismiss);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("popstate", dismiss);
+    };
+  }, [openMenuId]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -320,10 +350,14 @@ export function DesktopNavMenu({
             className="relative flex shrink-0 items-center"
             onMouseEnter={() => {
               cancelCloseTimer();
+              cancelOpenTimer();
               prefetchGroup(item);
               if (openMenuId !== item.id) {
-                openedByHoverRef.current = { id: item.id, at: Date.now() };
-                setOpenMenuId(item.id);
+                openTimerRef.current = setTimeout(() => {
+                  openedByHoverRef.current = { id: item.id, at: Date.now() };
+                  setOpenMenuId(item.id);
+                  openTimerRef.current = null;
+                }, 110);
               }
             }}
             onFocus={() => prefetchGroup(item)}
@@ -357,6 +391,7 @@ export function DesktopNavMenu({
               aria-haspopup="menu"
               aria-label={`Toggle ${item.shortLabel} submenu`}
               onClick={() => {
+                cancelOpenTimer();
                 cancelCloseTimer();
                 prefetchGroup(item);
                 const recentHover = openedByHoverRef.current;

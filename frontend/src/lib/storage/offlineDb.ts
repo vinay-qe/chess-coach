@@ -348,14 +348,33 @@ function writeWatchlistFallback(entries: ScoutWatchlistEntry[]): void {
   }
 }
 
+function mergeWatchlistEntries(
+  idbRows: ScoutWatchlistEntry[],
+  fallbackRows: ScoutWatchlistEntry[],
+): ScoutWatchlistEntry[] {
+  const merged = new Map<string, ScoutWatchlistEntry>();
+  for (const row of idbRows) {
+    if (row?.id) merged.set(row.id, row);
+  }
+  for (const fb of fallbackRows) {
+    if (!fb?.id) continue;
+    const prev = merged.get(fb.id);
+    if (!prev || (fb.cachedAt ?? "").localeCompare(prev.cachedAt ?? "") >= 0) {
+      merged.set(fb.id, fb);
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) =>
+    (b.cachedAt ?? "").localeCompare(a.cachedAt ?? ""),
+  );
+}
+
 export async function getAllScoutWatchlistEntries(): Promise<
   ScoutWatchlistEntry[]
 > {
+  const fallbackRows = readWatchlistFallback();
   const db = await openOfflineDb();
   if (!db) {
-    return readWatchlistFallback().sort((a, b) =>
-      b.cachedAt.localeCompare(a.cachedAt),
-    );
+    return mergeWatchlistEntries([], fallbackRows);
   }
   try {
     const tx = db.transaction(SCOUT_WATCHLIST_STORE, "readonly");
@@ -365,13 +384,9 @@ export async function getAllScoutWatchlistEntries(): Promise<
         .getAll() as IDBRequest<ScoutWatchlistEntry[]>,
     );
     const list = Array.isArray(rows) ? rows : [];
-    if (list.length === 0) {
-      const fb = readWatchlistFallback();
-      if (fb.length > 0) return fb;
-    }
-    return list.sort((a, b) => b.cachedAt.localeCompare(a.cachedAt));
+    return mergeWatchlistEntries(list, fallbackRows);
   } catch {
-    return readWatchlistFallback();
+    return mergeWatchlistEntries([], fallbackRows);
   }
 }
 
@@ -414,7 +429,11 @@ export async function deleteScoutWatchlistEntry(
   if (db) {
     try {
       const tx = db.transaction(SCOUT_WATCHLIST_STORE, "readwrite");
-      tx.objectStore(SCOUT_WATCHLIST_STORE).delete(id);
+      const store = tx.objectStore(SCOUT_WATCHLIST_STORE);
+      store.clear();
+      for (const item of next) {
+        store.put(item);
+      }
       await txDone(tx);
     } catch {
       // ignore

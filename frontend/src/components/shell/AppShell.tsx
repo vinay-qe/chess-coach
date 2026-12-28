@@ -1031,7 +1031,7 @@ export function AppShell({
         className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
       >
         <header
-          className={`sticky top-0 z-20 overflow-visible border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
+          className={`sticky top-0 z-40 overflow-visible border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
             isDark
               ? "border-[#1E293B] bg-[#0F172A]/92"
               : "border-slate-200/80 bg-white/92"
