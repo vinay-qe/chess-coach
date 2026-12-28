@@ -34,6 +34,12 @@ import {
   writeOpeningProgressMap,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
+import {
+  buildOpeningSelectionUrl,
+  filterDueSm2Nodes,
+  findNextScheduledDueAt,
+  type OpeningsViewMode,
+} from "@/lib/training/openingsDrill";
 import { TrapVaultPanel } from "@/components/training/TrapVaultPanel";
 import {
   TRAP_ARCHETYPE_META,
@@ -141,8 +147,6 @@ function formatLatencySeconds(ms: number | null): string | null {
   if (ms === null || !Number.isFinite(ms)) return null;
   return `${(ms / 1000).toFixed(1)}s/move`;
 }
-
-type OpeningsViewMode = "tree" | "pinned" | "drill" | "spar";
 
 function OpeningsQuerySync({
   onQueryChange,
@@ -412,14 +416,15 @@ export default function OpeningTreePage() {
       setSelectedGate(deriveGateState(node).activeGate);
       resetDrillCounters(`${node.eco} ${node.name}`, node.color);
       if (options?.clearWarmupUrl && typeof window !== "undefined") {
-        window.history.replaceState(
-          null,
-          "",
-          `/openings?node=${encodeURIComponent(node.id)}`,
+        const nextUrl = buildOpeningSelectionUrl(
+          window.location.search,
+          node.id,
+          openingsViewMode,
         );
+        window.history.replaceState(null, "", nextUrl);
       }
     },
-    [resetDrillCounters],
+    [openingsViewMode, resetDrillCounters],
   );
 
   const activateWarmupSpec = useCallback(
@@ -674,15 +679,31 @@ export default function OpeningTreePage() {
     });
   }, [colorFilter, nodeMatchesSource, sortedNodes, sourceFilter, treeSearch]);
 
-  const activeNode = useMemo(
-    () =>
+  const dueDrillNodes = useMemo(
+    () => filterDueSm2Nodes(sortedNodes),
+    [sortedNodes],
+  );
+  const nextReviewDueAt = useMemo(
+    () => findNextScheduledDueAt(sortedNodes),
+    [sortedNodes],
+  );
+
+  const activeNode = useMemo(() => {
+    if (openingsViewMode === "drill" && !warmupSpec) {
+      return (
+        (selectedId ? dueDrillNodes.find((n) => n.id === selectedId) : null) ??
+        dueDrillNodes[0] ??
+        null
+      );
+    }
+    return (
       (selectedId ? nodes.find((n) => n.id === selectedId) : null) ??
       nodes.find((n) => !n.locked && n.isDue) ??
       nodes.find((n) => !n.locked) ??
       nodes[0] ??
-      null,
-    [nodes, selectedId],
-  );
+      null
+    );
+  }, [dueDrillNodes, nodes, openingsViewMode, selectedId, warmupSpec]);
 
   const activeTarget: ActiveDrillTarget | null = useMemo(() => {
     if (warmupSpec) {
@@ -1357,6 +1378,16 @@ export default function OpeningTreePage() {
   };
 
   const handleNextDueLine = () => {
+    if (openingsViewMode === "drill") {
+      if (dueDrillNodes.length === 0) return;
+      const curIdx = dueDrillNodes.findIndex((n) => n.id === activeTarget?.id);
+      const nextNode =
+        dueDrillNodes[(curIdx + 1 + dueDrillNodes.length) % dueDrillNodes.length];
+      if (nextNode) {
+        selectOpeningNode(nextNode, { clearWarmupUrl: true });
+      }
+      return;
+    }
     const unlocked = sortedNodes.filter((n) => !n.locked);
     if (unlocked.length === 0) return;
     const dueFirst = unlocked.filter(
@@ -1572,11 +1603,14 @@ export default function OpeningTreePage() {
   const isDrillActiveOnBoard =
     !sparringActive && !activeTrap && !isCompleted && steps.length > 0;
 
-  const openingsLeafLabel = activeTarget
-    ? activeTarget.isWarmupMode
-      ? `Warm-Up · ${activeTarget.eco}`
-      : `${activeTarget.eco} · ${activeTarget.name}`
-    : undefined;
+  const openingsLeafLabel =
+    openingsViewMode === "drill" && !warmupSpec && dueDrillNodes.length === 0
+      ? undefined
+      : activeTarget
+        ? activeTarget.isWarmupMode
+          ? `Warm-Up · ${activeTarget.eco}`
+          : `${activeTarget.eco} · ${activeTarget.name}`
+        : undefined;
   const openingsBreadcrumbs = useMemo(
     () =>
       resolveNavBreadcrumb(
@@ -1611,27 +1645,39 @@ export default function OpeningTreePage() {
               <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
                 Memory Drills · SM-2
               </span>
-              {nodes.filter((n) => !n.locked).length > 0 && (
+              <span
+                data-testid="openings-drill-due-pill"
+                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                  dueDrillNodes.length > 0
+                    ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                }`}
+              >
+                {dueDrillNodes.length} due
+              </span>
+              {dueDrillNodes.length > 0 ? (
                 <select
-                  aria-label="Choose opening line to drill"
+                  aria-label="Choose due opening line to drill"
                   data-testid="openings-drill-select"
                   value={activeTarget?.id ?? ""}
                   onChange={(e) => {
-                    const found = nodes.find((n) => n.id === e.target.value);
+                    const found = dueDrillNodes.find((n) => n.id === e.target.value);
                     if (found) {
                       selectOpeningNode(found, { clearWarmupUrl: true });
                     }
                   }}
                   className="max-w-[320px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 >
-                  {sortedNodes
-                    .filter((n) => !n.locked)
-                    .map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.eco} · {n.name} ({n.color})
-                      </option>
-                    ))}
+                  {dueDrillNodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.eco} · {n.name} ({n.color})
+                    </option>
+                  ))}
                 </select>
+              ) : (
+                <span className="text-[11px] font-medium text-emerald-300">
+                  All caught up · 0 due
+                </span>
               )}
               <span className="text-[#CBD5E1]">
                 Distraction-free spaced repetition
@@ -1974,6 +2020,77 @@ export default function OpeningTreePage() {
               <div className="h-28 animate-pulse rounded-xl bg-[#0F172A]/60" />
             </div>
           </div>
+        ) : openingsViewMode === "drill" &&
+          !warmupSpec &&
+          dueDrillNodes.length === 0 &&
+          nodes.length > 0 ? (
+          <section
+            data-testid="openings-drill-empty"
+            className="mx-auto max-w-2xl rounded-2xl border border-emerald-500/35 bg-[#1E293B] p-8 text-center shadow-sm"
+          >
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300">
+              ✓ All SM-2 Drills Complete
+            </span>
+            <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
+              0 Lines Due for Review Today
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
+              Lines not yet due stay scheduled by SM-2 and remain available anytime for free study in{" "}
+              <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong>.
+            </p>
+            {nextReviewDueAt && (
+              <p className="mt-2 font-mono text-xs tabular-nums text-[#FBBF24]">
+                Next scheduled review:{" "}
+                {
+                  formatDueLabel({
+                    dueAt: nextReviewDueAt,
+                    drilledCount: 1,
+                    intervalDays: 1,
+                  }).label
+                }
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <Link
+                href="/openings"
+                onClick={(e) => {
+                  if (
+                    e.metaKey ||
+                    e.ctrlKey ||
+                    e.shiftKey ||
+                    e.altKey ||
+                    e.button !== 0
+                  ) {
+                    return;
+                  }
+                  e.preventDefault();
+                  window.history.pushState(null, "", "/openings");
+                }}
+                className="inline-flex min-h-[40px] items-center rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+              >
+                Open Opening Tree &amp; Gates →
+              </Link>
+              <Link
+                href="/openings?mode=spar"
+                onClick={(e) => {
+                  if (
+                    e.metaKey ||
+                    e.ctrlKey ||
+                    e.shiftKey ||
+                    e.altKey ||
+                    e.button !== 0
+                  ) {
+                    return;
+                  }
+                  e.preventDefault();
+                  window.history.pushState(null, "", "/openings?mode=spar");
+                }}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+              >
+                Spar in Maia Lab →
+              </Link>
+            </div>
+          </section>
         ) : !activeTarget ? (
           <section className="rounded-2xl border border-[#334155] bg-[#1E293B] px-6 py-14 text-center shadow-2xs">
             <h2 className="text-lg font-bold text-[#F8FAFC]">
@@ -2431,7 +2548,10 @@ export default function OpeningTreePage() {
               }`}
             >
               {/* Mobile 1-tap opening switcher so users don't have to scroll */}
-              {!warmupSpec && nodes.filter((n) => !n.locked).length > 1 && (
+              {!warmupSpec &&
+                (openingsViewMode === "drill"
+                  ? dueDrillNodes.length > 1
+                  : nodes.filter((n) => !n.locked).length > 1) && (
                 <div className="mx-auto mb-3 w-full max-w-[540px] shrink-0 lg:hidden">
                   <label htmlFor="mobile-opening-select" className="sr-only">
                     Select opening line
@@ -2440,12 +2560,13 @@ export default function OpeningTreePage() {
                     id="mobile-opening-select"
                     value={activeTarget.id}
                     onChange={(e) => {
-                      const found = nodes.find((n) => n.id === e.target.value);
+                      const pool = openingsViewMode === "drill" ? dueDrillNodes : nodes;
+                      const found = pool.find((n) => n.id === e.target.value);
                       if (found) selectOpeningNode(found, { clearWarmupUrl: true });
                     }}
                     className="w-full rounded-xl border border-[#334155] bg-[#0F172A]/80 px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                   >
-                    {sortedNodes.map((n) => (
+                    {(openingsViewMode === "drill" ? dueDrillNodes : sortedNodes).map((n) => (
                       <option key={n.id} value={n.id} disabled={n.locked}>
                         {n.locked ? "🔒 " : n.isDue ? "● " : ""}
                         {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%
@@ -2923,12 +3044,13 @@ export default function OpeningTreePage() {
                             {copiedLink ? "✓ Warm-Up Copied" : "Share Warm-Up Link"}
                           </button>
                         )}
-                        {activeTarget.studyId && (
+                        {activeTarget.studyId && openingsViewMode !== "drill" && (
                           <Link
-                            href="/studies"
+                            href={`/studies?study=${encodeURIComponent(activeTarget.studyId)}`}
+                            data-testid="openings-source-study-link"
                             className="text-xs font-semibold text-[#FBBF24] hover:underline"
                           >
-                            Study ({activeTarget.studyId}) →
+                            Open Source Study →
                           </Link>
                         )}
                       </div>
