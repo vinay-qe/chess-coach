@@ -201,7 +201,7 @@ export function BatchMistakeExtractorModal({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#334155] px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="text-sm font-bold uppercase tracking-wider text-[#FBBF24]">
-              Batch Mistake Extractor · Stockfish 19 WASM
+              Batch Mistake Extractor · Local Engine
             </h2>
             <p className="mt-0.5 text-xs text-[#94A3B8]">
               100% client-side Top Lines scan with 4 cognitive failure tags — zero server cost.
@@ -345,7 +345,7 @@ export function BatchMistakeExtractorModal({
                 <span className="truncate font-semibold text-[#FBBF24]">
                   {progress
                     ? `Scanning Game ${progress.gameIndex}/${progress.totalGames} · Ply ${progress.plyIndex}/${progress.totalPlies}`
-                    : "Initializing Stockfish 19 WASM worker…"}
+                    : "Initializing local analysis engine…"}
                 </span>
                 <span className="shrink-0 font-mono font-bold tabular-nums text-[#F8FAFC]">
                   {pct}%

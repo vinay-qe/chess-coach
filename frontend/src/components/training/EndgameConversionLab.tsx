@@ -521,7 +521,7 @@ export function EndgameConversionLab() {
             </div>
           ) : (
             <div className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2.5 text-xs leading-relaxed text-[#CBD5E1]">
-              Make your first move on the board. Stockfish 19 WASM defends live (with instant offline fallback).
+              Make your first move on the board. Local engine defends live (with instant offline fallback).
             </div>
           )}
 

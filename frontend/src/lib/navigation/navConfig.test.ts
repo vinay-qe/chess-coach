@@ -37,13 +37,15 @@ test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
     "/openings?mode=spar",
     "/learn?tab=endgame",
     "/learn/vision",
-    "/prep?view=cache",
     "/studies?mode=drill",
     "/openings?tab=pinned",
     "/import",
   ]) {
     assert.ok(allSubHrefs.includes(required), `Missing required submenu href: ${required}`);
   }
+  const prepItem = VYUHAM_NAV.find((item) => item.id === "prep");
+  assert.ok(prepItem, "Expected prep nav item");
+  assert.equal(prepItem.children?.length ?? 0, 0, "Prep should have no redundant cache submenu");
 });
 
 test("isSubItemActive distinguishes base routes from parameterized submenu routes", () => {
@@ -67,9 +69,6 @@ test("isSubItemActive distinguishes base routes from parameterized submenu route
   assert.equal(isSubItemActive("/openings?mode=drill", "/openings", "mode=drill"), true);
   assert.equal(isSubItemActive("/openings?mode=spar", "/openings", "mode=spar"), true);
   assert.equal(isSubItemActive("/openings?tab=pinned", "/studies", "tab=pinned"), false);
-
-  assert.equal(isSubItemActive("/prep?view=cache", "/prep", "view=cache"), true);
-  assert.equal(isSubItemActive("/prep", "/prep", "view=cache"), false);
 
   assert.equal(isSubItemActive("/learn", "/learn", ""), true);
   assert.equal(isSubItemActive("/learn", "/learn", "tab=endgame"), false);

@@ -1234,7 +1234,7 @@ export function AppShell({
                     setHandleEditorOpen(false);
                     setOfflineQueueModalOpen(true);
                   }}
-                  title="Offline items waiting locally in IndexedDB — click to inspect, open in Studio, sync, or remove."
+                  title="Offline items waiting locally on this device — click to inspect, open in Studio, sync, or remove."
                   className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     queueSummary.state === "queued"
                       ? "border-sky-400/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
@@ -2084,7 +2084,7 @@ export function AppShell({
                   Offline Sync Queue ({pendingQueueItems.length})
                 </h2>
                 <p className="mt-0.5 text-[11px] text-[#94A3B8]">
-                  Staged locally in IndexedDB on this device until transcribed/synced or removed.
+                  Staged locally on this device until transcribed/synced or removed.
                 </p>
               </div>
               <button

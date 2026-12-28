@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api/client";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
@@ -139,22 +138,10 @@ function writeCachedPrepWatchlist(entries: ScoutWatchlistEntry[]): void {
   cachedPrepWatchlist = entries;
 }
 
-function PrepViewQuerySync({
-  onCacheView,
-}: {
-  onCacheView: (open: boolean) => void;
-}) {
-  const sp = useSearchParams();
-  const view = sp.get("view");
-  useEffect(() => {
-    onCacheView(view === "cache");
-  }, [view, onCacheView]);
-  return null;
-}
-
 export default function OpponentPrepPage() {
   const isClient = useIsClient();
-  const [cacheViewOpen, setCacheViewOpen] = useState(false);
+  const [offlinePopoverOpen, setOfflinePopoverOpen] = useState(false);
+  const offlinePopoverRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<ScoutMode>("directory");
   const [queryInput, setQueryInput] = useState("");
   const [pgnOpponentName, setPgnOpponentName] = useState("");
@@ -301,6 +288,29 @@ export default function OpponentPrepPage() {
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!offlinePopoverOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        offlinePopoverRef.current &&
+        !offlinePopoverRef.current.contains(event.target as Node)
+      ) {
+        setOfflinePopoverOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOfflinePopoverOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [offlinePopoverOpen]);
 
   async function scoutOnlineHandle(
     platform: "lichess" | "chesscom",
@@ -744,54 +754,13 @@ export default function OpponentPrepPage() {
     <AppShell
       section="prep"
       breadcrumb="Prep"
-      breadcrumbSegments={
-        cacheViewOpen
-          ? [
-              { label: "Prep", href: "/prep" },
-              { label: "Offline Cache Status", href: "/prep?view=cache" },
-            ]
-          : [
-              { label: "Prep", href: "/prep" },
-              { label: "Opponent Scout & Watchlist", href: "/prep" },
-            ]
-      }
+      breadcrumbSegments={[
+        { label: "Prep", href: "/prep" },
+        { label: "Opponent Scout & Watchlist", href: "/prep" },
+      ]}
       surface="dark"
     >
-      <Suspense fallback={null}>
-        <PrepViewQuerySync onCacheView={setCacheViewOpen} />
-      </Suspense>
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        {cacheViewOpen && (
-          <section
-            data-testid="prep-offline-cache-panel"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/40 bg-[#1E293B] px-4 py-3.5 shadow-lg"
-          >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                  Offline Cache Status
-                </h2>
-              </div>
-              <p className="text-xs text-[#CBD5E1] tabular-nums">
-                Network:{" "}
-                <strong className="text-[#F8FAFC]">
-                  {isClient && typeof navigator !== "undefined" && !navigator.onLine ? "Offline" : "Online"}
-                </strong>{" "}
-                · Cached Watchlist Dossiers:{" "}
-                <strong className="font-mono text-[#FBBF24]">{watchlist.length}</strong>{" "}
-                · IndexedDB local cache &amp; Stockfish 19 WASM ready for tournament play.
-              </p>
-            </div>
-            <Link
-              href="/prep"
-              onClick={() => setCacheViewOpen(false)}
-              className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
-            >
-              Return to Scouting
-            </Link>
-          </section>
-        )}
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
         {/* Header Bar (Wireframe 07) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
@@ -799,12 +768,47 @@ export default function OpponentPrepPage() {
               <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
                 Pre-Round Tournament Prep &amp; Opponent Scout
               </h1>
-              <StatusPill tone={isOnline ? "success" : "gold"} className="shrink-0 whitespace-nowrap">
-                ✓ {isOnline ? "Offline Ready" : "Offline Active"}
-              </StatusPill>
+              <div ref={offlinePopoverRef} className="relative inline-flex shrink-0">
+                <button
+                  type="button"
+                  data-testid="prep-offline-pill"
+                  aria-expanded={offlinePopoverOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setOfflinePopoverOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    isOnline
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                      : "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                  }`}
+                >
+                  ✓ {isOnline ? "Offline Ready" : "Offline Active"}
+                </button>
+                {offlinePopoverOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Offline status"
+                    data-testid="prep-offline-popover"
+                    className="absolute left-0 top-full z-30 mt-2 w-60 rounded-xl border border-[#334155] bg-[#1E293B] p-3 text-left text-xs shadow-xl"
+                  >
+                    <div className="flex items-center gap-2 font-semibold text-[#F8FAFC]">
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 rounded-full ${isOnline ? "bg-emerald-400" : "bg-[#F59E0B]"}`}
+                      />
+                      <span>{isOnline ? "Online" : "Offline"}</span>
+                    </div>
+                    <p className="mt-1.5 font-mono text-[11px] tabular-nums text-[#CBD5E1]">
+                      {watchlist.length} saved on this device
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#94A3B8]">
+                      Ready for zero-Wi-Fi tournament halls
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
             <p className="mt-1 max-w-2xl text-xs text-[#94A3B8] sm:text-sm">
-              Look up pairings by Name, CFC ID, FIDE ID, online handle, or OTB PGN — cached locally for zero-Wi-Fi tournament halls.
+              Look up pairings by Name, CFC ID, FIDE ID, online handle, or OTB PGN — saved locally for zero-Wi-Fi tournament halls.
             </p>
           </div>
 
@@ -828,7 +832,7 @@ export default function OpponentPrepPage() {
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Hall Mode</p>
             <p className="mt-0.5 text-[#CBD5E1]">
-              <strong className="text-[#F8FAFC]">Available Offline:</strong> Pinned Offline Watchlist dossiers, cached Opening Warm-Up drills, manual OTB SAN/PGN recording, and Stockfish 19 WASM.{" "}
+              <strong className="text-[#F8FAFC]">Available Offline:</strong> Pinned Offline Watchlist dossiers, cached Opening Warm-Up drills, manual OTB SAN/PGN recording, and local engine analysis.{" "}
               <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh FIDE/CFC lookups and live Lichess/Chess.com scouting.
             </p>
           </div>
@@ -1098,7 +1102,7 @@ export default function OpponentPrepPage() {
                 </div>
 
                 {watchlist.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-4 py-8 text-center">
+                  <div className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-4 py-6 text-center">
                     <p className="text-xs font-semibold text-[#F8FAFC]">
                       Watchlist empty
                     </p>
@@ -1203,7 +1207,7 @@ export default function OpponentPrepPage() {
               Opponent Dossier
             </p>
             {!report ? (
-              <VyuhamCard className="px-6 py-16 text-center">
+              <VyuhamCard className="px-6 py-12 text-center">
                 <p className="text-base font-bold text-[#F8FAFC]">
                   Ready to Scout Your Next Pairing
                 </p>

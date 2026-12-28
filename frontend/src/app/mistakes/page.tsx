@@ -1321,7 +1321,7 @@ function MistakeQueueContent() {
           <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Mode Active</p>
             <p className="mt-0.5 text-[#CBD5E1]">
-              <strong className="text-[#F8FAFC]">Available Offline:</strong> Cached Mistake Queue, Opening Drills, OTB SAN/PGN recording, and Stockfish 19 WASM analysis.{" "}
+              <strong className="text-[#F8FAFC]">Available Offline:</strong> Cached Mistake Queue, Opening Drills, OTB SAN/PGN recording, and local engine analysis.{" "}
               <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh Lichess sync and new cloud study imports.
             </p>
           </div>
@@ -2256,7 +2256,7 @@ function MistakeQueueContent() {
                     <button
                       id="open-batch-extract-btn"
                       type="button"
-                      title="Scan PGNs client-side with Stockfish 19 WASM"
+                      title="Scan PGNs locally on this device"
                       onClick={() => setBatchOpen(true)}
                       className="inline-flex items-center rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/22"
                     >

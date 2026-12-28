@@ -137,20 +137,6 @@ export const VYUHAM_NAV: readonly NavItem[] = [
     label: "Tournament Prep",
     shortLabel: "Prep",
     href: "/prep",
-    children: [
-      {
-        id: "prep-scout",
-        label: "Opponent Scout & Watchlist",
-        href: "/prep",
-        description: "Search pairings & prepare dossiers",
-      },
-      {
-        id: "prep-cache",
-        label: "Offline Cache Status",
-        href: "/prep?view=cache",
-        description: "Local IndexedDB readiness & sync state",
-      },
-    ],
   },
   {
     id: "studies",

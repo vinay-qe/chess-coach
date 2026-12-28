@@ -593,7 +593,7 @@ export function ImportScanModal({
                           </p>
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-emerald-300">
-                              ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
+                              ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · On this device)
                             </p>
                             <button
                               type="button"
