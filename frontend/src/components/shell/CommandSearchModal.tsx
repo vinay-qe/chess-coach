@@ -113,7 +113,7 @@ export function CommandSearchModal({
           label: g.title || `${g.white} vs ${g.black}`,
           subtitle: `OTB · ${g.white} vs ${g.black} (${g.result})`,
           onSelect: () => {
-            setStudioHandoff({
+            const hid = setStudioHandoff({
               pgn: g.pgn,
               title: g.title,
               white: g.white,
@@ -123,7 +123,7 @@ export function CommandSearchModal({
               source: "otb",
               sourceGameId: g.id,
             });
-            router.push("/studio");
+            router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
             onClose();
           },
         });
@@ -145,7 +145,7 @@ export function CommandSearchModal({
           label: `vs ${g.opponent_name}`,
           subtitle: `Lichess ${g.speed} · ${g.eco ?? ""} ${g.opening_name ?? ""}`.trim(),
           onSelect: () => {
-            setStudioHandoff({
+            const hid = setStudioHandoff({
               pgn:
                 g.pgn ||
                 `[Event "Lichess ${g.speed}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n*`,
@@ -157,7 +157,7 @@ export function CommandSearchModal({
               source: "lichess",
               sourceGameId: g.id,
             });
-            router.push("/studio");
+            router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
             onClose();
           },
         });

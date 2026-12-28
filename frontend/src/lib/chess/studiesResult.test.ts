@@ -47,4 +47,13 @@ describe("extractPgnResult", () => {
     assert.match(unset, /\[Result "\*"\]/);
     assert.match(unset, /\*$/);
   });
+
+  it("clears trailing unicode ½-½ when resetting result to *", () => {
+    const unicodeDraw = '[Event "Match"]\n[Result "½-½"]\n\n1. d4 d5 ½-½';
+    const reset = updatePgnResultHeader(unicodeDraw, "*");
+    assert.equal(extractPgnResult(reset), "*");
+    assert.match(reset, /\[Result "\*"\]/);
+    assert.doesNotMatch(reset, /½-½/);
+    assert.match(reset, /\*$/);
+  });
 });

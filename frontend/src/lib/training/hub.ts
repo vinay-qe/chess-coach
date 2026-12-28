@@ -1741,6 +1741,7 @@ export type StudioSourceKind =
   | "opening";
 
 export interface StudioHandoffPayload {
+  handoffId?: string;
   pgn: string;
   fallbackPgn?: string;
   title?: string;
@@ -1759,14 +1760,19 @@ export interface StudioHandoffPayload {
   photoFileName?: string;
 }
 
-export function setStudioHandoff(payload: StudioHandoffPayload): void {
-  if (typeof window === "undefined") return;
+export function setStudioHandoff(payload: StudioHandoffPayload): string {
+  const handoffId =
+    payload.handoffId?.trim() ||
+    `h-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  if (typeof window === "undefined") return handoffId;
   try {
-    window.sessionStorage.setItem(STUDIO_HANDOFF_KEY, JSON.stringify(payload));
+    const record: StudioHandoffPayload = { ...payload, handoffId };
+    window.sessionStorage.setItem(STUDIO_HANDOFF_KEY, JSON.stringify(record));
     window.dispatchEvent(new CustomEvent(STUDIO_HANDOFF_EVENT));
   } catch {
     // ignore
   }
+  return handoffId;
 }
 
 export function peekStudioHandoff(): StudioHandoffPayload | null {
@@ -1780,9 +1786,17 @@ export function peekStudioHandoff(): StudioHandoffPayload | null {
   }
 }
 
-export function clearStudioHandoff(): void {
+export function clearStudioHandoff(expectedHandoffId?: string): void {
   if (typeof window === "undefined") return;
   try {
+    if (expectedHandoffId) {
+      const raw = window.sessionStorage.getItem(STUDIO_HANDOFF_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<StudioHandoffPayload>;
+      if (parsed?.handoffId && parsed.handoffId !== expectedHandoffId) {
+        return;
+      }
+    }
     window.sessionStorage.removeItem(STUDIO_HANDOFF_KEY);
   } catch {
     // ignore
@@ -1870,6 +1884,7 @@ export const USER_SESSION_LOCAL_KEYS = [
   "vyuham_sync_health_v1",
   "vyuham_sync_status_v1",
   "chess_coach_studies_v1",
+  "vyuham_study_chapter_results_v1",
   "chess_coach_study_drill_v1",
   "chess_coach_workbench_games_v1",
   "vyuham_threat_lab_log_v1",

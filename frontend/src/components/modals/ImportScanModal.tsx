@@ -323,7 +323,7 @@ export function ImportScanModal({
       !movesText.trim() &&
       !(ocrReview && ocrReview.plies.length > 0)
     ) {
-      setStudioHandoff({
+      const hid = setStudioHandoff({
         pgn: `${headersOnlyPgn}\n\n${result}`,
         title: resolvedEvent,
         white: resolvedWhite,
@@ -335,7 +335,7 @@ export function ImportScanModal({
         photoFileName: stagedPhoto.fileName,
       });
       onClose();
-      router.push("/studio");
+      router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
       return;
     }
 
@@ -433,7 +433,7 @@ export function ImportScanModal({
       }
     }
 
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn: payloadText,
       title:
         tab === "otb"
@@ -449,7 +449,7 @@ export function ImportScanModal({
       photoFileName: tab === "otb" ? stagedPhoto?.fileName : undefined,
     });
     onClose();
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   return (

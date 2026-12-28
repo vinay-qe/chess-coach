@@ -1399,7 +1399,7 @@ export default function OpeningTreePage() {
 
   const handleAnalyzeInStudio = () => {
     if (!activeTarget) return;
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn: activeTarget.keyLinePgn,
       title: `${activeTarget.eco} · ${activeTarget.name}`,
       eco: activeTarget.eco,
@@ -1407,7 +1407,7 @@ export default function OpeningTreePage() {
       orientation: activeTarget.color,
       source: "opening",
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   };
 
   const handleDrillTrap = useCallback((trap: PersonalTrapRecord) => {
@@ -1484,7 +1484,7 @@ export default function OpeningTreePage() {
 
   const handleSparInStudio = useCallback(() => {
     if (!activeTarget) return;
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn: activeTarget.keyLinePgn,
       title: `${activeTarget.eco} · ${activeTarget.name}`,
       eco: activeTarget.eco,
@@ -1492,12 +1492,12 @@ export default function OpeningTreePage() {
       orientation: activeTarget.color,
       source: "opening",
     });
-    router.push(`/studio?spar=1&elo=${maiaElo}`);
+    router.push(`/studio?spar=1&elo=${maiaElo}&handoff=${encodeURIComponent(hid)}`);
   }, [activeTarget, maiaElo, router]);
 
   const handleAnalyzeTrapInStudio = useCallback(
     (trap: PersonalTrapRecord) => {
-      setStudioHandoff({
+      const hid = setStudioHandoff({
         pgn: trap.pgnForStudio,
         title: `Trap · ${trap.eco} ${trap.openingName}`,
         eco: trap.eco,
@@ -1505,14 +1505,14 @@ export default function OpeningTreePage() {
         orientation: trap.sideToMove,
         source: "opening",
       });
-      router.push("/studio");
+      router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
     },
     [router],
   );
 
   const handleAnalyzeModelGameInStudio = useCallback(
     (game: ModelGameRecord) => {
-      setStudioHandoff({
+      const hid = setStudioHandoff({
         pgn: game.pgn,
         title: `${game.eco} · ${game.title}`,
         eco: game.eco,
@@ -1520,7 +1520,7 @@ export default function OpeningTreePage() {
         orientation: game.orientation,
         source: "opening",
       });
-      router.push("/studio");
+      router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
     },
     [router],
   );

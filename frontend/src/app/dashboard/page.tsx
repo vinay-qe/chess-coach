@@ -461,7 +461,7 @@ export default function DashboardPage() {
     const pgn =
       g.pgn ||
       `[Event "Lichess ${g.speed}"]\n[Site "${g.url}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n*`;
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn,
       title: `${g.opening_name ?? "Lichess Game"} vs ${g.opponent_name}`,
       white,
@@ -474,11 +474,11 @@ export default function DashboardPage() {
       source: "lichess",
       sourceGameId: g.id,
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   function openOtbGameInStudio(g: SavedWorkbenchGame) {
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn: g.pgn,
       title: g.title,
       white: g.white,
@@ -488,7 +488,7 @@ export default function DashboardPage() {
       source: "otb",
       sourceGameId: g.id,
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   const fideEntry = getFedEntry(otb, "FIDE");

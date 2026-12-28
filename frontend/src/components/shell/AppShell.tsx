@@ -2161,7 +2161,7 @@ export function AppShell({
                           <button
                             type="button"
                             onClick={() => {
-                              setStudioHandoff({
+                              const hid = setStudioHandoff({
                                 pgn: "",
                                 title: payload.fileName || "OTB Scoresheet",
                                 white: lichessHandle || displayName || "White",
@@ -2172,7 +2172,7 @@ export function AppShell({
                                 photoFileName: payload.fileName || "OTB Scoresheet",
                               });
                               setOfflineQueueModalOpen(false);
-                              router.push("/studio");
+                              router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
                             }}
                             className="rounded-lg border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/25"
                           >

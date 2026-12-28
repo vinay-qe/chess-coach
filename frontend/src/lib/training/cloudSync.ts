@@ -13,6 +13,13 @@ import {
   type StudyNode,
 } from "@/lib/chess/studies";
 import {
+  applyResultOverridesToStudies,
+  loadStudyResultOverrides,
+  mergeStudyResultMaps,
+  persistStudyResultOverrides,
+  type StudyChapterResultMap,
+} from "@/lib/chess/studyResults";
+import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   loadOtbConfig,
@@ -131,7 +138,12 @@ export async function persistOtbConfigToCloud(cfg: OtbRatingConfig): Promise<voi
   ]);
 }
 
-async function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boolean> {
+const studyPushChains = new Map<string, Promise<boolean>>();
+
+async function executePushStudyToSupabase(
+  userId: string,
+  st: StoredStudy,
+): Promise<boolean> {
   try {
     const supabase = createClient();
     const studyKey = st.lichess_study_id || st.local_id;
@@ -177,6 +189,53 @@ async function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boo
     return true;
   } catch {
     return false;
+  }
+}
+
+function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boolean> {
+  const studyKey = `${userId}::${st.lichess_study_id || st.local_id}`;
+  const prev = studyPushChains.get(studyKey) ?? Promise.resolve(true);
+  const next = prev
+    .catch(() => true)
+    .then(() => executePushStudyToSupabase(userId, st));
+  studyPushChains.set(studyKey, next);
+  return next.finally(() => {
+    if (studyPushChains.get(studyKey) === next) {
+      studyPushChains.delete(studyKey);
+    }
+  });
+}
+
+function readCloudResultOverrides(user: User): StudyChapterResultMap {
+  const raw = user.user_metadata?.study_chapter_results;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return raw as StudyChapterResultMap;
+}
+
+/**
+ * LWW-merges and persists chapter result overrides into Supabase Auth user metadata
+ * so manual result edits survive reloads, Lichess re-syncs, and new builds.
+ */
+export async function persistStudyResultOverridesToCloud(
+  overrides: StudyChapterResultMap,
+): Promise<void> {
+  const online = typeof navigator === "undefined" ? true : navigator.onLine;
+  if (!online) return;
+  try {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    const cloudMap = readCloudResultOverrides(user);
+    const merged = mergeStudyResultMaps(cloudMap, overrides);
+    persistStudyResultOverrides(merged);
+    snapshotUserLocalState(user.id);
+    await supabase.auth.updateUser({
+      data: { study_chapter_results: merged },
+    });
+  } catch {
+    // non-fatal — localStorage & vault already hold the authoritative override
   }
 }
 
@@ -407,9 +466,26 @@ async function runSyncUserCloudState(user: User): Promise<{
     // non-fatal
   }
 
-  // 2. Studies & Chapters bidirectional sync
+  // 2. Replay any offline-queued mutations in FIFO order BEFORE pulling from cloud
+  await replayPendingCloudMutations(user.id);
+
+  // 2b. Hydrate & LWW-merge chapter result overrides from Supabase user_metadata
+  let mergedOverrides: StudyChapterResultMap = loadStudyResultOverrides();
   try {
-    const localStudies = loadStoredStudies();
+    const cloudOverrides = readCloudResultOverrides(user);
+    mergedOverrides = mergeStudyResultMaps(cloudOverrides, mergedOverrides);
+    persistStudyResultOverrides(mergedOverrides);
+    if (JSON.stringify(mergedOverrides) !== JSON.stringify(cloudOverrides)) {
+      void supabase.auth.updateUser({
+        data: { study_chapter_results: mergedOverrides },
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+
+  // 3. Studies & Chapters bidirectional sync
+  try {
     const { data: cloudStudyRows, error: studyErr } = await supabase
       .from("studies")
       .select(
@@ -460,6 +536,10 @@ async function runSyncUserCloudState(user: User): Promise<{
           }
         }
       }
+
+      // Re-read local studies AFTER the async network query so in-flight edits are never clobbered
+      const localStudies = loadStoredStudies();
+      mergedOverrides = mergeStudyResultMaps(mergedOverrides, loadStudyResultOverrides());
 
       const cloudStudies: StoredStudy[] = filterNonBlankStudies(
         cloudStudyRows.map((row) => ({
@@ -524,6 +604,8 @@ async function runSyncUserCloudState(user: User): Promise<{
 
         const mergedStudy: StoredStudy = {
           ...cloudMatch,
+          // Preserve local_id so active selection on /studies never breaks mid-session
+          local_id: st.local_id || cloudMatch.local_id,
           is_repertoire:
             typeof st.is_repertoire === "boolean"
               ? st.is_repertoire
@@ -539,27 +621,50 @@ async function runSyncUserCloudState(user: User): Promise<{
         }
       }
 
-      const merged = Array.from(mergedMap.values());
-      studiesCount = merged.length;
+      const rawMerged = Array.from(mergedMap.values());
+      const finalMerged = applyResultOverridesToStudies(rawMerged, mergedOverrides);
+      studiesCount = finalMerged.length;
       if (
         studiesHydrated ||
         cloudStudies.length > 0 ||
-        merged.length !== localStudies.length
+        finalMerged.length !== localStudies.length
       ) {
-        persistStoredStudies(merged);
+        persistStoredStudies(finalMerged);
         studiesHydrated = true;
       }
 
+      // Push any studies whose effective PGNs (after overrides) differ from cloud
+      const pushedKeys = new Set(localOnlyToPush.map((s) => s.lichess_study_id || s.local_id));
+      for (const st of finalMerged) {
+        const key = st.lichess_study_id || st.local_id;
+        if (pushedKeys.has(key)) continue;
+        const cloudMatch = cloudStudies.find((c) => (c.lichess_study_id || c.local_id) === key);
+        if (!cloudMatch) continue;
+        const differs = st.chapters.some((ch) => {
+          const cCh = cloudMatch.chapters.find(
+            (x) =>
+              (ch.lichess_chapter_id && x.lichess_chapter_id === ch.lichess_chapter_id) ||
+              x.index === ch.index,
+          );
+          return cCh && cCh.pgn !== ch.pgn;
+        });
+        if (differs) {
+          localOnlyToPush.push(st);
+          pushedKeys.add(key);
+        }
+      }
+
       for (const st of localOnlyToPush) {
-        void pushStudyToSupabase(user.id, st);
+        const finalSt =
+          finalMerged.find(
+            (f) => (f.lichess_study_id || f.local_id) === (st.lichess_study_id || st.local_id),
+          ) ?? st;
+        void pushStudyToSupabase(user.id, finalSt);
       }
     }
   } catch {
     // non-fatal
   }
-
-  // 3. Replay any offline-queued mutations in FIFO order once connected
-  void replayPendingCloudMutations(user.id);
 
   // 4. Snapshot merged state back into this user's durable local vault
   snapshotUserLocalState(user.id);

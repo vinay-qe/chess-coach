@@ -1,6 +1,7 @@
 export const USER_VAULT_PREFIX = "vyuham_user_vault_v1::";
 export const LAST_ACTIVE_USER_KEY = "vyuham_last_active_user_id_v1";
 export const STUDIES_VAULT_KEY = "chess_coach_studies_v1";
+export const STUDY_RESULTS_VAULT_KEY = "vyuham_study_chapter_results_v1";
 
 export interface UserVaultRecord {
   version: 1;
@@ -215,9 +216,50 @@ export function snapshotUserLocalStateWithKeys(
   }
 }
 
+function mergeStudyResultOverridesJson(
+  activeRaw: string | null,
+  vaultedRaw: string,
+): { mergedRaw: string; changed: boolean } {
+  const parse = (raw: string | null): Record<string, { result: string; updatedAt: string }> => {
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, { result: string; updatedAt: string }>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+  const active = parse(activeRaw);
+  const vaulted = parse(vaultedRaw);
+  const merged: Record<string, { result: string; updatedAt: string }> = { ...active };
+  let changed = false;
+
+  for (const [k, vEntry] of Object.entries(vaulted)) {
+    if (!vEntry || typeof vEntry !== "object" || typeof vEntry.updatedAt !== "string") {
+      continue;
+    }
+    const aEntry = active[k];
+    if (!aEntry) {
+      merged[k] = vEntry;
+      changed = true;
+      continue;
+    }
+    const aTs = Date.parse(aEntry.updatedAt || "") || 0;
+    const vTs = Date.parse(vEntry.updatedAt || "") || 0;
+    if (vTs > aTs) {
+      merged[k] = vEntry;
+      changed = true;
+    }
+  }
+  return { mergedRaw: JSON.stringify(merged), changed };
+}
+
 /**
  * Restore a user's durable vault back into active localStorage keys.
- * Union-merges `chess_coach_studies_v1` so neither active nor vaulted studies are lost.
+ * Union-merges `chess_coach_studies_v1` and LWW-merges `vyuham_study_chapter_results_v1`
+ * so neither active nor vaulted studies or result edits are lost.
  */
 export function restoreUserLocalStateFromVault(
   userId: string,
@@ -248,6 +290,16 @@ export function restoreUserLocalStateFromVault(
           storage.setItem(key, mergedRaw);
           restoredKeys.push(key);
           studiesRestored = addedCount;
+        }
+        continue;
+      }
+
+      if (key === STUDY_RESULTS_VAULT_KEY) {
+        const activeRaw = storage.getItem(key);
+        const { mergedRaw, changed } = mergeStudyResultOverridesJson(activeRaw, vaultedRaw);
+        if (changed || (isEmptyJsonValue(activeRaw) && !isEmptyJsonValue(mergedRaw))) {
+          storage.setItem(key, mergedRaw);
+          restoredKeys.push(key);
         }
         continue;
       }

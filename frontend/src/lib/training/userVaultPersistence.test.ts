@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   LAST_ACTIVE_USER_KEY,
   STUDIES_VAULT_KEY,
+  STUDY_RESULTS_VAULT_KEY,
   USER_VAULT_PREFIX,
   getLastActiveUserId,
   restoreUserLocalStateFromVault,
@@ -33,6 +34,7 @@ class MemoryStorage implements Storage {
 
 const TEST_KEYS = [
   STUDIES_VAULT_KEY,
+  STUDY_RESULTS_VAULT_KEY,
   "chess_coach_study_drill_v1",
   "aichess_otb_ratings_v1",
   "vyuham_configured_openings_v1",
@@ -161,5 +163,37 @@ describe("Per-User Local Vault Persistence", () => {
       merged.find((s) => s.lichess_study_id === "shared-id")?.name,
       "Shared Study (Active)",
     );
+  });
+
+  it("LWW-merges active and vaulted study chapter result overrides on restore", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      STUDY_RESULTS_VAULT_KEY,
+      JSON.stringify({
+        "s1::c1": { result: "1-0", updatedAt: "2026-12-28T10:00:00.000Z" },
+        "s1::c2": { result: "0-1", updatedAt: "2026-12-28T12:00:00.000Z" },
+      }),
+    );
+    snapshotUserLocalStateWithKeys(TEST_KEYS, "user-a", storage);
+
+    // Active has newer edit on c1, older edit on c2, and brand-new c3
+    storage.setItem(
+      STUDY_RESULTS_VAULT_KEY,
+      JSON.stringify({
+        "s1::c1": { result: "1/2-1/2", updatedAt: "2026-12-28T11:00:00.000Z" },
+        "s1::c2": { result: "1-0", updatedAt: "2026-12-28T09:00:00.000Z" },
+        "s1::c3": { result: "1-0", updatedAt: "2026-12-28T11:30:00.000Z" },
+      }),
+    );
+
+    const restored = restoreUserLocalStateFromVault("user-a", storage);
+    assert.ok(restored.restoredKeys.includes(STUDY_RESULTS_VAULT_KEY));
+    const merged = JSON.parse(storage.getItem(STUDY_RESULTS_VAULT_KEY) ?? "{}") as Record<
+      string,
+      { result: string; updatedAt: string }
+    >;
+    assert.equal(merged["s1::c1"].result, "1/2-1/2");
+    assert.equal(merged["s1::c2"].result, "0-1");
+    assert.equal(merged["s1::c3"].result, "1-0");
   });
 });

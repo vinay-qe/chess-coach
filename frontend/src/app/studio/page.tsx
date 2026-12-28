@@ -72,6 +72,7 @@ import {
   clearStudioHandoff,
   consumeStudioHandoff,
   peekStudioHandoff,
+  type StudioHandoffPayload,
   type StudioSourceKind,
 } from "@/lib/training/hub";
 
@@ -540,6 +541,7 @@ function parseHandoffTimeline(
 }
 
 interface ResolvedHandoffState {
+  handoffId?: string;
   timeline: PlySnapshot[];
   meta: GameMeta;
   sourceKind: StudioSourceKind;
@@ -616,11 +618,13 @@ function resolveStudyChapterFromParams(
 }
 
 function StudioContent({
+  handoffParam = null,
   studyParam,
   chapterParam,
   sparParam = null,
   eloParam = null,
 }: {
+  handoffParam?: string | null;
   studyParam: string | null;
   chapterParam: string | null;
   sparParam?: string | null;
@@ -666,8 +670,11 @@ function StudioContent({
   const initialHandoff = useMemo<ResolvedHandoffState | null>(() => {
     if (!isClient) return null;
     const handoff = peekStudioHandoff();
+    const hasFreshExplicitHandoff =
+      Boolean(handoff?.pgn || handoff?.fallbackPgn || handoff?.photoBlobId) &&
+      (Boolean(handoffParam) || handoff?.source !== "study");
 
-    if (studyParam) {
+    if (studyParam && !hasFreshExplicitHandoff) {
       const handoffMatchesRoute =
         Boolean(handoff?.pgn || handoff?.fallbackPgn) &&
         handoff?.studyId === studyParam &&
@@ -696,6 +703,7 @@ function StudioContent({
               : handoff.result || "*";
           const resolvedDate = parsed.meta.date || handoff.date || "";
           return {
+            handoffId: handoff.handoffId,
             timeline: parsed.timeline,
             meta: {
               ...parsed.meta,
@@ -756,6 +764,7 @@ function StudioContent({
           : handoff.result || "*";
       const resolvedDate = parsed.meta.date || handoff.date || "";
       return {
+        handoffId: handoff.handoffId,
         timeline: parsed.timeline,
         meta: {
           ...parsed.meta,
@@ -781,6 +790,7 @@ function StudioContent({
           ? handoff.black!.trim()
           : null;
         return {
+          handoffId: handoff.handoffId,
           timeline: EMPTY_TIMELINE,
           meta: {
             ...DEFAULT_META,
@@ -800,7 +810,7 @@ function StudioContent({
       }
       return null;
     }
-  }, [isClient, studyParam, chapterParam]);
+  }, [isClient, handoffParam, studyParam, chapterParam]);
 
   const timeline = timelineOverride ?? initialHandoff?.timeline ?? EMPTY_TIMELINE;
   const meta = metaOverride ?? initialHandoff?.meta ?? DEFAULT_META;
@@ -1175,23 +1185,22 @@ function StudioContent({
     }
   }, [activePhotoBlobId, focusNextStudioIssue, meta, setMeta, setTimeline, studioOcrBusy]);
 
-  useEffect(() => {
-    // Defer clearing so React StrictMode double-mounts never drop the handoff before initialHandoff commits.
-    const clearTimer = initialHandoff
-      ? window.setTimeout(() => {
-          clearStudioHandoff();
-        }, 0)
-      : null;
+  const appliedHandoffIdRef = useRef<string | null>(initialHandoff?.handoffId ?? null);
 
-    function loadHandoffIfPresent() {
-      const handoff = consumeStudioHandoff();
-      if (handoff?.photoBlobId) {
+  useEffect(() => {
+    function applyPendingHandoff(handoff: StudioHandoffPayload) {
+      if (handoff.photoBlobId) {
         setOtbPhotoDismissed(false);
         setOtbPhotoIdOverride(handoff.photoBlobId);
         setOtbPhotoNameOverride(handoff.photoFileName ?? "OTB Scoresheet");
         setOtbPhotoOpen(true);
+      } else {
+        setOtbPhotoDismissed(true);
+        setOtbPhotoIdOverride(null);
+        setOtbPhotoNameOverride(null);
+        setOtbPhotoOpen(false);
       }
-      if (handoff?.pgn || handoff?.fallbackPgn || handoff?.photoBlobId) {
+      if (handoff.pgn || handoff.fallbackPgn || handoff.photoBlobId) {
         try {
           const parsed =
             handoff.pgn || handoff.fallbackPgn
@@ -1250,6 +1259,38 @@ function StudioContent({
             );
           }
         }
+      }
+      if (
+        handoff.source !== "study" &&
+        typeof window !== "undefined" &&
+        window.location.search.includes("study=")
+      ) {
+        window.history.replaceState(null, "", "/studio");
+      }
+      appliedHandoffIdRef.current = handoff.handoffId ?? null;
+      clearStudioHandoff(handoff.handoffId);
+    }
+
+    // Handle router cache / Activity restorations where a newer handoff arrived without re-running useMemo.
+    const pending = peekStudioHandoff();
+    let clearTimer: number | null = null;
+    if (
+      pending &&
+      (pending.pgn || pending.fallbackPgn || pending.photoBlobId) &&
+      pending.handoffId !== appliedHandoffIdRef.current
+    ) {
+      window.setTimeout(() => applyPendingHandoff(pending), 0);
+    } else if (initialHandoff?.handoffId) {
+      const idToClear = initialHandoff.handoffId;
+      clearTimer = window.setTimeout(() => {
+        clearStudioHandoff(idToClear);
+      }, 150);
+    }
+
+    function loadHandoffIfPresent() {
+      const handoff = consumeStudioHandoff();
+      if (handoff) {
+        applyPendingHandoff(handoff);
       }
     }
 
@@ -3913,14 +3954,16 @@ function StudioContent({
 
 function StudioRouteShell() {
   const searchParams = useSearchParams();
+  const handoffParam = searchParams.get("handoff");
   const studyParam = searchParams.get("study");
   const chapterParam = searchParams.get("chapter");
   const sparParam = searchParams.get("spar");
   const eloParam = searchParams.get("elo");
-  const routeKey = `${studyParam ?? ""}:${chapterParam ?? ""}:${sparParam ?? ""}:${eloParam ?? ""}`;
+  const routeKey = `${handoffParam ?? ""}:${studyParam ?? ""}:${chapterParam ?? ""}:${sparParam ?? ""}:${eloParam ?? ""}`;
   return (
     <StudioContent
       key={routeKey}
+      handoffParam={handoffParam}
       studyParam={studyParam}
       chapterParam={chapterParam}
       sparParam={sparParam}
@@ -3931,7 +3974,7 @@ function StudioRouteShell() {
 
 export default function StudioPage() {
   return (
-    <Suspense fallback={<StudioContent studyParam={null} chapterParam={null} />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#0F172A]" aria-busy="true" />}>
       <StudioRouteShell />
     </Suspense>
   );

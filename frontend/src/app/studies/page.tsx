@@ -51,6 +51,12 @@ import {
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
+  applyResultOverridesToStudies,
+  loadStudyResultOverrides,
+  recordStudyChapterResultOverride,
+} from "@/lib/chess/studyResults";
+import {
+  persistStudyResultOverridesToCloud,
   persistStudyToCloud,
   syncUserCloudState,
 } from "@/lib/training/cloudSync";
@@ -377,6 +383,19 @@ export default function StudiesPage() {
         const hydratedStudies = loadStoredStudies();
         if (hydratedStudies.length > 0) {
           setStudies(hydratedStudies);
+          setSelectedStudyId((prev) => {
+            if (prev && hydratedStudies.some((s) => s.local_id === prev)) {
+              return prev;
+            }
+            if (prev) {
+              const barePrev = prev.replace(/^lichess:/i, "");
+              const matched = hydratedStudies.find(
+                (s) => s.lichess_study_id === barePrev || s.lichess_study_id === prev,
+              );
+              if (matched) return matched.local_id;
+            }
+            return hydratedStudies[0].local_id;
+          });
           if (localStudies.length === 0) {
             const params = new URLSearchParams(window.location.search);
             const reqStudy = params.get("study");
@@ -555,17 +574,41 @@ export default function StudiesPage() {
           imported.lichess_study_id &&
           s.lichess_study_id === imported.lichess_study_id,
       );
+      const existingStudy = existingIdx >= 0 ? studies[existingIdx] : null;
       const localId =
-        existingIdx >= 0
-          ? studies[existingIdx].local_id
+        existingStudy
+          ? existingStudy.local_id
           : imported.lichess_study_id || `pgn-${Date.now()}`;
 
-      const stored: StoredStudy = {
+      const mergedChapters = nonBlankChapters.map((ch) => {
+        if (!existingStudy) return ch;
+        const prevCh = existingStudy.chapters.find(
+          (c) =>
+            (ch.lichess_chapter_id &&
+              c.lichess_chapter_id === ch.lichess_chapter_id) ||
+            c.index === ch.index,
+        );
+        if (!prevCh) return ch;
+        const freshRes = extractPgnResult(ch.pgn);
+        const prevRes = extractPgnResult(prevCh.pgn);
+        if (freshRes === "*" && prevRes !== "*") {
+          return { ...ch, pgn: updatePgnResultHeader(ch.pgn, prevRes) };
+        }
+        return ch;
+      });
+
+      const baseStored: StoredStudy = {
         ...imported,
-        chapters: nonBlankChapters,
+        chapters: mergedChapters,
         local_id: localId,
         imported_at: new Date().toISOString(),
+        ...(existingStudy && typeof existingStudy.is_repertoire === "boolean"
+          ? { is_repertoire: existingStudy.is_repertoire }
+          : {}),
       };
+      const stored =
+        applyResultOverridesToStudies([baseStored], loadStudyResultOverrides())[0] ??
+        baseStored;
 
       const nextList =
         existingIdx >= 0
@@ -780,19 +823,36 @@ export default function StudiesPage() {
     if (!currentStudy || !currentChapter) return;
     let updatedStudy: StoredStudy | null = null;
     const nowIso = new Date().toISOString();
-    const nextStudies = studies.map((st) => {
-      if (st.local_id !== currentStudy.local_id) return st;
-      const nextChapters = st.chapters.map((ch) =>
-        ch.index === currentChapter.index
+    const nextOverrides = recordStudyChapterResultOverride(
+      currentStudy,
+      currentChapter,
+      nextResult,
+      nowIso,
+    );
+    const freshStudies = loadStoredStudies();
+    const baseStudies = freshStudies.length > 0 ? freshStudies : studies;
+    const targetStudyKey = currentStudy.lichess_study_id || currentStudy.local_id;
+    const nextStudies = baseStudies.map((st) => {
+      const stKey = st.lichess_study_id || st.local_id;
+      if (st.local_id !== currentStudy.local_id && stKey !== targetStudyKey) {
+        return st;
+      }
+      const nextChapters = st.chapters.map((ch) => {
+        const matches =
+          ch.lichess_chapter_id && currentChapter.lichess_chapter_id
+            ? ch.lichess_chapter_id === currentChapter.lichess_chapter_id
+            : ch.index === currentChapter.index;
+        return matches
           ? { ...ch, pgn: updatePgnResultHeader(ch.pgn, nextResult) }
-          : ch,
-      );
+          : ch;
+      });
       updatedStudy = { ...st, imported_at: nowIso, chapters: nextChapters };
       return updatedStudy;
     });
     setStudies(nextStudies);
     persistStoredStudies(nextStudies);
     snapshotUserLocalState(userId);
+    void persistStudyResultOverridesToCloud(nextOverrides);
     if (updatedStudy) {
       void persistStudyToCloud(updatedStudy);
     }

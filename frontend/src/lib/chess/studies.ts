@@ -1,6 +1,10 @@
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Key } from "@lichess-org/chessground/types";
+import {
+  applyResultOverridesToStudies,
+  loadStudyResultOverrides,
+} from "./studyResults.ts";
 
 export interface LichessStudySummary {
   id: string;
@@ -159,7 +163,7 @@ export function updatePgnResultHeader(pgn: string, nextResult: string): string {
     updated = `[Result "${validResult}"]\n\n${updated.trim()}`;
   }
   updated = updated.replace(
-    /(?:^|\s)(1-0|0-1|1\/2-1\/2|\*)\s*$/,
+    /(?:^|\s)(1-0|0-1|1\/2-1\/2|½-½|\*)\s*$/,
     ` ${validResult}`,
   );
   return updated;
@@ -172,7 +176,10 @@ export function loadStoredStudies(): StoredStudy[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return filterNonBlankStudies(parsed as StoredStudy[]);
+    return applyResultOverridesToStudies(
+      filterNonBlankStudies(parsed as StoredStudy[]),
+      loadStudyResultOverrides(),
+    );
   } catch {
     return [];
   }

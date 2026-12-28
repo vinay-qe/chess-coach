@@ -11,6 +11,8 @@ import {
   VyuhamCard,
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import {
+  buildChapterMainlinePgn,
+  extractPgnResult,
   isBlankStudyChapter,
   loadStoredStudies,
   type StoredStudy,
@@ -189,7 +191,7 @@ export default function GamesAndScoresheetsPage() {
     const date = g.created_at
       ? new Date(g.created_at).toISOString().slice(0, 10)
       : "";
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn:
         g.pgn ||
         `[Event "Lichess ${g.speed}"]\n[Site "${g.url}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n*`,
@@ -204,28 +206,33 @@ export default function GamesAndScoresheetsPage() {
       source: "lichess",
       sourceGameId: g.id,
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   function openStudyChapterInStudio(row: StudyChapterRow) {
-    setStudioHandoff({
-      pgn: row.chapter.pgn,
+    const rawPgn = row.chapter.pgn?.trim() || "";
+    const fallbackPgn = buildChapterMainlinePgn(row.studyName, row.chapter);
+    const hid = setStudioHandoff({
+      pgn: rawPgn || fallbackPgn,
+      fallbackPgn,
       title: `${row.studyName} · ${row.chapter.name}`,
       white: row.white || "White",
       black: row.black || "Black",
-      result: row.result,
+      result: extractPgnResult(row.chapter.pgn),
       date: row.date,
       eco: row.chapter.eco ?? undefined,
       openingName: row.chapter.opening ?? undefined,
       orientation: row.chapter.orientation,
       source: "study",
       sourceGameId: row.key,
+      studyId: row.studyLocalId,
+      chapterIndex: row.chapter.index,
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   function openOtbInStudio(g: SavedWorkbenchGame) {
-    setStudioHandoff({
+    const hid = setStudioHandoff({
       pgn: g.pgn,
       title: g.title,
       white: g.white,
@@ -235,7 +242,7 @@ export default function GamesAndScoresheetsPage() {
       source: "otb",
       sourceGameId: g.id,
     });
-    router.push("/studio");
+    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
   }
 
   function deleteOtbGame(id: string) {
