@@ -271,3 +271,44 @@ test("extractScoresheetMovesWithFallback cascades BYOK -> server -> local OCR", 
     assert.equal(localRes.fallbackReason, "fallback");
   }
 });
+
+test("validateAndRepairOcrTokens keeps all extracted moves visible and highlights downstream suspect tokens", () => {
+  const tokens = tokenizeOcrMoves(
+    "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Rd7 5. Nf3 Ngf6 6. Bd3 Nxe4 7. Bxe4 Nf6 8. Bd3 Bg4 9. 0-0",
+  );
+  const state = validateAndRepairOcrTokens(tokens);
+  assert.equal(state.plies.length, tokens.length);
+  assert.equal(state.redCount, 1);
+  assert.equal(state.queuedCount, 9);
+  assert.equal(state.suspectCount, 0);
+  assert.equal(state.ambiguousCount, 1);
+  assert.equal(state.plies[7].status, "red");
+  assert.equal(state.plies[8].status, "queued");
+  assert.equal(state.plies[16].status, "queued");
+  assert.equal(state.plies[16].san, "O-O");
+
+  // Downstream garbled token (e.g. Ncé6) should be highlighted as suspect immediately
+  const noisyTokens = tokenizeOcrMoves(
+    "1. e4 eb 2. Nf3 Ncé6 3. Bb5 a6 4. Ba4 Nf6",
+  );
+  const noisyState = validateAndRepairOcrTokens(noisyTokens);
+  assert.equal(noisyState.plies.length, noisyTokens.length);
+  assert.equal(noisyState.plies[1].status, "red");
+  assert.equal(noisyState.plies[1].rawToken, "eb");
+  assert.equal(noisyState.plies[2].status, "queued");
+  assert.equal(noisyState.plies[3].status, "suspect");
+  assert.equal(noisyState.plies[3].rawToken, "Ncé6");
+  assert.ok(noisyState.suspectCount >= 1);
+  assert.ok(noisyState.ambiguousCount >= 2);
+
+  // Fixing downstream suspect FIRST preserves rawTokens, then fixing upstream Red cascades all to Green
+  const fixedDownstream = applyOcrCandidateFix(noisyState, 3, "Nc6");
+  assert.equal(fixedDownstream.plies[3].rawToken, "Nc6");
+  assert.equal(fixedDownstream.plies[1].status, "red");
+  const fixedAll = applyOcrCandidateFix(fixedDownstream, 1, "e5");
+  assert.equal(fixedAll.redCount, 0);
+  assert.equal(fixedAll.suspectCount, 0);
+  assert.equal(fixedAll.queuedCount, 0);
+  assert.equal(fixedAll.greenCount, 8);
+  assert.equal(fixedAll.validPgn, "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6");
+});

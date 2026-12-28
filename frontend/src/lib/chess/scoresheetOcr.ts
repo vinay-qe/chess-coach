@@ -9,7 +9,7 @@ export interface SanitizedOcrResult {
 
 export type OcrGameResult = "1-0" | "0-1" | "1/2-1/2" | "*";
 
-export type OcrPlyStatus = "green" | "amber" | "red";
+export type OcrPlyStatus = "green" | "amber" | "red" | "queued" | "suspect";
 
 export interface OcrValidatedPly {
   plyIndex: number;
@@ -30,6 +30,9 @@ export interface OcrReviewState {
   greenCount: number;
   amberCount: number;
   redCount: number;
+  suspectCount: number;
+  queuedCount: number;
+  ambiguousCount: number;
   firstIssueIndex: number | null;
   remainingRawTokens: string[];
 }
@@ -212,12 +215,21 @@ function rankClosestLegalMoves(
     .map((entry) => entry.san);
 }
 
+const CLEAN_SAN_SYNTAX_RE =
+  /^(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?$/;
+
+function isCleanSanSyntax(tok: string): boolean {
+  return CLEAN_SAN_SYNTAX_RE.test(tok.trim());
+}
+
 /**
  * Walks an OCR token list from the starting position on chess.js and classifies
- * each ply as Green (direct legal match), Amber (auto-repaired shorthand or
- * disambiguated OCR quirk with 1-click chips), or Red (illegal — stops and
- * ranks closest legal SAN candidates while preserving remainingRawTokens for
- * instant cascade re-validation).
+ * every extracted ply across the full sheet:
+ * - Green: direct legal match
+ * - Amber: auto-repaired shorthand or disambiguated OCR quirk with 1-click chips
+ * - Red: first illegal move (stops strictly legal PGN prefix)
+ * - Suspect: downstream token that looks ambiguous/garbled even under speculative lookahead
+ * - Queued: downstream token with plausible SAN awaiting upstream Red fix
  */
 export function validateAndRepairOcrTokens(rawTokens: string[]): OcrReviewState {
   const chess = new Chess();
@@ -226,6 +238,8 @@ export function validateAndRepairOcrTokens(rawTokens: string[]): OcrReviewState 
   let greenCount = 0;
   let amberCount = 0;
   let redCount = 0;
+  let suspectCount = 0;
+  let queuedCount = 0;
   let firstIssueIndex: number | null = null;
   let remainingRawTokens: string[] = [];
 
@@ -407,7 +421,8 @@ export function validateAndRepairOcrTokens(rawTokens: string[]): OcrReviewState 
       }
     }
 
-    // 3. Red: illegal move — stop and offer closest legal candidates
+    // 3. Red: illegal move — stop strictly legal prefix, but keep scanning ALL remaining
+    // tokens on the sheet via a speculative shadow board so every ambiguous move is visible.
     const candidates = rankClosestLegalMoves(
       rawToken,
       legalMoves,
@@ -422,12 +437,131 @@ export function validateAndRepairOcrTokens(rawTokens: string[]): OcrReviewState 
       rawToken,
       san: null,
       status: "red",
-      repairReason: `"${rawToken}" is not legal here — tap the closest move`,
+      repairReason: `"${rawToken}" is not legal here — tap the closest move or edit SAN`,
       candidates,
     });
     redCount += 1;
     if (firstIssueIndex === null) firstIssueIndex = i;
     remainingRawTokens = rawTokens.slice(i + 1);
+
+    const shadowChess = new Chess(chess.fen());
+    let shadowAlive = false;
+    if (candidates.length > 0) {
+      try {
+        const applied = shadowChess.move(candidates[0]);
+        shadowAlive = Boolean(applied);
+      } catch {
+        shadowAlive = false;
+      }
+    }
+
+    for (let j = i + 1; j < rawTokens.length; j += 1) {
+      const tok = rawTokens[j];
+      const dMoveNumber = Math.floor(j / 2) + 1;
+      const dColor: "w" | "b" = j % 2 === 0 ? "w" : "b";
+      const dStripped = stripSanSuffix(tok);
+      const isNonStandardCastle =
+        /^([0Oo]-[0Oo](?:-[0Oo])?)$/.test(dStripped) &&
+        !/^O-O(?:-O)?$/.test(dStripped);
+
+      if (shadowAlive) {
+        let matchedSan: string | null = null;
+        try {
+          if (isNonStandardCastle) {
+            const targetCastle = dStripped.length === 5 ? "O-O-O" : "O-O";
+            const found = shadowChess
+              .moves({ verbose: true })
+              .find((m) => stripSanSuffix(m.san) === targetCastle);
+            if (found) {
+              shadowChess.move(found.san);
+              matchedSan = found.san;
+            }
+          } else {
+            const moved = shadowChess.move(tok);
+            if (moved) matchedSan = moved.san;
+          }
+        } catch {
+          matchedSan = null;
+        }
+
+        if (matchedSan) {
+          plies.push({
+            plyIndex: j,
+            moveNumber: dMoveNumber,
+            color: dColor,
+            rawToken: tok,
+            san: matchedSan,
+            status: "queued",
+            repairReason: isNonStandardCastle
+              ? `Castling shorthand "${tok}" → ${matchedSan} (will verify after earlier fix)`
+              : "Extracted from sheet — will auto-verify once earlier move is fixed",
+            candidates: [],
+          });
+          queuedCount += 1;
+          continue;
+        }
+
+        const shadowLegal = shadowChess.moves({ verbose: true });
+        const specCandidates = rankClosestLegalMoves(
+          tok,
+          shadowLegal,
+          shadowChess.fen(),
+          rawTokens[j + 1],
+          6,
+        );
+        const looksLikeNearMiss =
+          specCandidates.length > 0 &&
+          /^[A-Za-z0-9x=+#-]{2,7}$/.test(tok) &&
+          /[a-h]/.test(tok);
+        if (looksLikeNearMiss) {
+          try {
+            shadowChess.move(specCandidates[0]);
+          } catch {
+            shadowAlive = false;
+          }
+        } else {
+          shadowAlive = false;
+        }
+        plies.push({
+          plyIndex: j,
+          moveNumber: dMoveNumber,
+          color: dColor,
+          rawToken: tok,
+          san: null,
+          status: "suspect",
+          repairReason: `"${tok}" looks ambiguous or misread — click to edit or fix`,
+          candidates: specCandidates,
+        });
+        suspectCount += 1;
+        continue;
+      }
+
+      if (isCleanSanSyntax(tok)) {
+        plies.push({
+          plyIndex: j,
+          moveNumber: dMoveNumber,
+          color: dColor,
+          rawToken: tok,
+          san: null,
+          status: "queued",
+          repairReason: "Extracted from sheet — awaiting earlier fix to verify",
+          candidates: [],
+        });
+        queuedCount += 1;
+      } else {
+        plies.push({
+          plyIndex: j,
+          moveNumber: dMoveNumber,
+          color: dColor,
+          rawToken: tok,
+          san: null,
+          status: "suspect",
+          repairReason: `"${tok}" looks ambiguous or garbled — click to edit or drop`,
+          candidates: [],
+        });
+        suspectCount += 1;
+      }
+    }
     break;
   }
 
@@ -439,6 +573,9 @@ export function validateAndRepairOcrTokens(rawTokens: string[]): OcrReviewState 
     greenCount,
     amberCount,
     redCount,
+    suspectCount,
+    queuedCount,
+    ambiguousCount: amberCount + redCount + suspectCount,
     firstIssueIndex,
     remainingRawTokens,
   };
@@ -685,14 +822,14 @@ export async function extractScoresheetMovesWithByok(
         {
           role: "system",
           content:
-            'You are a chess scoresheet OCR engine. Return ONLY a JSON object with keys {"white":"","black":"","result":"*","event":"","moves":""}. Set "white" and "black" to player names if readable on the header (otherwise ""). Set "result" to "1-0", "0-1", "1/2-1/2", or "*". Set "event" to the tournament/round label if readable (otherwise ""). Set "moves" to numbered SAN moves only (e.g. "1. e4 e5 2. Nf3 Nc6"). No commentary or markdown fences. Stop moves before unreadable signatures.',
+            'You are a chess scoresheet OCR engine. Scan ALL columns (left and right) of the entire scoresheet from move 1 to the final move. NEVER stop early if a move is messy or uncertain — output your best-guess SAN (or "?" if completely illegible) for that move and keep transcribing every remaining move through the end of the game. Stop only at empty rows or signatures. Return ONLY a JSON object with keys {"white":"","black":"","result":"*","event":"","moves":""}. Set "white" and "black" to player names if readable on the header (otherwise ""). Set "result" to "1-0", "0-1", "1/2-1/2", or "*". Set "event" to the tournament/round label if readable (otherwise ""). Set "moves" to numbered SAN moves only (e.g. "1. e4 e5 2. Nf3 Nc6"). No commentary or markdown fences.',
         },
         {
           role: "user",
           content: [
             {
               type: "text",
-              text: "Extract the scoresheet header (white, black, result, event) and all chess moves in clean SAN as JSON.",
+              text: "Read the entire scoresheet across all columns (move 1 to the final move). Never truncate on unclear moves — write your best guess (or '?') and continue. Extract header (white, black, result, event) and all moves in SAN as JSON.",
             },
             {
               type: "image_url",

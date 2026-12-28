@@ -19,10 +19,10 @@ export interface OcrRateLimitResult {
 }
 
 export const SCORESHEET_OCR_SYSTEM_PROMPT =
-  'You are a chess scoresheet OCR engine. Return ONLY a JSON object with keys {"white":"","black":"","result":"*","event":"","moves":""}. Set "white" and "black" to player names if readable on the header (otherwise ""). Set "result" to "1-0", "0-1", "1/2-1/2", or "*". Set "event" to the tournament/round label if readable (otherwise ""). Set "moves" to numbered SAN moves only (e.g. "1. e4 e5 2. Nf3 Nc6"). No commentary or markdown fences. Stop moves before unreadable signatures.';
+  'You are a chess scoresheet OCR engine. Scan ALL columns (left and right) of the entire scoresheet from move 1 to the final move. NEVER stop early if a move is messy or uncertain — output your best-guess SAN (or "?" if completely illegible) for that move and keep transcribing every remaining move through the end of the game. Stop only at empty rows or signatures. Return ONLY a JSON object with keys {"white":"","black":"","result":"*","event":"","moves":""}. Set "white" and "black" to player names if readable on the header (otherwise ""). Set "result" to "1-0", "0-1", "1/2-1/2", or "*". Set "event" to the tournament/round label if readable (otherwise ""). Set "moves" to numbered SAN moves only (e.g. "1. e4 e5 2. Nf3 Nc6"). No commentary or markdown fences.';
 
 export const SCORESHEET_OCR_USER_PROMPT =
-  "Extract the scoresheet header (white, black, result, event) and all chess moves in clean SAN as JSON.";
+  "Read the entire scoresheet across all columns (move 1 to the final move). Never truncate on unclear moves — write your best guess (or '?') and continue. Extract header (white, black, result, event) and all moves in SAN as JSON.";
 
 export const MAX_OCR_IMAGE_DATA_URL_CHARS = 6 * 1024 * 1024;
 

@@ -40,20 +40,19 @@ function buildOcrSummaryText(
   review: OcrReviewState,
   metaSuffix: string,
 ): { tone: "ok" | "warn"; text: string } {
-  const total = review.plies.length;
-  if (review.redCount > 0) {
+  const total = review.rawTokens.length || review.plies.length;
+  const issueCount = review.redCount + review.suspectCount;
+  if (issueCount > 0) {
     const firstRed = review.plies.find((p) => p.status === "red");
-    const waiting = review.remainingRawTokens.length;
-    const waitText = waiting > 0 ? ` · ${waiting} pending cascade check` : "";
     return {
       tone: "warn",
-      text: `${review.greenCount} verified · ${review.amberCount} auto-repaired · 1 illegal ("${firstRed?.rawToken}")${waitText}${metaSuffix}. Tap a legal fix chip below.`,
+      text: `Read ${total} moves (${review.greenCount} verified · ${review.ambiguousCount} ambiguous${firstRed ? ` · first error "${firstRed.rawToken}"` : ""})${metaSuffix}. Tap any highlighted move to fix.`,
     };
   }
   if (review.amberCount > 0) {
     return {
       tone: "ok",
-      text: `✓ ${total} legal moves (${review.greenCount} exact, ${review.amberCount} auto-repaired)${metaSuffix} — tap amber chips to confirm or open in Studio.`,
+      text: `✓ All ${total} moves legal (${review.greenCount} verified · ${review.amberCount} repaired)${metaSuffix} — tap any chip to edit or open in Studio.`,
     };
   }
   return {
@@ -80,6 +79,13 @@ export function ImportScanModal({
   const [showRawEditor, setShowRawEditor] = useState(false);
   const [ocrReview, setOcrReview] = useState<OcrReviewState | null>(null);
   const [selectedReviewPly, setSelectedReviewPly] = useState<number | null>(null);
+  const [inlineEditDraft, setInlineEditDraft] = useState<{
+    plyIndex: number;
+    value: string;
+  } | null>(null);
+  const [showFullPhotoPreview, setShowFullPhotoPreview] = useState(false);
+  const [photoLightboxOpen, setPhotoLightboxOpen] = useState(false);
+  const [photoZoom, setPhotoZoom] = useState<1 | 1.5 | 2>(1);
 
   useEffect(() => {
     if (selectedReviewPly !== null) {
@@ -114,6 +120,9 @@ export function ImportScanModal({
     setOcrNotice(null);
     setOcrReview(null);
     setSelectedReviewPly(null);
+    setShowFullPhotoPreview(false);
+    setPhotoLightboxOpen(false);
+    setPhotoZoom(1);
     try {
       const meta = await stageOtbPhotoBlob(file);
       const previewUrl = URL.createObjectURL(file);
@@ -137,22 +146,37 @@ export function ImportScanModal({
 
   function focusNextIssue(review: OcrReviewState) {
     const firstRed = review.plies.find((p) => p.status === "red");
+    const firstSuspect = review.plies.find((p) => p.status === "suspect");
     const firstAmbigAmber = review.plies.find(
       (p) => p.status === "amber" && p.candidates.length > 1,
     );
     const firstAmber = review.plies.find((p) => p.status === "amber");
     setSelectedReviewPly(
       firstRed?.plyIndex ??
+        firstSuspect?.plyIndex ??
         firstAmbigAmber?.plyIndex ??
         firstAmber?.plyIndex ??
         null,
     );
   }
 
+  function handleNextAmbiguous() {
+    if (!ocrReview) return;
+    const issuePlies = ocrReview.plies.filter(
+      (p) => p.status === "red" || p.status === "suspect" || p.status === "amber",
+    );
+    if (issuePlies.length === 0) return;
+    const curIdx = issuePlies.findIndex((p) => p.plyIndex === selectedReviewPly);
+    const nextPly = issuePlies[(curIdx + 1) % issuePlies.length];
+    setSelectedReviewPly(nextPly.plyIndex);
+  }
+
   function handlePickCandidate(plyIndex: number, chosenSan: string) {
     if (!ocrReview) return;
+    const cleaned = chosenSan.trim();
+    if (!cleaned) return;
     setError(null);
-    const next = applyOcrCandidateFix(ocrReview, plyIndex, chosenSan);
+    const next = applyOcrCandidateFix(ocrReview, plyIndex, cleaned);
     setOcrReview(next);
     setMovesText(next.validPgn);
     focusNextIssue(next);
@@ -546,19 +570,40 @@ export function ImportScanModal({
                   {stagedPhoto && (
                     <div className="mt-2 space-y-1.5 rounded-lg border border-[#334155] bg-[#1E293B] p-2">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={stagedPhoto.previewUrl}
-                          alt="Staged OTB scoresheet preview"
-                          className="h-12 w-12 shrink-0 rounded-md object-cover ring-1 ring-[#475569]"
-                        />
+                        <button
+                          type="button"
+                          title="Click to zoom full scoresheet photo"
+                          data-testid="otb-photo-thumb-btn"
+                          onClick={() => {
+                            setPhotoZoom(1);
+                            setPhotoLightboxOpen(true);
+                          }}
+                          className="shrink-0 overflow-hidden rounded-md ring-1 ring-[#475569] transition-all hover:ring-[#F59E0B]"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={stagedPhoto.previewUrl}
+                            alt="Staged OTB scoresheet preview"
+                            className="h-12 w-12 object-cover"
+                          />
+                        </button>
                         <div className="min-w-0 flex-1 text-[11px]">
                           <p className="truncate font-semibold text-[#F8FAFC]">
                             {stagedPhoto.fileName}
                           </p>
-                          <p className="text-emerald-300">
-                            ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-emerald-300">
+                              ✓ Saved offline ({Math.max(1, Math.round(stagedPhoto.sizeBytes / 1024))} KB · IndexedDB)
+                            </p>
+                            <button
+                              type="button"
+                              data-testid="otb-toggle-full-photo-btn"
+                              onClick={() => setShowFullPhotoPreview((v) => !v)}
+                              className="font-semibold text-[#FBBF24] underline hover:text-[#FCD34D]"
+                            >
+                              {showFullPhotoPreview ? "Hide Full Photo" : "View Full Photo"}
+                            </button>
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -570,6 +615,24 @@ export function ImportScanModal({
                           {ocrBusy ? (ocrProgressLabel || "Reading…") : "✨ Auto-Read Moves (Vision OCR)"}
                         </button>
                       </div>
+                      {showFullPhotoPreview && (
+                        <div
+                          data-testid="otb-full-photo-preview"
+                          className="max-h-56 overflow-auto rounded-lg border border-[#334155] bg-[#0F172A] p-1"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={stagedPhoto.previewUrl}
+                            alt="Full OTB scoresheet reference"
+                            onClick={() => {
+                              setPhotoZoom(1);
+                              setPhotoLightboxOpen(true);
+                            }}
+                            title="Click to open zoomable lightbox"
+                            className="mx-auto w-full cursor-zoom-in rounded object-contain"
+                          />
+                        </div>
+                      )}
                       {ocrNotice && (
                         <p
                           data-testid="otb-ocr-notice"
@@ -660,31 +723,34 @@ export function ImportScanModal({
                   </div>
                 </div>
 
-                {/* Minimal-Input Green / Amber / Red OCR Review Flow */}
+                {/* Minimal-Input Full-Sheet OCR Review Flow */}
                 <div className="space-y-2 rounded-xl border border-[#334155] bg-[#0F172A]/70 p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
                       {ocrReview && ocrReview.plies.length > 0 ? (
                         <>
+                          <span className="rounded-full border border-[#475569] bg-[#1E293B] px-2 py-0.5 text-[#E2E8F0]">
+                            {ocrReview.rawTokens.length} Read
+                          </span>
                           <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
-                            ✓ {ocrReview.greenCount} Green
+                            ✓ {ocrReview.greenCount} Verified
                           </span>
                           <span className="rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[#FBBF24]">
-                            ~ {ocrReview.amberCount} Amber
+                            ~ {ocrReview.amberCount} Repaired
                           </span>
                           <span
                             className={`rounded-full border px-2 py-0.5 ${
-                              ocrReview.redCount > 0
+                              ocrReview.redCount + ocrReview.suspectCount > 0
                                 ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
                                 : "border-[#334155] bg-[#1E293B] text-[#64748B]"
                             }`}
                           >
-                            ! {ocrReview.redCount} Red
+                            ! {ocrReview.redCount + ocrReview.suspectCount} Ambiguous
                           </span>
                         </>
                       ) : (
                         <span className="text-[11px] font-medium text-[#94A3B8]">
-                          Moves validated automatically after Auto-Read OCR.
+                          All moves extracted &amp; validated automatically after Auto-Read OCR.
                         </span>
                       )}
                     </div>
@@ -703,65 +769,70 @@ export function ImportScanModal({
                       data-testid="otb-ocr-review-strip"
                       className="space-y-2"
                     >
-                      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#334155]/80 bg-[#0F172A] p-2">
+                      <div className="flex max-h-36 flex-wrap items-center gap-1 overflow-y-auto rounded-lg border border-[#334155]/80 bg-[#0F172A] p-2">
                         {ocrReview.plies.map((ply) => {
                           const isSelected = selectedReviewPly === ply.plyIndex;
-                          const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${ply.san ?? ply.rawToken}`;
+                          const displayToken = ply.san ?? ply.rawToken;
+                          const prefix =
+                            ply.status === "red"
+                              ? "! "
+                              : ply.status === "suspect"
+                                ? "? "
+                                : "";
+                          const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${prefix}${displayToken}`;
                           const chipClass =
                             ply.status === "green"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                              ? isSelected
+                                ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 ring-1 ring-emerald-400"
+                                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
                               : ply.status === "amber"
                                 ? isSelected
                                   ? "border-[#F59E0B] bg-[#F59E0B]/25 text-[#FDE68A] ring-1 ring-[#F59E0B]"
                                   : "border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
-                                : isSelected
-                                  ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400"
-                                  : "border-rose-500/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30";
+                                : ply.status === "red"
+                                  ? isSelected
+                                    ? "border-rose-400 bg-rose-500/35 text-rose-100 ring-1 ring-rose-400"
+                                    : "border-rose-500/70 bg-rose-500/25 text-rose-200 hover:bg-rose-500/35"
+                                  : ply.status === "suspect"
+                                    ? isSelected
+                                      ? "border-dashed border-amber-300 bg-amber-500/30 text-amber-100 ring-1 ring-amber-300"
+                                      : "border-dashed border-amber-400/80 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                                    : isSelected
+                                      ? "border-slate-300 bg-slate-700/80 text-white ring-1 ring-slate-300"
+                                      : "border-[#334155] bg-[#1E293B]/60 text-[#CBD5E1] hover:border-[#64748B]";
                           return (
                             <button
                               key={ply.plyIndex}
                               type="button"
-                              disabled={ply.status === "green"}
                               data-testid={`otb-ply-chip-${ply.plyIndex}`}
                               data-status={ply.status}
-                              title={ply.repairReason ?? `Verified legal (${ply.rawToken})`}
+                              title={ply.repairReason ?? `Verified legal (${ply.rawToken}) — click to edit`}
                               onClick={() =>
                                 setSelectedReviewPly(
                                   isSelected ? null : ply.plyIndex,
                                 )
                               }
-                              className={`rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${chipClass} ${
-                                ply.status === "green" ? "cursor-default" : "cursor-pointer"
-                              }`}
+                              className={`cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${chipClass}`}
                             >
                               {label}
                             </button>
                           );
                         })}
-                        {ocrReview.remainingRawTokens.length > 0 && (
-                          <span className="ml-1 inline-flex items-center gap-1 rounded-md border border-dashed border-[#475569] bg-[#1E293B]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
-                            +{ocrReview.remainingRawTokens.length} pending cascade
-                          </span>
-                        )}
                       </div>
 
                       {(() => {
                         const activePly =
                           selectedReviewPly !== null
-                            ? ocrReview.plies.find(
-                                (p) =>
-                                  p.plyIndex === selectedReviewPly &&
-                                  p.status !== "green",
-                              )
+                            ? ocrReview.plies.find((p) => p.plyIndex === selectedReviewPly)
                             : null;
                         if (!activePly) return null;
-                        const rowPct = Math.min(
-                          90,
-                          Math.max(
-                            5,
-                            Math.round((activePly.moveNumber / Math.max(20, Math.ceil(ocrReview.rawTokens.length / 2))) * 85),
-                          ),
-                        );
+                        const totalIssues = ocrReview.plies.filter(
+                          (p) => p.status === "red" || p.status === "suspect" || p.status === "amber",
+                        ).length;
+                        const inlineEditSan =
+                          inlineEditDraft?.plyIndex === activePly.plyIndex
+                            ? inlineEditDraft.value
+                            : (activePly.san ?? activePly.rawToken);
                         return (
                           <div
                             ref={fixPanelRef}
@@ -769,7 +840,9 @@ export function ImportScanModal({
                             className={`space-y-1.5 rounded-lg border p-2 ${
                               activePly.status === "red"
                                 ? "border-rose-500/45 bg-rose-950/30"
-                                : "border-[#F59E0B]/45 bg-amber-950/25"
+                                : activePly.status === "suspect" || activePly.status === "amber"
+                                  ? "border-[#F59E0B]/45 bg-amber-950/25"
+                                  : "border-[#334155] bg-[#1E293B]/70"
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -780,48 +853,85 @@ export function ImportScanModal({
                                   {activePly.rawToken}
                                 </span>
                                 <span className="ml-1.5 font-normal text-[#CBD5E1]">
-                                  — {activePly.repairReason}
+                                  — {activePly.repairReason ?? "Verified legal — edit if OCR read a different move"}
                                 </span>
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReviewPly(null)}
-                                className="text-[10px] font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
-                              >
-                                Dismiss
-                              </button>
+                              <div className="flex shrink-0 items-center gap-2">
+                                {totalIssues > 1 && (
+                                  <button
+                                    type="button"
+                                    data-testid="otb-next-ambiguous-btn"
+                                    onClick={handleNextAmbiguous}
+                                    className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                  >
+                                    Next ambiguous →
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedReviewPly(null)}
+                                  className="text-[10px] font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
                             </div>
 
-                            {stagedPhoto && (
-                              <div className="overflow-hidden rounded-md border border-[#334155] bg-[#0F172A]">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={stagedPhoto.previewUrl}
-                                  alt={`Scoresheet strip near move ${activePly.moveNumber}`}
-                                  style={{ objectPosition: `50% ${rowPct}%` }}
-                                  className="h-7 w-full object-cover opacity-90"
-                                />
+                            {activePly.candidates.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {activePly.candidates.map((cand, idx) => (
+                                  <button
+                                    key={cand}
+                                    type="button"
+                                    data-testid={`otb-candidate-chip-${cand}`}
+                                    onClick={() => {
+                                      setInlineEditDraft(null);
+                                      handlePickCandidate(activePly.plyIndex, cand);
+                                    }}
+                                    className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
+                                      idx === 0
+                                        ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                                        : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
+                                    }`}
+                                  >
+                                    {cand}
+                                  </button>
+                                ))}
                               </div>
                             )}
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {activePly.candidates.map((cand, idx) => (
-                                <button
-                                  key={cand}
-                                  type="button"
-                                  data-testid={`otb-candidate-chip-${cand}`}
-                                  onClick={() =>
-                                    handlePickCandidate(activePly.plyIndex, cand)
+                              <input
+                                type="text"
+                                data-testid="otb-inline-edit-input"
+                                value={inlineEditSan}
+                                onChange={(e) =>
+                                  setInlineEditDraft({
+                                    plyIndex: activePly.plyIndex,
+                                    value: e.target.value,
+                                  })
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    setInlineEditDraft(null);
+                                    handlePickCandidate(activePly.plyIndex, inlineEditSan);
                                   }
-                                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
-                                    idx === 0
-                                      ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
-                                      : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
-                                  }`}
-                                >
-                                  {cand}
-                                </button>
-                              ))}
+                                }}
+                                placeholder="Type SAN (e.g. Nd7)"
+                                className="w-28 rounded-lg border border-[#475569] bg-[#0F172A] px-2 py-1 font-mono text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                data-testid="otb-inline-edit-apply"
+                                onClick={() => {
+                                  setInlineEditDraft(null);
+                                  handlePickCandidate(activePly.plyIndex, inlineEditSan);
+                                }}
+                                className="rounded-lg border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                              >
+                                Apply
+                              </button>
                               <button
                                 type="button"
                                 data-testid="otb-drop-token-btn"
@@ -926,6 +1036,59 @@ export function ImportScanModal({
           </div>
         </form>
       </div>
+
+      {photoLightboxOpen && stagedPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full scoresheet photo viewer"
+          data-testid="otb-photo-lightbox"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPhotoLightboxOpen(false);
+          }}
+          className="fixed inset-0 z-[70] flex flex-col bg-[#0B0F1A]/90 p-4 backdrop-blur-xs"
+        >
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2">
+            <span className="truncate text-xs font-bold text-[#F8FAFC]">
+              Scoresheet Photo · {stagedPhoto.fileName}
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {([1, 1.5, 2] as const).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  data-testid={`otb-lightbox-zoom-${level}`}
+                  onClick={() => setPhotoZoom(level)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+                    photoZoom === level
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : "border border-[#475569] bg-[#0F172A] text-[#CBD5E1] hover:text-[#F8FAFC]"
+                  }`}
+                >
+                  {level}×
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="otb-lightbox-close-btn"
+                onClick={() => setPhotoLightboxOpen(false)}
+                className="ml-1 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-[#334155] bg-[#0F172A] p-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={stagedPhoto.previewUrl}
+              alt="Full OTB scoresheet zoomed view"
+              style={{ width: `${photoZoom * 100}%`, maxWidth: "none" }}
+              className="mx-auto block rounded-lg"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

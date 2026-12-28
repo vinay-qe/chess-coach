@@ -921,6 +921,12 @@ function StudioContent({
   const [studioOcrProgress, setStudioOcrProgress] = useState<string | null>(null);
   const [studioOcrReview, setStudioOcrReview] = useState<OcrReviewState | null>(null);
   const [selectedStudioOcrPly, setSelectedStudioOcrPly] = useState<number | null>(null);
+  const [studioOcrInlineDraft, setStudioOcrInlineDraft] = useState<{
+    plyIndex: number;
+    value: string;
+  } | null>(null);
+  const [studioPhotoLightboxOpen, setStudioPhotoLightboxOpen] = useState(false);
+  const [studioPhotoZoom, setStudioPhotoZoom] = useState<1 | 1.5 | 2>(1);
   const [studioOcrNotice, setStudioOcrNotice] = useState<{
     tone: "ok" | "info" | "warn";
     text: string;
@@ -930,17 +936,29 @@ function StudioContent({
 
   const focusNextStudioIssue = useCallback((review: OcrReviewState) => {
     const firstRed = review.plies.find((p) => p.status === "red");
+    const firstSuspect = review.plies.find((p) => p.status === "suspect");
     const firstAmbigAmber = review.plies.find(
       (p) => p.status === "amber" && p.candidates.length > 1,
     );
     const firstAmber = review.plies.find((p) => p.status === "amber");
     setSelectedStudioOcrPly(
       firstRed?.plyIndex ??
+        firstSuspect?.plyIndex ??
         firstAmbigAmber?.plyIndex ??
         firstAmber?.plyIndex ??
         null,
     );
   }, []);
+
+  const handleStudioNextAmbiguous = useCallback(() => {
+    if (!studioOcrReview) return;
+    const issues = studioOcrReview.plies.filter(
+      (p) => p.status === "red" || p.status === "suspect" || p.status === "amber",
+    );
+    if (issues.length === 0) return;
+    const curIdx = issues.findIndex((p) => p.plyIndex === selectedStudioOcrPly);
+    setSelectedStudioOcrPly(issues[(curIdx + 1) % issues.length].plyIndex);
+  }, [selectedStudioOcrPly, studioOcrReview]);
 
   const syncStudioOcrReviewToBoard = useCallback(
     (
@@ -972,7 +990,9 @@ function StudioContent({
   const handleStudioPickCandidate = useCallback(
     (plyIndex: number, chosenSan: string) => {
       if (!studioOcrReview) return;
-      const next = applyOcrCandidateFix(studioOcrReview, plyIndex, chosenSan);
+      const cleaned = chosenSan.trim();
+      if (!cleaned) return;
+      const next = applyOcrCandidateFix(studioOcrReview, plyIndex, cleaned);
       setStudioOcrReview(next);
       focusNextStudioIssue(next);
       const headerMeta = {
@@ -983,10 +1003,11 @@ function StudioContent({
       };
       syncStudioOcrReviewToBoard(next, headerMeta);
       const firstRed = next.plies.find((p) => p.status === "red");
+      const issueCount = next.redCount + next.suspectCount;
       setStudioOcrNotice({
-        tone: next.redCount > 0 ? "warn" : "ok",
+        tone: issueCount > 0 ? "warn" : "ok",
         text: firstRed
-          ? `Updated move — ${next.validSanMoves.length} legal moves loaded; next illegal token "${firstRed.rawToken}".`
+          ? `Read ${next.rawTokens.length} moves (${next.greenCount} verified · ${next.ambiguousCount} ambiguous) — next error "${firstRed.rawToken}".`
           : `✓ All ${next.validSanMoves.length} moves verified legal and loaded on board.`,
       });
     },
@@ -1100,7 +1121,7 @@ function StudioContent({
         setStudioOcrNotice({
           tone: res.flaggedToken ? "warn" : "ok",
           text: res.flaggedToken
-            ? `${enginePrefix}Loaded ${res.validSanMoves.length} legal moves — tap a chip to fix "${res.flaggedToken}" (${res.review.remainingRawTokens.length} pending cascade).`
+            ? `${enginePrefix}Read ${res.review.rawTokens.length} moves (${res.review.greenCount} verified · ${res.review.ambiguousCount} ambiguous · first error "${res.flaggedToken}"). Tap any highlighted move to fix.`
             : `${enginePrefix}✓ Loaded ${res.validSanMoves.length} legal moves (${nextWhite} vs. ${nextBlack}).`,
           needsByokKey: isLocal && !byok.apiKey.trim(),
           byokTipLabel: "Add Vision/BYOK key for handwritten sheets →",
@@ -2878,14 +2899,28 @@ function StudioContent({
                     </div>
                     {otbPhotoOpen && (
                       <div className="space-y-1.5 p-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={otbPhotoUrl}
-                          alt="Uploaded OTB scoresheet reference"
-                          className={`w-full rounded-lg bg-[#0F172A] object-contain ${
-                            movePairs.length === 0 ? "max-h-40" : "max-h-44"
-                          }`}
-                        />
+                        <button
+                          type="button"
+                          title="Click to zoom full scoresheet photo"
+                          data-testid="studio-otb-photo-zoom-btn"
+                          onClick={() => {
+                            setStudioPhotoZoom(1);
+                            setStudioPhotoLightboxOpen(true);
+                          }}
+                          className="group relative block w-full overflow-hidden rounded-lg bg-[#0F172A]"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={otbPhotoUrl}
+                            alt="Uploaded OTB scoresheet reference"
+                            className={`w-full cursor-zoom-in rounded-lg bg-[#0F172A] object-contain ${
+                              movePairs.length === 0 ? "max-h-40" : "max-h-44"
+                            }`}
+                          />
+                          <span className="absolute right-2 bottom-1.5 rounded bg-[#0F172A]/85 px-1.5 py-0.5 text-[9px] font-semibold text-[#FBBF24] opacity-90 ring-1 ring-[#F59E0B]/40 group-hover:opacity-100">
+                            Zoom
+                          </span>
+                        </button>
                         {studioOcrNotice && (
                           <p
                             data-testid="studio-otb-ocr-notice"
@@ -2918,83 +2953,102 @@ function StudioContent({
                             className="space-y-1.5 rounded-lg border border-[#334155] bg-[#0F172A]/90 p-2"
                           >
                             <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                              <span className="rounded-full border border-[#475569] bg-[#1E293B] px-2 py-0.5 text-[#E2E8F0]">
+                                {studioOcrReview.rawTokens.length} Read
+                              </span>
                               <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
-                                ✓ {studioOcrReview.greenCount} Green
+                                ✓ {studioOcrReview.greenCount} Verified
                               </span>
                               <span className="rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[#FBBF24]">
-                                ~ {studioOcrReview.amberCount} Amber
+                                ~ {studioOcrReview.amberCount} Repaired
                               </span>
                               <span
                                 className={`rounded-full border px-2 py-0.5 ${
-                                  studioOcrReview.redCount > 0
+                                  studioOcrReview.redCount + studioOcrReview.suspectCount > 0
                                     ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
                                     : "border-[#334155] bg-[#1E293B] text-[#64748B]"
                                 }`}
                               >
-                                ! {studioOcrReview.redCount} Red
+                                ! {studioOcrReview.redCount + studioOcrReview.suspectCount} Ambiguous
                               </span>
                             </div>
-                            <div className="flex max-h-28 flex-wrap items-center gap-1 overflow-y-auto pr-1">
+                            <div className="flex max-h-32 flex-wrap items-center gap-1 overflow-y-auto pr-1">
                               {studioOcrReview.plies.map((ply) => {
                                 const isSelected = selectedStudioOcrPly === ply.plyIndex;
-                                const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${ply.san ?? ply.rawToken}`;
+                                const displayToken = ply.san ?? ply.rawToken;
+                                const prefix =
+                                  ply.status === "red"
+                                    ? "! "
+                                    : ply.status === "suspect"
+                                      ? "? "
+                                      : "";
+                                const label = `${ply.color === "w" ? `${ply.moveNumber}. ` : ""}${prefix}${displayToken}`;
                                 const chipClass =
                                   ply.status === "green"
-                                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                                    ? isSelected
+                                      ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 ring-1 ring-emerald-400"
+                                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
                                     : ply.status === "amber"
                                       ? isSelected
                                         ? "border-[#F59E0B] bg-[#F59E0B]/25 text-[#FDE68A] ring-1 ring-[#F59E0B]"
                                         : "border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
-                                      : isSelected
-                                        ? "border-rose-400 bg-rose-500/30 text-rose-100 ring-1 ring-rose-400"
-                                        : "border-rose-500/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30";
+                                      : ply.status === "red"
+                                        ? isSelected
+                                          ? "border-rose-400 bg-rose-500/35 text-rose-100 ring-1 ring-rose-400"
+                                          : "border-rose-500/70 bg-rose-500/25 text-rose-200 hover:bg-rose-500/35"
+                                        : ply.status === "suspect"
+                                          ? isSelected
+                                            ? "border-dashed border-amber-300 bg-amber-500/30 text-amber-100 ring-1 ring-amber-300"
+                                            : "border-dashed border-amber-400/80 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                                          : isSelected
+                                            ? "border-slate-300 bg-slate-700/80 text-white ring-1 ring-slate-300"
+                                            : "border-[#334155] bg-[#1E293B]/60 text-[#CBD5E1] hover:border-[#64748B]";
                                 return (
                                   <button
                                     key={ply.plyIndex}
                                     type="button"
-                                    disabled={ply.status === "green"}
                                     data-testid={`studio-otb-ply-chip-${ply.plyIndex}`}
                                     data-status={ply.status}
-                                    title={ply.repairReason ?? `Verified legal (${ply.rawToken})`}
+                                    title={ply.repairReason ?? `Verified legal (${ply.rawToken}) — click to edit`}
                                     onClick={() =>
                                       setSelectedStudioOcrPly(
                                         isSelected ? null : ply.plyIndex,
                                       )
                                     }
-                                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${chipClass} ${
-                                      ply.status === "green" ? "cursor-default" : "cursor-pointer"
-                                    }`}
+                                    className={`cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${chipClass}`}
                                   >
                                     {label}
                                   </button>
                                 );
                               })}
-                              {studioOcrReview.remainingRawTokens.length > 0 && (
-                                <span className="rounded-md border border-dashed border-[#475569] bg-[#1E293B]/60 px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
-                                  +{studioOcrReview.remainingRawTokens.length} pending
-                                </span>
-                              )}
                             </div>
                             {(() => {
                               const activePly =
                                 selectedStudioOcrPly !== null
                                   ? studioOcrReview.plies.find(
-                                      (p) =>
-                                        p.plyIndex === selectedStudioOcrPly &&
-                                        p.status !== "green",
+                                      (p) => p.plyIndex === selectedStudioOcrPly,
                                     )
                                   : null;
                               if (!activePly) return null;
+                              const totalIssues = studioOcrReview.plies.filter(
+                                (p) => p.status === "red" || p.status === "suspect" || p.status === "amber",
+                              ).length;
+                              const studioOcrInlineSan =
+                                studioOcrInlineDraft?.plyIndex === activePly.plyIndex
+                                  ? studioOcrInlineDraft.value
+                                  : (activePly.san ?? activePly.rawToken);
                               return (
                                 <div
                                   data-testid="studio-otb-fix-panel"
                                   className={`space-y-1.5 rounded-lg border p-2 ${
                                     activePly.status === "red"
                                       ? "border-rose-500/45 bg-rose-950/30"
-                                      : "border-[#F59E0B]/45 bg-amber-950/25"
+                                      : activePly.status === "suspect" || activePly.status === "amber"
+                                        ? "border-[#F59E0B]/45 bg-amber-950/25"
+                                        : "border-[#334155] bg-[#1E293B]/70"
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                                     <p className="font-semibold text-[#F8FAFC]">
                                       {activePly.moveNumber}
                                       {activePly.color === "w" ? "." : "..."}{" "}
@@ -3002,38 +3056,92 @@ function StudioContent({
                                         {activePly.rawToken}
                                       </span>
                                       <span className="ml-1 font-normal text-[#CBD5E1]">
-                                        — {activePly.repairReason}
+                                        — {activePly.repairReason ?? "Verified legal — edit if OCR read a different move"}
                                       </span>
                                     </p>
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedStudioOcrPly(null)}
-                                      className="shrink-0 font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
-                                    >
-                                      Dismiss
-                                    </button>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {activePly.candidates.map((cand, idx) => (
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      {totalIssues > 1 && (
+                                        <button
+                                          type="button"
+                                          data-testid="studio-otb-next-ambiguous-btn"
+                                          onClick={handleStudioNextAmbiguous}
+                                          className="rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                        >
+                                          Next ambiguous →
+                                        </button>
+                                      )}
                                       <button
-                                        key={cand}
                                         type="button"
-                                        data-testid={`studio-otb-candidate-chip-${cand}`}
-                                        onClick={() =>
+                                        onClick={() => setSelectedStudioOcrPly(null)}
+                                        className="shrink-0 font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                                      >
+                                        Dismiss
+                                      </button>
+                                    </div>
+                                  </div>
+                                  {activePly.candidates.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {activePly.candidates.map((cand, idx) => (
+                                        <button
+                                          key={cand}
+                                          type="button"
+                                          data-testid={`studio-otb-candidate-chip-${cand}`}
+                                          onClick={() => {
+                                            setStudioOcrInlineDraft(null);
+                                            handleStudioPickCandidate(
+                                              activePly.plyIndex,
+                                              cand,
+                                            );
+                                          }}
+                                          className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                                            idx === 0
+                                              ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
+                                              : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
+                                          }`}
+                                        >
+                                          {cand}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <input
+                                      type="text"
+                                      data-testid="studio-otb-inline-edit-input"
+                                      value={studioOcrInlineSan}
+                                      onChange={(e) =>
+                                        setStudioOcrInlineDraft({
+                                          plyIndex: activePly.plyIndex,
+                                          value: e.target.value,
+                                        })
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          setStudioOcrInlineDraft(null);
                                           handleStudioPickCandidate(
                                             activePly.plyIndex,
-                                            cand,
-                                          )
+                                            studioOcrInlineSan,
+                                          );
                                         }
-                                        className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
-                                          idx === 0
-                                            ? "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
-                                            : "border border-[#475569] bg-[#1E293B] text-[#F8FAFC] hover:border-[#F59E0B]/70 hover:text-[#FBBF24]"
-                                        }`}
-                                      >
-                                        {cand}
-                                      </button>
-                                    ))}
+                                      }}
+                                      placeholder="Type SAN"
+                                      className="w-24 rounded-md border border-[#475569] bg-[#0F172A] px-1.5 py-0.5 font-mono text-[11px] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      data-testid="studio-otb-inline-edit-apply"
+                                      onClick={() => {
+                                        setStudioOcrInlineDraft(null);
+                                        handleStudioPickCandidate(
+                                          activePly.plyIndex,
+                                          studioOcrInlineSan,
+                                        );
+                                      }}
+                                      className="rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                                    >
+                                      Apply
+                                    </button>
                                     <button
                                       type="button"
                                       data-testid="studio-otb-drop-token-btn"
@@ -3053,6 +3161,58 @@ function StudioContent({
                         <p className="text-[10px] text-[#94A3B8]">
                           Play moves directly on the board to transcribe or extend your scoresheet.
                         </p>
+                      </div>
+                    )}
+                    {studioPhotoLightboxOpen && otbPhotoUrl && (
+                      <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Full scoresheet photo viewer"
+                        data-testid="studio-otb-photo-lightbox"
+                        onClick={(e) => {
+                          if (e.target === e.currentTarget) setStudioPhotoLightboxOpen(false);
+                        }}
+                        className="fixed inset-0 z-[70] flex flex-col bg-[#0B0F1A]/90 p-4 backdrop-blur-xs"
+                      >
+                        <div className="mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2">
+                          <span className="truncate text-xs font-bold text-[#F8FAFC]">
+                            Scoresheet Photo · {activePhotoName}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {([1, 1.5, 2] as const).map((level) => (
+                              <button
+                                key={level}
+                                type="button"
+                                data-testid={`studio-otb-lightbox-zoom-${level}`}
+                                onClick={() => setStudioPhotoZoom(level)}
+                                className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+                                  studioPhotoZoom === level
+                                    ? "bg-[#F59E0B] text-[#0F172A]"
+                                    : "border border-[#475569] bg-[#0F172A] text-[#CBD5E1] hover:text-[#F8FAFC]"
+                                }`}
+                              >
+                                {level}×
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              data-testid="studio-otb-lightbox-close-btn"
+                              onClick={() => setStudioPhotoLightboxOpen(false)}
+                              className="ml-1 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-[#334155] bg-[#0F172A] p-3">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={otbPhotoUrl}
+                            alt="Full OTB scoresheet zoomed view"
+                            style={{ width: `${studioPhotoZoom * 100}%`, maxWidth: "none" }}
+                            className="mx-auto block rounded-lg"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
