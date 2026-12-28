@@ -60,6 +60,7 @@ import {
   OPENINGS_EVENT,
   SYNC_EVENT,
   SYNC_STATUS_EVENT,
+  computeBlunderRateSummary,
   computeDynamicErrorRate,
   getMistakeQueue,
   loadCachedLichessSync,
@@ -724,7 +725,9 @@ export default function DashboardPage() {
         : null;
 
     const cleanestMotif = [...radarData.axes].sort((a, b) => a.score - b.score)[0];
-    const blunderRate = syncData?.blunder_rate_per_game ?? null;
+    const blunderSummary = computeBlunderRateSummary(syncData, mistakes);
+    const blunderRate =
+      blunderSummary?.ratePerGame ?? syncData?.blunder_rate_per_game ?? null;
 
     return {
       strongerSide,
@@ -733,13 +736,18 @@ export default function DashboardPage() {
       toughestOpening,
       cleanestMotif,
       blunderRate,
+      blunderRateSampleSize: blunderSummary?.analyzedGames ?? null,
     };
-  }, [syncData, radarData.axes]);
+  }, [syncData, mistakes, radarData.axes]);
 
   const primaryOpponent = watchlist[0] ?? null;
-  const blunderRateLabel = useMemo(
-    () => computeDynamicErrorRate(syncData, mistakes),
+  const blunderRateSummary = useMemo(
+    () => computeBlunderRateSummary(syncData, mistakes),
     [syncData, mistakes],
+  );
+  const blunderRateLabel = useMemo(
+    () => blunderRateSummary?.label ?? computeDynamicErrorRate(syncData, mistakes),
+    [blunderRateSummary, syncData, mistakes],
   );
   const blunderDna = useMemo(
     () =>
@@ -821,6 +829,7 @@ export default function DashboardPage() {
           lichessProg={lichessProg}
           chesscomRating={null}
           blunderRateLabel={blunderRateLabel}
+          blunderRateTooltip={blunderRateSummary?.tooltip ?? null}
           flaggedMovesCount={unresolvedMistakes.length}
           tierLabel="Open Beta"
           onEditOtb={() => {
@@ -1162,7 +1171,7 @@ export default function DashboardPage() {
                       <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
                       {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
                       {chessDiagnostics.blunderRate !== null
-                        ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game)`
+                        ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game${chessDiagnostics.blunderRateSampleSize ? ` · n=${chessDiagnostics.blunderRateSampleSize}` : ""})`
                         : ""}
                     </span>
                   </li>

@@ -21,6 +21,7 @@ export interface ExecutiveKpiBarProps {
   lichessProg?: number;
   chesscomRating?: number | null;
   blunderRateLabel?: string | null;
+  blunderRateTooltip?: string | null;
   flaggedMovesCount?: number;
   tierLabel?: string;
   onEditOtb?: () => void;
@@ -45,6 +46,7 @@ export function ExecutiveKpiBar({
   lichessProg = 0,
   chesscomRating = null,
   blunderRateLabel = null,
+  blunderRateTooltip = null,
   flaggedMovesCount,
   tierLabel = "Tournament Ready",
   onEditOtb,
@@ -202,7 +204,13 @@ export function ExecutiveKpiBar({
           </div>
 
           {blunderRateLabel && (
-            <div className="snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-0.5 text-[11px]">
+            <div
+              data-testid="kpi-blunder-rate"
+              title={blunderRateTooltip ?? undefined}
+              className={`snap-start flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-0.5 text-[11px] ${
+                blunderRateTooltip ? "cursor-help" : ""
+              }`}
+            >
               <span className="font-semibold text-[#FBBF24]">
                 Blunder Rate: {blunderRateLabel}
               </span>

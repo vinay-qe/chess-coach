@@ -37,6 +37,11 @@ import {
   type OtbFederation,
 } from "@/lib/training/federation";
 import {
+  computeBlunderRateSummary,
+  type BlunderRateSummary,
+} from "./blunderRate";
+export { computeBlunderRateSummary, type BlunderRateSummary };
+import {
   getLastActiveUserId,
   restoreUserLocalStateFromVault,
   setLastActiveUserId,
@@ -1358,16 +1363,14 @@ export function getMistakeQueue(options?: {
   return items;
 }
 
-/** Dynamic error rate across imported study plies when Lichess game evals aren't present. */
+/** Dynamic error rate across Lichess + Study/OTB/local analyzed games (fallback: study plies). */
 export function computeDynamicErrorRate(
   syncData: LichessSyncPayload | null,
   mistakes: MistakePuzzleItem[],
 ): string | null {
-  if (
-    syncData?.blunder_rate_per_game !== null &&
-    syncData?.blunder_rate_per_game !== undefined
-  ) {
-    return `${syncData.blunder_rate_per_game.toFixed(1)} / game`;
+  const summary = computeBlunderRateSummary(syncData, mistakes);
+  if (summary) {
+    return summary.label;
   }
   const studies = loadStoredStudies();
   const totalPlies = studies.reduce(
