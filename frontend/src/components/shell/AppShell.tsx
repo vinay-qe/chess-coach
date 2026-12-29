@@ -1762,7 +1762,15 @@ export function AppShell({
 
         <InstallPwaBanner />
 
-        <div className="flex-1">{children}</div>
+        <div
+          className={`flex-1${
+            /^\/(games|studies|openings|mistakes|learn|settings|studio)(\/|$)/.test(pathname ?? "")
+              ? " touch-targets"
+              : ""
+          }`}
+        >
+          {children}
+        </div>
       </div>
 
       {/* Mobile Sticky Bottom Navigation — 5 Hubs with Elevated Gold Scan OTB (UX Spec §5.1) */}

@@ -2339,11 +2339,25 @@ function MistakeQueueContent() {
               </div>
             )}
 
+            {activeLayout === "queue" && current && (
+              <div className="flex justify-end xl:hidden">
+                <button
+                  type="button"
+                  data-testid="queue-controller-drawer-btn"
+                  onClick={() => setFocusQueueDrawerOpen((v) => !v)}
+                  aria-expanded={focusQueueDrawerOpen}
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-bold tabular-nums text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                >
+                  Queue Controller ({items.length})
+                </button>
+              </div>
+            )}
+
             <div
               className={
                 activeLayout === "focus" || activeLayout === "adaptive"
                   ? "grid min-h-0 items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-164px)] xl:grid-cols-[minmax(480px,1.15fr)_minmax(380px,1fr)] xl:items-stretch xl:overflow-hidden"
-                  : `grid min-h-0 items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,0.95fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+                  : `grid min-h-0 items-start gap-4 min-[712px]:grid-cols-2 xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,0.95fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
                       !isOnline
                         ? "xl:h-[calc(100dvh-180px)]"
                         : "xl:h-[calc(100dvh-116px)]"
@@ -2355,7 +2369,7 @@ function MistakeQueueContent() {
                 className={
                   activeLayout === "focus" || activeLayout === "adaptive"
                     ? "min-w-0 lg:col-span-6 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
-                    : "min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
+                    : "min-w-0 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
                 }
               >
                 <VyuhamCard className="flex h-full min-h-0 flex-col p-1.5 sm:p-2.5">
@@ -2506,7 +2520,7 @@ function MistakeQueueContent() {
               className={
                 activeLayout === "focus" || activeLayout === "adaptive"
                   ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
-                  : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
+                  : "min-w-0 space-y-2.5 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
               }
             >
               {/* Dedicated 1:3 Adaptive Motif Progress card (Adaptive Drills view only) */}
@@ -2975,9 +2989,9 @@ function MistakeQueueContent() {
             </div>
 
             {/* Focus / Adaptive Mode Queue Drawer Backdrop */}
-            {(activeLayout === "focus" || activeLayout === "adaptive") && focusQueueDrawerOpen && current && (
+            {focusQueueDrawerOpen && current && (
               <div
-                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs"
+                className={`fixed inset-0 z-40 bg-black/60 backdrop-blur-xs ${activeLayout === "queue" ? "xl:hidden" : ""}`}
                 aria-hidden="true"
                 onClick={() => setFocusQueueDrawerOpen(false)}
               />
@@ -2994,7 +3008,9 @@ function MistakeQueueContent() {
               className={
                 activeLayout === "focus" || activeLayout === "adaptive"
                   ? "fixed inset-y-0 right-0 z-50 flex w-96 max-w-[92vw] flex-col border-l border-[#334155] bg-[#1E293B] p-3.5 shadow-2xl"
-                  : "flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs lg:col-span-4 xl:col-span-1 xl:h-full xl:overflow-hidden"
+                  : `flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:w-96 max-xl:max-w-[92vw] max-xl:rounded-none max-xl:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-xl:shadow-2xl xl:col-span-1 xl:h-full xl:overflow-hidden ${
+                      focusQueueDrawerOpen ? "" : "max-xl:hidden"
+                    }`
               }
             >
               {/* Pinned Top */}
@@ -3006,12 +3022,12 @@ function MistakeQueueContent() {
                     </h1>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {(activeLayout === "focus" || activeLayout === "adaptive") && (
+                    {(activeLayout === "focus" || activeLayout === "adaptive" || activeLayout === "queue") && (
                       <button
                         type="button"
                         aria-label="Close Queue Drawer"
                         onClick={() => setFocusQueueDrawerOpen(false)}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                        className={`${activeLayout === "queue" ? "xl:hidden " : ""}inline-flex h-6 w-6 max-lg:h-11 max-lg:w-11 items-center justify-center rounded-lg border border-[#334155] bg-[#0F172A] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24]`}
                       >
                         ✕
                       </button>

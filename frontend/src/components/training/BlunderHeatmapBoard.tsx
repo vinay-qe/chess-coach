@@ -68,9 +68,9 @@ export function BlunderHeatmapBoard({
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,320px)_1fr] md:items-start">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,352px)_1fr] md:items-start">
         {/* Clickable 8x8 grid */}
-        <div className="mx-auto w-full max-w-[320px]">
+        <div className="mx-auto w-full min-w-0 max-w-[352px]">
           <div
             data-testid="blunder-heatmap-grid"
             className="grid grid-cols-8 overflow-hidden rounded-xl border border-[#334155] shadow-md"
@@ -92,7 +92,7 @@ export function BlunderHeatmapBoard({
                   onMouseEnter={() => setHovered(cell)}
                   onMouseLeave={() => setHovered(null)}
                   onClick={() => onSelectSquare(cell.square)}
-                  className={`relative flex aspect-square items-center justify-center text-[10px] font-bold transition-transform hover:z-10 hover:scale-105 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                  className={`relative flex aspect-square items-center justify-center text-[10px] font-bold touch-manipulation transition-transform hover:z-10 lg:hover:scale-105 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
                     cell.count > 0 ? HEAT_CLASSES[cell.intensity] : `${baseBg} text-[#64748B]`
                   } ${isSelected ? "z-10 ring-2 ring-[#F59E0B]" : ""}`}
                 >

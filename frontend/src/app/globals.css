@@ -232,3 +232,20 @@ cg-board square.check {
 .cg-theme-brown .orientation-black .files :nth-child(odd) {
   color: #875d3e;
 }
+
+/* ── Touch tap-target sweep (Mobile & Tablet Audit, Batch 2) ──────────────
+   On touch viewports (<lg / 1024px) raise compact pills, mode tabs, selects and
+   card action buttons inside `.touch-targets` routes to the 44×44px minimum.
+   Opt out with `data-compact-touch`; 8×8 grids (role="grid") are excluded so
+   board/heatmap squares stay square and never overflow on 360px phones. */
+@media (max-width: 1023.98px) {
+  .touch-targets
+    :is(button, select, [role="tab"], a[class*="rounded-"][class*="px-"]):not(
+      [role="grid"] *,
+      .cg-wrap *,
+      [data-compact-touch],
+      [data-compact-touch] *
+    ) {
+    min-height: 44px;
+  }
+}

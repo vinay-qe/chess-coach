@@ -230,6 +230,8 @@ export default function OpeningTreePage() {
   const [colorFilter, setColorFilter] = useState<"all" | "white" | "black">("all");
   const [treeSearch, setTreeSearch] = useState("");
   const [leftTab, setLeftTab] = useState<"gates" | "traps">("gates");
+  // <lg: ECO Gates sidebar lives in a slide-over drawer so the board stays above the fold
+  const [gatesDrawerOpen, setGatesDrawerOpen] = useState(false);
   const [trapVaultStoreOverride, setTrapVaultStore] =
     useState<PersonalTrapVaultStore | null>(null);
   const [mistakesTick, setMistakesTick] = useState(0);
@@ -446,6 +448,7 @@ export default function OpeningTreePage() {
   const selectOpeningNode = useCallback(
     (node: OpeningMasteryNode, options?: { clearWarmupUrl?: boolean }) => {
       if (node.locked) return;
+      setGatesDrawerOpen(false);
       setSparringActive(false);
       setSparringThinking(false);
       setSparringTopLinesVisible(false);
@@ -2510,11 +2513,35 @@ export default function OpeningTreePage() {
                     : "xl:h-[calc(100dvh-116px)]"
             }`}
           >
-            {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
+            {/* <lg: ECO Gates drawer toggle + backdrop */}
+            {!isFocusedTwoCol && (
+              <div className="order-0 flex justify-end lg:hidden">
+                <button
+                  type="button"
+                  data-testid="openings-gates-drawer-btn"
+                  aria-expanded={gatesDrawerOpen}
+                  onClick={() => setGatesDrawerOpen((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-bold text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                >
+                  ECO Gates &amp; Traps
+                </button>
+              </div>
+            )}
+            {!isFocusedTwoCol && gatesDrawerOpen && (
+              <div
+                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+                aria-hidden="true"
+                onClick={() => setGatesDrawerOpen(false)}
+              />
+            )}
+
+            {/* Left on desktop, slide-over drawer below lg: Gated Repertoire Tree List with SM-2 status */}
             {!isFocusedTwoCol && (
             <section
               data-testid="openings-gates-sidebar"
-              className="order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden"
+              className={`order-2 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[22rem] max-lg:max-w-[92vw] max-lg:overflow-y-auto max-lg:rounded-none max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))] max-lg:shadow-2xl lg:order-1 lg:col-span-5 xl:col-span-1 xl:h-full xl:overflow-hidden ${
+                gatesDrawerOpen ? "" : "max-lg:hidden"
+              }`}
             >
               <div className="shrink-0 space-y-2 pb-2.5">
                 <div className="flex items-center justify-between gap-1.5">
@@ -3507,12 +3534,12 @@ export default function OpeningTreePage() {
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
             <aside
               data-testid="openings-right-rail"
-              className="order-3 hidden min-h-0 min-w-0 flex-col gap-1.5 xl:flex xl:h-full xl:overflow-y-auto"
+              className="order-3 hidden min-h-0 min-w-0 flex-col gap-1.5 min-[712px]:flex lg:col-span-12 xl:col-span-1 xl:h-full xl:overflow-y-auto"
             >
               {openingsViewMode !== "spar" && (
               <section
                 data-testid="openings-memory-review-card"
-                className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
+                className="rounded-2xl border max-xl:hidden border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
@@ -3654,7 +3681,7 @@ export default function OpeningTreePage() {
                           data-testid={`openings-maia-elo-${tier}`}
                           aria-pressed={maiaElo === tier}
                           onClick={() => setMaiaElo(tier)}
-                          className={`rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
+                          className={`rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors max-lg:min-h-[44px] ${
                             maiaElo === tier
                               ? "bg-[#F59E0B] text-[#0F172A]"
                               : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B]/50"
@@ -3669,7 +3696,7 @@ export default function OpeningTreePage() {
                     type="button"
                     data-testid="openings-spar-maia-btn"
                     onClick={handleStartMaiaSparring}
-                    className={`mt-1.5 w-full rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-wide transition-colors ${
+                    className={`mt-1.5 w-full rounded-xl px-3 py-1.5 text-xs font-bold uppercase tracking-wide transition-colors max-lg:min-h-[44px] ${
                       sparringActive && (activeSparElo === null || maiaElo === activeSparElo)
                         ? "border border-[#F59E0B]/45 bg-[#0F172A] text-[#FBBF24] hover:bg-[#F59E0B]/15"
                         : "bg-[#F59E0B] text-[#0F172A] hover:bg-[#D97706]"
@@ -3704,7 +3731,7 @@ export default function OpeningTreePage() {
               {openingsViewMode === "tree" && !activeTarget.isWarmupMode && (
                 <section
                   data-testid="openings-gold-gate-card"
-                  className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
+                  className="rounded-2xl border max-xl:hidden border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
                 >
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Tournament Gold Verification Gate</h2>
                   <ul className="mt-1.5 space-y-0.5 border-t border-[#334155] pt-1.5 text-[11px] leading-snug tabular-nums text-[#E2E8F0]">

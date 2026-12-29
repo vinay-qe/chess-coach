@@ -512,7 +512,7 @@ function parseTextToTimeline(rawText: string): {
 }
 
 type StudioTab = "moves" | "import";
-type MobileInspectorTab = "coach" | "lines" | "opening";
+type MobileInspectorTab = "scoresheet" | "coach" | "lines" | "opening";
 
 interface ScoresheetBackup {
   timeline: PlySnapshot[];
@@ -715,7 +715,7 @@ function StudioContent({
   const isClient = useIsClient();
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
-    useState<MobileInspectorTab>("coach");
+    useState<MobileInspectorTab>("scoresheet");
   const initialMaiaElo: MaiaEloTier = (() => {
     const parsed = Number(eloParam);
     return (MAIA_ELO_TIERS as readonly number[]).includes(parsed)
@@ -2667,12 +2667,12 @@ function StudioContent({
 
         <div
           data-testid="studio-workspace-grid"
-          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(480px,1.35fr)_minmax(290px,0.95fr)_308px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
+          className="grid items-start gap-4 min-[712px]:grid-cols-2 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(480px,1.35fr)_minmax(290px,0.95fr)_308px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
         >
           {/* Column 1: Interactive Chessground Stage */}
           <section
             data-testid="studio-board-section"
-            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
+            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 min-[712px]:row-span-2 xl:col-span-1 xl:row-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
           >
             {/* Mobile Compact Engine Header Strip */}
             <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
@@ -3041,7 +3041,7 @@ function StudioContent({
           {/* Column 2: Scoresheet & Direct Load FEN/PGN Footer */}
           <section
             data-testid="studio-scoresheet-section"
-            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 lg:col-span-6 lg:max-h-[calc(100dvh-160px)] lg:overflow-hidden xl:col-span-1 xl:h-full xl:max-h-none xl:overflow-hidden xl:p-3"
+            className={`flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 max-xl:order-3 ${mobileInspectorTab === "scoresheet" ? "" : "max-xl:hidden"} lg:max-h-[calc(100dvh-160px)] lg:overflow-hidden xl:col-span-1 xl:h-full xl:max-h-none xl:overflow-hidden xl:p-3`}
           >
             <div className="mb-2 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
               {(
@@ -3873,12 +3873,13 @@ function StudioContent({
           {/* Column 3: AI Coach Explanation + Stockfish 19 Top Lines + Opening */}
           <aside
             data-testid="studio-inspector-column"
-            className="flex min-h-0 min-w-0 flex-col gap-1.5 lg:col-span-12 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:pb-2"
+            className="flex min-h-0 min-w-0 flex-col gap-1.5 max-xl:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:pb-2"
           >
             {/* Mobile/Tablet 3-Tab Inspector Switcher */}
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">
               {(
                 [
+                  { id: "scoresheet", label: "Moves" },
                   { id: "coach", label: "AI Coach" },
                   { id: "lines", label: "Top Lines" },
                   { id: "opening", label: "Opening" },
@@ -3888,7 +3889,7 @@ function StudioContent({
                   key={t.id}
                   type="button"
                   onClick={() => setMobileInspectorTab(t.id)}
-                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors max-lg:min-h-[44px] ${
                     mobileInspectorTab === t.id
                       ? "bg-[#F59E0B] text-[#0F172A]"
                       : "text-[#94A3B8] hover:text-[#F8FAFC]"
