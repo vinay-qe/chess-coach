@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { Square } from "chess.js";
+import { BlunderHeatmapBoard } from "@/components/training/BlunderHeatmapBoard";
 import {
   BLUNDER_DNA_TOOLTIPS,
   HOPE_CHESS_LABELS,
@@ -29,7 +31,11 @@ interface BlunderDnaMatrixViewProps {
   items: MistakePuzzleItem[];
   classificationsById: Map<string, BlunderClassificationResult>;
   onBackToQueue: () => void;
-  onDrillSlice: (opts: { family?: MistakeFamily; severityTier?: SeverityTier }) => void;
+  onDrillSlice: (opts: {
+    family?: MistakeFamily;
+    severityTier?: SeverityTier;
+    square?: Square;
+  }) => void;
   onOpenDeficitProfile?: () => void;
   deficitCount?: number;
 }
@@ -300,6 +306,13 @@ export function BlunderDnaMatrixView({
           {calibrationReport.calibrationNote}
         </p>
       </div>
+
+      {/* Interactive 8x8 Blunder Heatmap */}
+      <BlunderHeatmapBoard
+        items={filtered}
+        side={sideFilter}
+        onSelectSquare={(square) => onDrillSlice({ square })}
+      />
 
       {/* Severity, Source & Side Filter Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#1E293B]/90 px-4 py-2.5">

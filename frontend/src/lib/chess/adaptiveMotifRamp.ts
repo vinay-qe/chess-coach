@@ -524,3 +524,108 @@ export function selectAdaptiveMotifDrills(
     slots: [exactSlot, drillSlots[0], drillSlots[1], drillSlots[2]],
   };
 }
+
+export interface ZeroDueTransferBatch {
+  items: LichessPuzzleEntry[];
+  targetElo: number;
+  motifKey: string;
+  motifLabel: string;
+  pivotedMotifLabel: string | null;
+  motifLevelUp: true;
+}
+
+/**
+ * Selects a stepped-up (+100 Elo) Transfer Bank batch from the Lichess CC0 slice
+ * when all personal due mistakes are cleared, excluding recently solved IDs and
+ * pivoting to adjacent motif families when needed.
+ */
+export function selectZeroDueTransferBatch(input: {
+  motifKey: string;
+  motifElo?: number;
+  lichessPuzzles: readonly LichessPuzzleEntry[];
+  excludeIds?: Iterable<string>;
+  count?: number;
+}): ZeroDueTransferBatch {
+  const count = input.count ?? 4;
+  const targetElo = Math.min(2400, (input.motifElo ?? DEFAULT_MOTIF_ELO) + 100);
+  const excluded = new Set<string>(input.excludeIds ?? []);
+  const primaryKey = normalizeMotifToken(input.motifKey) ?? "one_move_tactical";
+  const motifLabel = MOTIF_DISPLAY_LABELS[primaryKey] ?? primaryKey;
+  const adjacentKeys = MOTIF_FAMILIES[primaryKey] ?? [];
+
+  const pool = input.lichessPuzzles.filter((p) => !excluded.has(p.id));
+  const candidatePool = pool.length >= count ? pool : input.lichessPuzzles;
+
+  const matchesKey = (p: LichessPuzzleEntry, key: string): boolean => {
+    const normalized = normalizeMotifToken(p.tacticalMotif);
+    if (normalized) {
+      if (normalized === key) return true;
+      return false;
+    }
+    const cls = classifyMistakeItem(p);
+    const resolved = resolvePrimaryMotif(p, cls);
+    return resolved.key === key || resolved.family === key || resolved.tags.includes(key);
+  };
+
+  const sortByElo = (arr: LichessPuzzleEntry[]): LichessPuzzleEntry[] =>
+    [...arr].sort((a, b) => {
+      const da = Math.abs((a.rating ?? targetElo) - targetElo);
+      const db = Math.abs((b.rating ?? targetElo) - targetElo);
+      if (da !== db) return da - db;
+      return a.id.localeCompare(b.id);
+    });
+
+  const picked: LichessPuzzleEntry[] = [];
+  const seenIds = new Set<string>();
+  const seenFens = new Set<string>();
+  let pivotedMotifLabel: string | null = null;
+
+  const takeFrom = (
+    list: LichessPuzzleEntry[],
+    pivotLabel: string | null,
+  ): void => {
+    for (const item of sortByElo(list)) {
+      if (picked.length >= count) break;
+      const fenKey = normalizeFenPositionKey(item.fen);
+      if (seenIds.has(item.id) || seenFens.has(fenKey)) continue;
+      seenIds.add(item.id);
+      seenFens.add(fenKey);
+      picked.push(item);
+      if (pivotLabel && !pivotedMotifLabel) {
+        pivotedMotifLabel = pivotLabel;
+      }
+    }
+  };
+
+  // 1) Exact motif match at +100 Elo
+  takeFrom(
+    candidatePool.filter((p) => matchesKey(p, primaryKey)),
+    null,
+  );
+
+  // 2) Pivot to adjacent motif families if < count
+  if (picked.length < count) {
+    for (const adj of adjacentKeys) {
+      if (picked.length >= count) break;
+      takeFrom(
+        candidatePool.filter((p) => matchesKey(p, adj)),
+        MOTIF_DISPLAY_LABELS[adj] ?? adj,
+      );
+    }
+  }
+
+  // 3) Closest-rated remaining engine-verified CC0 puzzles if still short
+  if (picked.length < count) {
+    takeFrom([...candidatePool], "Mixed Transfer");
+  }
+
+  return {
+    items: picked,
+    targetElo,
+    motifKey: primaryKey,
+    motifLabel,
+    pivotedMotifLabel,
+    motifLevelUp: true,
+  };
+}
+

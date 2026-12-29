@@ -12,7 +12,13 @@ import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { resolveNavBreadcrumb } from "@/lib/navigation/navConfig";
-import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
+import {
+  formatFigurineSan,
+  loadSavedWorkbenchGames,
+  persistSavedWorkbenchGames,
+  toDests,
+  type SavedWorkbenchGame,
+} from "@/lib/chess/workbench";
 import {
   buildWarmupUrl,
   parseWarmupQuery,
@@ -64,6 +70,7 @@ import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
 import {
   MAIA_ELO_TIERS,
   MaiaSparringClient,
+  getMaiaBotPersona,
   getMaiaEngineDisplayMeta,
   type MaiaEloTier,
   type MaiaMoveResult,
@@ -164,6 +171,8 @@ function OpeningsQuerySync({
     viewMode: OpeningsViewMode;
     searchQuery: string;
     elo: MaiaEloTier | null;
+    fen: string | null;
+    title: string | null;
   }) => void;
 }) {
   const sp = useSearchParams();
@@ -176,6 +185,8 @@ function OpeningsQuerySync({
   )
     ? (parsedElo as MaiaEloTier)
     : null;
+  const fen = sp.get("fen");
+  const title = sp.get("title");
   const searchQuery = sp.toString();
   const viewMode: OpeningsViewMode =
     mode === "spar"
@@ -186,8 +197,8 @@ function OpeningsQuerySync({
           ? "pinned"
           : "tree";
   useEffect(() => {
-    onQueryChange({ viewMode, searchQuery, elo });
-  }, [elo, onQueryChange, searchQuery, viewMode]);
+    onQueryChange({ viewMode, searchQuery, elo, fen, title });
+  }, [elo, fen, onQueryChange, searchQuery, title, viewMode]);
   return null;
 }
 
@@ -234,6 +245,12 @@ export default function OpeningTreePage() {
   const [maiaEngineMode, setMaiaEngineMode] = useState<"onnx" | "fallback">("fallback");
   const [sparringActive, setSparringActive] = useState(false);
   const [activeSparElo, setActiveSparElo] = useState<MaiaEloTier | null>(null);
+  const [customSparStart, setCustomSparStart] = useState<{
+    fen: string;
+    title: string;
+  } | null>(null);
+  const [sparringStartFen, setSparringStartFen] = useState<string>(DEFAULT_POSITION);
+  const [sparringMovesSan, setSparringMovesSan] = useState<string[]>([]);
   const [sparringFen, setSparringFen] = useState<string>(DEFAULT_POSITION);
   const [sparringLastMove, setSparringLastMove] = useState<[Key, Key] | undefined>(undefined);
   const [sparringThinking, setSparringThinking] = useState(false);
@@ -1061,13 +1078,13 @@ export default function OpeningTreePage() {
         setSparringFen(board.fen());
         setSparringLastMove([applied.from as Key, applied.to as Key]);
         setSparringLastMoveInfo(reply);
+        setSparringMovesSan((prev) => [...prev, applied.san]);
         setSparringMovesPlayed((c) => c + 1);
-        const actorLabel =
-          reply.source === "onnx"
-            ? `Maia (${maiaElo})`
-            : `Heuristic (${maiaElo})`;
+        const persona = getMaiaBotPersona(maiaElo);
         setSparringStatusText(
-          `${actorLabel} played ${formatFigurineSan(applied.san)} — your move.`,
+          board.isGameOver()
+            ? `Game over vs. ${persona.label} — click Review This Game.`
+            : `${persona.label} played ${formatFigurineSan(applied.san)} — your move.`,
         );
         setSyncToken((t) => t + 1);
       } finally {
@@ -1277,11 +1294,13 @@ export default function OpeningTreePage() {
           if (!mv) return;
           setSparringFen(board.fen());
           setSparringLastMove([orig, dest]);
+          setSparringMovesSan((prev) => [...prev, mv.san]);
           setSparringMovesPlayed((c) => c + 1);
+          const persona = getMaiaBotPersona(maiaElo);
           setSparringStatusText(
             board.isGameOver()
-              ? "Game over — spar again or review in Studio."
-              : `You played ${formatFigurineSan(mv.san)} — Maia (${maiaElo}) thinking…`,
+              ? `Game over vs. ${persona.label} — click Review This Game.`
+              : `You played ${formatFigurineSan(mv.san)} — ${persona.label} thinking…`,
           );
           setSyncToken((t) => t + 1);
         } catch {
@@ -1604,15 +1623,26 @@ export default function OpeningTreePage() {
   }, []);
 
   const handleStartMaiaSparring = useCallback(() => {
-    const startFen =
+    let startFen =
       steps.length > 0 ? steps[steps.length - 1].fenAfter : DEFAULT_POSITION;
+    if (customSparStart?.fen) {
+      try {
+        const probe = new Chess(customSparStart.fen);
+        startFen = probe.fen();
+      } catch {
+        // fallback to active opening line end
+      }
+    }
     const targetElo = maiaElo;
+    const persona = getMaiaBotPersona(targetElo);
     const gen = ++maiaSessionGenRef.current;
 
     sfHintEngineRef.current?.stop();
     setActiveTrap(null);
     setTrapDrillStatus("idle");
     setTrapHintVisible(false);
+    setSparringStartFen(startFen);
+    setSparringMovesSan([]);
     setSparringFen(startFen);
     setSparringLastMove(undefined);
     setSparringLastMoveInfo(null);
@@ -1624,9 +1654,7 @@ export default function OpeningTreePage() {
     setActiveSparElo(targetElo);
     setMaiaStatus("loading");
     setMaiaEngineMode("fallback");
-    setSparringStatusText(
-      `Checking Maia ONNX (${targetElo})…`,
-    );
+    setSparringStatusText(`Initializing ${persona.label}…`);
     setSyncToken((t) => t + 1);
 
     if (!maiaClientRef.current) {
@@ -1640,11 +1668,11 @@ export default function OpeningTreePage() {
         setMaiaEngineMode(res.mode);
         if (res.status === "ready" && res.mode === "onnx") {
           setSparringStatusText(
-            `Maia ONNX (${targetElo}) ready from end of ${activeTarget?.eco ?? "opening"} line.`,
+            `${persona.label} (ONNX) ready from ${customSparStart?.title || activeTarget?.eco || "opening"}.`,
           );
         } else {
           setSparringStatusText(
-            `Calibrated Heuristic (${targetElo}) active — ONNX weights pending.`,
+            `${persona.label} ready (Calibrated Heuristic — ONNX pending).`,
           );
         }
       })
@@ -1653,21 +1681,140 @@ export default function OpeningTreePage() {
         setMaiaStatus("unavailable");
         setMaiaEngineMode("fallback");
         setSparringStatusText(
-          `Calibrated Heuristic (${targetElo}) active — ONNX weights pending.`,
+          `${persona.label} ready (Calibrated Heuristic — ONNX pending).`,
         );
       });
-  }, [activeTarget?.eco, maiaElo, steps]);
+  }, [activeTarget?.eco, customSparStart, maiaElo, steps]);
+
+  const handleReviewSparringGame = useCallback(() => {
+    const targetElo = activeSparElo ?? maiaElo;
+    const persona = getMaiaBotPersona(targetElo);
+    const chess = new Chess(
+      sparringStartFen && sparringStartFen !== DEFAULT_POSITION
+        ? sparringStartFen
+        : DEFAULT_POSITION,
+    );
+    const sanList: string[] = [];
+    for (const san of sparringMovesSan) {
+      try {
+        const mv = chess.move(san);
+        if (mv) sanList.push(mv.san);
+      } catch {
+        break;
+      }
+    }
+    const isStandardStart = sparringStartFen === DEFAULT_POSITION;
+    const result = chess.isCheckmate()
+      ? chess.turn() === "w"
+        ? "0-1"
+        : "1-0"
+      : chess.isDraw() || chess.isStalemate()
+        ? "1/2-1/2"
+        : "*";
+    const today = new Date().toISOString().slice(0, 10);
+    const white = userColor === "white" ? "You" : persona.label;
+    const black = userColor === "black" ? "You" : persona.label;
+    const title = customSparStart?.title
+      ? `Spar vs. ${persona.label} · ${customSparStart.title}`
+      : `Spar vs. ${persona.label} · ${activeTarget?.eco ?? "Open"}`;
+    const pgnHeaders = [
+      `[Event "Vyuham Practice vs. Bot"]`,
+      `[Date "${today.replaceAll("-", ".")}"]`,
+      `[White "${white}"]`,
+      `[Black "${black}"]`,
+      `[Result "${result}"]`,
+      ...(isStandardStart ? [] : [`[SetUp "1"]`, `[FEN "${sparringStartFen}"]`]),
+    ];
+    let movetext = "";
+    if (sanList.length > 0) {
+      const startParts = sparringStartFen.split(/\s+/);
+      let moveNum = Math.max(1, Number.parseInt(startParts[5] ?? "1", 10) || 1);
+      let isWhite = (startParts[1] ?? "w") === "w";
+      const tokens: string[] = [];
+      sanList.forEach((san, i) => {
+        if (isWhite) {
+          tokens.push(`${moveNum}. ${san}`);
+        } else if (i === 0) {
+          tokens.push(`${moveNum}... ${san}`);
+          moveNum += 1;
+        } else {
+          tokens.push(san);
+          moveNum += 1;
+        }
+        isWhite = !isWhite;
+      });
+      movetext = `${tokens.join(" ")} ${result}`;
+    } else {
+      movetext = result;
+    }
+    const pgn = `${pgnHeaders.join("\n")}\n\n${movetext}`;
+    const gameId = `spar-${Date.now()}`;
+    const saved: SavedWorkbenchGame = {
+      id: gameId,
+      title,
+      white,
+      black,
+      result,
+      date: today,
+      pgn,
+      plyCount: sanList.length,
+      savedAt: new Date().toISOString(),
+    };
+    const existing = loadSavedWorkbenchGames();
+    persistSavedWorkbenchGames([saved, ...existing].slice(0, 80));
+    const hid = setStudioHandoff({
+      pgn,
+      title,
+      white,
+      black,
+      result,
+      date: today,
+      eco: activeTarget?.eco,
+      openingName: activeTarget?.name,
+      orientation: userColor,
+      source: "otb",
+      sourceGameId: gameId,
+    });
+    router.push(
+      `/studio?game=${encodeURIComponent(gameId)}&ply=${sanList.length}&handoff=${encodeURIComponent(hid)}`,
+    );
+  }, [
+    activeSparElo,
+    activeTarget?.eco,
+    activeTarget?.name,
+    customSparStart,
+    maiaElo,
+    router,
+    sparringMovesSan,
+    sparringStartFen,
+    userColor,
+  ]);
 
   const handleOpeningsQueryChange = useCallback(
     (next: {
       viewMode: OpeningsViewMode;
       searchQuery: string;
       elo: MaiaEloTier | null;
+      fen: string | null;
+      title: string | null;
     }) => {
       setOpeningsViewMode(next.viewMode);
       setOpeningsSearchQuery(next.searchQuery);
       if (next.viewMode === "spar" && next.elo) {
         setMaiaElo(next.elo);
+      }
+      if (next.viewMode === "spar" && next.fen) {
+        try {
+          new Chess(next.fen);
+          setCustomSparStart({
+            fen: next.fen,
+            title: next.title || "Blunder Position",
+          });
+        } catch {
+          setCustomSparStart(null);
+        }
+      } else if (next.viewMode !== "spar") {
+        setCustomSparStart(null);
       }
       if (next.viewMode === "pinned") {
         pinnedForcedRef.current = true;
@@ -3055,6 +3202,16 @@ export default function OpeningTreePage() {
                       >
                         Reset
                       </button>
+                      {(sparringDerived?.isGameOver || sparringMovesPlayed >= 2) && (
+                        <button
+                          type="button"
+                          data-testid="sparring-review-game-btn"
+                          onClick={handleReviewSparringGame}
+                          className="shrink-0 whitespace-nowrap rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          Review This Game →
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid="exit-maia-spar-btn"
@@ -3083,7 +3240,7 @@ export default function OpeningTreePage() {
                       onClick={handleStartMaiaSparring}
                       className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
                     >
-                      Start Sparring (Maia {maiaElo})
+                      Start Sparring ({getMaiaBotPersona(maiaElo).label})
                     </button>
                   </div>
                 ) : activeTrap ? (
@@ -3505,23 +3662,27 @@ export default function OpeningTreePage() {
                       {maiaStatus}
                     </span>
                   </div>
-                  <div className="mt-1.5 grid grid-cols-4 gap-1">
-                    {MAIA_ELO_TIERS.map((tier) => (
-                      <button
-                        key={tier}
-                        type="button"
-                        data-testid={`openings-maia-elo-${tier}`}
-                        aria-pressed={maiaElo === tier}
-                        onClick={() => setMaiaElo(tier)}
-                        className={`rounded-md py-1 font-mono text-[10px] font-bold tabular-nums transition-colors ${
-                          maiaElo === tier
-                            ? "bg-[#F59E0B] text-[#0F172A]"
-                            : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B]/50"
-                        }`}
-                      >
-                        {tier}
-                      </button>
-                    ))}
+                  <div className="mt-1.5 grid grid-cols-2 gap-1">
+                    {MAIA_ELO_TIERS.map((tier) => {
+                      const persona = getMaiaBotPersona(tier);
+                      return (
+                        <button
+                          key={tier}
+                          type="button"
+                          title={persona.style}
+                          data-testid={`openings-maia-elo-${tier}`}
+                          aria-pressed={maiaElo === tier}
+                          onClick={() => setMaiaElo(tier)}
+                          className={`rounded-md px-1.5 py-1 text-[10px] font-bold transition-colors ${
+                            maiaElo === tier
+                              ? "bg-[#F59E0B] text-[#0F172A]"
+                              : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B]/50"
+                          }`}
+                        >
+                          {persona.name} · <span className="font-mono tabular-nums">{tier}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                   <button
                     type="button"
@@ -3534,10 +3695,10 @@ export default function OpeningTreePage() {
                     }`}
                   >
                     {sparringActive && activeSparElo !== null && maiaElo !== activeSparElo
-                      ? `Switch to Maia ${maiaElo}`
+                      ? `Switch to ${getMaiaBotPersona(maiaElo).label}`
                       : sparringActive
-                        ? `New Spar (Maia ${maiaElo})`
-                        : `Spar vs. Maia ${maiaElo}`}
+                        ? `New Spar (${getMaiaBotPersona(maiaElo).label})`
+                        : `Spar vs. ${getMaiaBotPersona(maiaElo).label}`}
                   </button>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button

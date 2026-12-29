@@ -43,7 +43,10 @@ import {
   formatFigurineSan,
   getMaterialDiff,
   isPromotionMove,
+  loadSavedWorkbenchGames,
+  persistSavedWorkbenchGames,
   toDests,
+  type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import {
   buildStudioCoachCard,
@@ -55,6 +58,7 @@ import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
 import {
   MAIA_ELO_TIERS,
   MaiaSparringClient,
+  getMaiaBotPersona,
   type MaiaEloTier,
   type MaiaMoveResult,
   type MaiaStatus,
@@ -81,6 +85,7 @@ import {
   SYNC_EVENT,
   clearStudioHandoff,
   consumeStudioHandoff,
+  loadCachedLichessSync,
   peekStudioHandoff,
   type StudioHandoffPayload,
   type StudioSourceKind,
@@ -627,16 +632,82 @@ function resolveStudyChapterFromParams(
   };
 }
 
+function resolveGameByIdFromParams(
+  gameId: string | null,
+): ResolvedHandoffState | null {
+  if (!gameId) return null;
+  // 1) Saved workbench / OTB / Bot sparring games
+  const wbGame = loadSavedWorkbenchGames().find((g) => g.id === gameId);
+  if (wbGame && wbGame.pgn?.trim()) {
+    try {
+      const parsed = parseHandoffTimeline(wbGame.pgn);
+      return {
+        timeline: parsed.timeline,
+        meta: {
+          ...parsed.meta,
+          title: wbGame.title || parsed.meta.title,
+          white: wbGame.white || parsed.meta.white,
+          black: wbGame.black || parsed.meta.black,
+          result: wbGame.result || parsed.meta.result,
+          date: wbGame.date || parsed.meta.date,
+        },
+        sourceKind: "otb",
+        orientation: null,
+      };
+    } catch {
+      // fall through
+    }
+  }
+  // 2) Synced Lichess games
+  const synced = loadCachedLichessSync()?.recent_games?.find(
+    (g) => g.id === gameId,
+  );
+  if (synced && synced.pgn?.trim()) {
+    try {
+      const parsed = parseHandoffTimeline(synced.pgn);
+      return {
+        timeline: parsed.timeline,
+        meta: {
+          ...parsed.meta,
+          title: `${synced.opening_name ?? "Lichess Game"} vs ${synced.opponent_name}`,
+          eco: parsed.meta.eco || synced.eco || "",
+          openingName: parsed.meta.openingName || synced.opening_name || "",
+        },
+        sourceKind: "lichess",
+        orientation: synced.user_color === "black" ? "black" : "white",
+      };
+    } catch {
+      // fall through
+    }
+  }
+  // 3) Stored study chapters
+  for (const study of loadStoredStudies()) {
+    for (const ch of study.chapters) {
+      if (
+        `${study.local_id}:${ch.index}` === gameId ||
+        ch.lichess_chapter_id === gameId
+      ) {
+        return resolveStudyChapterFromParams(study.local_id, String(ch.index));
+      }
+    }
+  }
+  return null;
+}
+
 function StudioContent({
   handoffParam = null,
   studyParam,
   chapterParam,
+  gameParam = null,
+  plyParam = null,
   sparParam: _sparParam = null,
   eloParam = null,
 }: {
   handoffParam?: string | null;
   studyParam: string | null;
   chapterParam: string | null;
+  gameParam?: string | null;
+  plyParam?: string | null;
   sparParam?: string | null;
   eloParam?: string | null;
 }) {
@@ -731,6 +802,11 @@ function StudioContent({
       Boolean(handoff?.pgn || handoff?.fallbackPgn || handoff?.photoBlobId) &&
       (Boolean(handoffParam) || handoff?.source !== "study");
 
+    if (gameParam && !handoffParam) {
+      const resolvedGame = resolveGameByIdFromParams(gameParam);
+      if (resolvedGame) return resolvedGame;
+    }
+
     if (studyParam && !hasFreshExplicitHandoff) {
       const handoffMatchesRoute =
         Boolean(handoff?.pgn || handoff?.fallbackPgn) &&
@@ -789,7 +865,9 @@ function StudioContent({
       }
     }
 
-    if (!handoff?.pgn && !handoff?.fallbackPgn && !handoff?.photoBlobId) return null;
+    if (!handoff?.pgn && !handoff?.fallbackPgn && !handoff?.photoBlobId) {
+      return gameParam ? resolveGameByIdFromParams(gameParam) : null;
+    }
     try {
       const parsed =
         handoff.pgn || handoff.fallbackPgn
@@ -867,13 +945,36 @@ function StudioContent({
       }
       return null;
     }
-  }, [isClient, handoffParam, studyParam, chapterParam]);
+  }, [isClient, handoffParam, studyParam, chapterParam, gameParam]);
 
   const timeline = timelineOverride ?? initialHandoff?.timeline ?? EMPTY_TIMELINE;
   const meta = metaOverride ?? initialHandoff?.meta ?? DEFAULT_META;
   const sourceKind = sourceKindOverride ?? initialHandoff?.sourceKind ?? "scratchpad";
   const orientation: Color =
     orientationOverride ?? initialHandoff?.orientation ?? "white";
+
+  // Hydrate initial ply from ?ply=<n> cleanly once without remounting on move navigation
+  const urlPlyAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!isClient || urlPlyAppliedRef.current || !plyParam) return;
+    if (timeline.length <= 1) return;
+    const parsed = Number.parseInt(plyParam, 10);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(0, Math.min(timeline.length - 1, parsed));
+    urlPlyAppliedRef.current = true;
+    const t = window.setTimeout(() => setCurrentPly(clamped), 0);
+    return () => window.clearTimeout(t);
+  }, [isClient, plyParam, timeline.length]);
+
+  // Keep ?ply=<currentPly> synced when reviewing a deep-linked game or study
+  useEffect(() => {
+    if (!isClient || (!gameParam && !studyParam)) return;
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (String(currentPly) === sp.get("ply")) return;
+    sp.set("ply", String(currentPly));
+    window.history.replaceState(null, "", `${window.location.pathname}?${sp.toString()}`);
+  }, [currentPly, gameParam, isClient, studyParam]);
 
   const resolvedOpening = useMemo(
     () =>
@@ -2642,33 +2743,94 @@ function StudioContent({
                   }`}
                 >
                   {studioMaiaStatus === "ready"
-                    ? "Sparring Maia"
+                    ? `Sparring ${getMaiaBotPersona(studioMaiaElo).name}`
                     : studioMaiaStatus === "loading"
-                      ? "Loading Maia…"
-                      : "Spar vs. Maia"}
+                      ? `Loading ${getMaiaBotPersona(studioMaiaElo).name}…`
+                      : "Spar vs. Bot"}
                 </button>
                 <div className="inline-flex rounded-md border border-[#334155] bg-[#1E293B] p-0.5 font-mono font-bold tabular-nums">
-                  {MAIA_ELO_TIERS.map((tier) => (
-                    <button
-                      key={tier}
-                      type="button"
-                      disabled={studioMaiaStatus === "loading"}
-                      onClick={() => {
-                        setStudioMaiaElo(tier);
-                        if (studioMaiaStatus === "ready" && tier !== studioMaiaElo) {
-                          void startStudioMaia(tier);
-                        }
-                      }}
-                      className={`rounded px-1.5 py-px transition-colors disabled:opacity-60 ${
-                        studioMaiaElo === tier
-                          ? "bg-[#F59E0B] text-[#0F172A]"
-                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
-                      }`}
-                    >
-                      {tier}
-                    </button>
-                  ))}
+                  {MAIA_ELO_TIERS.map((tier) => {
+                    const persona = getMaiaBotPersona(tier);
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        title={persona.label}
+                        disabled={studioMaiaStatus === "loading"}
+                        onClick={() => {
+                          setStudioMaiaElo(tier);
+                          if (studioMaiaStatus === "ready" && tier !== studioMaiaElo) {
+                            void startStudioMaia(tier);
+                          }
+                        }}
+                        className={`rounded px-1.5 py-px transition-colors disabled:opacity-60 ${
+                          studioMaiaElo === tier
+                            ? "bg-[#F59E0B] text-[#0F172A]"
+                            : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    );
+                  })}
                 </div>
+                {studioMaiaStatus === "ready" && timeline.length > 2 && (
+                  <button
+                    type="button"
+                    data-testid="studio-sparring-review-btn"
+                    onClick={() => {
+                      const persona = getMaiaBotPersona(studioMaiaElo);
+                      const moves = timeline
+                        .slice(1)
+                        .map((s) => s.san ?? "")
+                        .filter(Boolean);
+                      const startFen = timeline[0]?.fen ?? DEFAULT_POSITION;
+                      const isStd = startFen === DEFAULT_POSITION;
+                      const today = new Date().toISOString().slice(0, 10);
+                      const headers = [
+                        `[Event "Vyuham Studio Sparring"]`,
+                        `[Date "${today.replaceAll("-", ".")}"]`,
+                        `[White "${orientation === "white" ? "You" : persona.label}"]`,
+                        `[Black "${orientation === "black" ? "You" : persona.label}"]`,
+                        `[Result "*"]`,
+                        ...(isStd ? [] : [`[SetUp "1"]`, `[FEN "${startFen}"]`]),
+                      ];
+                      const tokens: string[] = [];
+                      for (let i = 0; i < moves.length; i++) {
+                        if (i % 2 === 0) tokens.push(`${Math.floor(i / 2) + 1}. ${moves[i]}`);
+                        else tokens.push(moves[i]);
+                      }
+                      const pgn = `${headers.join("\n")}\n\n${tokens.join(" ")} *`;
+                      const gameId = `studio-spar-${Date.now()}`;
+                      const saved: SavedWorkbenchGame = {
+                        id: gameId,
+                        title: `Studio Spar vs. ${persona.label}`,
+                        white: orientation === "white" ? "You" : persona.label,
+                        black: orientation === "black" ? "You" : persona.label,
+                        result: "*",
+                        date: today,
+                        pgn,
+                        plyCount: moves.length,
+                        savedAt: new Date().toISOString(),
+                      };
+                      persistSavedWorkbenchGames(
+                        [saved, ...loadSavedWorkbenchGames()].slice(0, 80),
+                      );
+                      resetStudioMaia();
+                      if (typeof window !== "undefined") {
+                        window.history.replaceState(
+                          null,
+                          "",
+                          `/studio?game=${encodeURIComponent(gameId)}&ply=${currentPly}`,
+                        );
+                      }
+                      showToast(`Saved "${saved.title}" — ready for review`);
+                    }}
+                    className="rounded-md border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 font-sans text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    Review This Game
+                  </button>
+                )}
               </div>
               <div
                 data-testid="studio-maia-status"
@@ -2677,7 +2839,7 @@ function StudioContent({
                 {studioMaiaStatus === "unavailable" ? (
                   <>
                     <span className="truncate text-[#FBBF24]">
-                      Maia unavailable — continuing with Top Lines
+                      Bot unavailable — continuing with Top Lines
                     </span>
                     <button
                       type="button"
@@ -2691,12 +2853,12 @@ function StudioContent({
                 ) : (
                   <span className="truncate">
                     {studioMaiaStatus === "loading"
-                      ? `Loading Maia ${studioMaiaElo}…`
+                      ? `Loading ${getMaiaBotPersona(studioMaiaElo).label}…`
                       : studioMaiaStatus === "ready"
                         ? studioMaiaThinking
-                          ? `Maia ${studioMaiaElo} thinking…`
+                          ? `${getMaiaBotPersona(studioMaiaElo).label} thinking…`
                           : studioMaiaLastInfo
-                            ? `Maia: ${studioMaiaLastInfo.san}`
+                            ? `${getMaiaBotPersona(studioMaiaElo).name}: ${studioMaiaLastInfo.san}`
                             : "Your move"
                         : "Top Lines assist ready"}
                   </span>
@@ -4069,15 +4231,19 @@ function StudioRouteShell() {
   const handoffParam = searchParams.get("handoff");
   const studyParam = searchParams.get("study");
   const chapterParam = searchParams.get("chapter");
+  const gameParam = searchParams.get("game");
+  const plyParam = searchParams.get("ply");
   const sparParam = searchParams.get("spar");
   const eloParam = searchParams.get("elo");
-  const routeKey = `${handoffParam ?? ""}:${studyParam ?? ""}:${chapterParam ?? ""}:${sparParam ?? ""}:${eloParam ?? ""}`;
+  const routeKey = `${handoffParam ?? ""}:${studyParam ?? ""}:${chapterParam ?? ""}:${gameParam ?? ""}:${sparParam ?? ""}:${eloParam ?? ""}`;
   return (
     <StudioContent
       key={routeKey}
       handoffParam={handoffParam}
       studyParam={studyParam}
       chapterParam={chapterParam}
+      gameParam={gameParam}
+      plyParam={plyParam}
       sparParam={sparParam}
       eloParam={eloParam}
     />

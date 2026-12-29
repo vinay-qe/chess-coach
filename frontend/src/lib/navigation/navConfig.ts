@@ -93,6 +93,12 @@ export const VYUHAM_NAV: readonly NavItem[] = [
         description: "Anti-Hope Chess blunder prevention",
       },
       {
+        id: "mistakes-trap-safe",
+        label: "Trap vs. Safe — Micro-Drill",
+        href: "/mistakes?mode=trap-safe",
+        description: "Two-choice dilemma & 1-tap refutation replay",
+      },
+      {
         id: "mistakes-endurance",
         label: "Endurance 90s",
         href: "/mistakes?mode=endurance",
@@ -236,6 +242,7 @@ export interface BreadcrumbSegment {
 const BREADCRUMB_LABEL_OVERRIDES: Partial<Record<string, string>> = {
   "mistakes-adaptive": "Adaptive Drills (1:3)",
   "mistakes-threat-lab": "Threat Lab (6-Step)",
+  "mistakes-trap-safe": "Trap vs. Safe",
 };
 
 /**

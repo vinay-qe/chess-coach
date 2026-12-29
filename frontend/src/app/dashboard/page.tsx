@@ -13,6 +13,12 @@ import {
   type ResolvedBlunderDnaFilters,
 } from "@/components/ui/vyuham/BlunderDnaCard";
 import { buildBlunderDnaReport } from "@/lib/chess/blunderTaxonomy";
+import { RecommendedNextStepCard } from "@/components/training/RecommendedNextStepCard";
+import {
+  REACT_COACH_EVENT,
+  runDeterministicReactCoach,
+} from "@/lib/training/adaptiveCoach";
+import { resolvePlayerEstimatedRating } from "@/lib/training/learnGating";
 import {
   THREAT_LAB_EVENT,
   loadThreatLabStats,
@@ -298,6 +304,7 @@ export default function DashboardPage() {
     window.addEventListener(VISION_LAB_EVENT, onExternalUpdate);
     window.addEventListener(GATE0_CURRICULUM_EVENT, onExternalUpdate);
     window.addEventListener(ENDGAME_LAB_EVENT, onExternalUpdate);
+    window.addEventListener(REACT_COACH_EVENT, onExternalUpdate);
     return () => {
       active = false;
       window.clearTimeout(nowTimer);
@@ -309,6 +316,7 @@ export default function DashboardPage() {
       window.removeEventListener(VISION_LAB_EVENT, onExternalUpdate);
       window.removeEventListener(GATE0_CURRICULUM_EVENT, onExternalUpdate);
       window.removeEventListener(ENDGAME_LAB_EVENT, onExternalUpdate);
+      window.removeEventListener(REACT_COACH_EVENT, onExternalUpdate);
     };
   }, []);
 
@@ -497,15 +505,15 @@ export default function DashboardPage() {
     : null;
 
   const lichessPrimary =
-    syncData?.rapid.rating ??
-    syncData?.classical.rating ??
-    syncData?.blitz.rating ??
+    syncData?.rapid?.rating ??
+    syncData?.classical?.rating ??
+    syncData?.blitz?.rating ??
     null;
-  const lichessProg = syncData?.rapid.rating
+  const lichessProg = syncData?.rapid?.rating
     ? syncData.rapid.prog
-    : syncData?.classical.rating
+    : syncData?.classical?.rating
       ? syncData.classical.prog
-      : (syncData?.blitz.prog ?? 0);
+      : (syncData?.blitz?.prog ?? 0);
 
   const scopedMistakes = useMemo(() => {
     if (scope === "otb") {
@@ -757,6 +765,17 @@ export default function DashboardPage() {
       }),
     [mistakes, syncData, dnaFilters, referenceNowMs],
   );
+  const reactCoachResult = useMemo(
+    () =>
+      runDeterministicReactCoach({
+        estimatedRating: resolvePlayerEstimatedRating(syncData, otb),
+        mistakes,
+        syncedGames: syncData?.recent_games ?? [],
+        openings,
+        nowMs: referenceNowMs || undefined,
+      }),
+    [syncData, otb, mistakes, openings, referenceNowMs],
+  );
   const syncStale = useMemo(
     () => ({
       isStale: syncHealth?.status === "error",
@@ -857,6 +876,9 @@ export default function DashboardPage() {
             setEditingOtb((v) => !v);
           }}
         />
+
+        {/* Deterministic ReAct Coach: 1 Primary Focus + up to 3 Prioritized Tasks */}
+        {isClient && <RecommendedNextStepCard result={reactCoachResult} />}
 
         {/* Inline OTB Federation Lookup Drawer */}
         {editingOtb && (

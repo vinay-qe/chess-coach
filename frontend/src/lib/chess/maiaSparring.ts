@@ -3,6 +3,52 @@ import { Chess, type PieceSymbol } from "chess.js";
 export const MAIA_ELO_TIERS = [1100, 1500, 1900, 2200] as const;
 export type MaiaEloTier = (typeof MAIA_ELO_TIERS)[number];
 
+export interface MaiaBotPersona {
+  elo: MaiaEloTier;
+  name: string;
+  label: string;
+  style: string;
+}
+
+export const MAIA_BOT_PERSONAS: Record<MaiaEloTier, MaiaBotPersona> = {
+  1100: {
+    elo: 1100,
+    name: "Valluvar",
+    label: "Valluvar · 1100",
+    style: "Club foundations & loose-piece awareness",
+  },
+  1500: {
+    elo: 1500,
+    name: "Aryabhata",
+    label: "Aryabhata · 1500",
+    style: "Tactical discipline & solid development",
+  },
+  1900: {
+    elo: 1900,
+    name: "Ramanujan",
+    label: "Ramanujan · 1900",
+    style: "Deep calculation & sharp counterplay",
+  },
+  2200: {
+    elo: 2200,
+    name: "Chanakya",
+    label: "Chanakya · 2200",
+    style: "Strategic prophylaxis & endgame precision",
+  },
+};
+
+export function getMaiaBotPersona(elo: MaiaEloTier): MaiaBotPersona {
+  return MAIA_BOT_PERSONAS[elo];
+}
+
+export function recommendBotTierForRating(rating: number | null): MaiaEloTier {
+  if (rating === null || !Number.isFinite(rating)) return 1500;
+  if (rating < 1300) return 1100;
+  if (rating < 1750) return 1500;
+  if (rating < 2050) return 1900;
+  return 2200;
+}
+
 export const MAIA_PLANE_COUNT = 112;
 export const MAIA_TENSOR_LENGTH = MAIA_PLANE_COUNT * 8 * 8;
 

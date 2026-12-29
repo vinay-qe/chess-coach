@@ -1884,6 +1884,108 @@ export function clearWasmExtractedMistakes(): void {
   }
 }
 
+export const MISTAKE_SOLVE_META_KEY = "vyuham_mistake_solve_meta_v1";
+export const RECENT_TRANSFER_SOLVED_KEY = "vyuham_recent_transfer_ids_v1";
+
+export interface MistakeSolveMeta {
+  attempts: number;
+  usedHint: boolean;
+  revealedSolution: boolean;
+  flagged: boolean;
+  solvedAt?: string | null;
+}
+
+export function loadMistakeSolveMeta(): Record<string, MistakeSolveMeta> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(MISTAKE_SOLVE_META_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, MistakeSolveMeta>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordMistakeSolveMeta(
+  id: string,
+  patch: Partial<MistakeSolveMeta> & { incrementAttempts?: boolean },
+): Record<string, MistakeSolveMeta> {
+  const current = loadMistakeSolveMeta();
+  const prev: MistakeSolveMeta = current[id] ?? {
+    attempts: 0,
+    usedHint: false,
+    revealedSolution: false,
+    flagged: false,
+    solvedAt: null,
+  };
+  const nextEntry: MistakeSolveMeta = {
+    attempts: patch.incrementAttempts
+      ? prev.attempts + 1
+      : (patch.attempts ?? prev.attempts),
+    usedHint: patch.usedHint ?? prev.usedHint,
+    revealedSolution: patch.revealedSolution ?? prev.revealedSolution,
+    flagged: patch.flagged ?? prev.flagged,
+    solvedAt: patch.solvedAt !== undefined ? patch.solvedAt : prev.solvedAt,
+  };
+  const next = { ...current, [id]: nextEntry };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(MISTAKE_SOLVE_META_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function isLowConfidenceMistake(
+  id: string,
+  metaMap: Readonly<Record<string, MistakeSolveMeta>>,
+): boolean {
+  const meta = metaMap[id];
+  if (!meta) return false;
+  return Boolean(
+    meta.flagged ||
+      meta.usedHint ||
+      meta.revealedSolution ||
+      meta.attempts > 1,
+  );
+}
+
+export function loadRecentTransferSolvedIds(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_TRANSFER_SOLVED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentTransferSolvedId(id: string): string[] {
+  const prev = loadRecentTransferSolvedIds();
+  const next = [id, ...prev.filter((x) => x !== id)].slice(0, 60);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        RECENT_TRANSFER_SOLVED_KEY,
+        JSON.stringify(next),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
 export const USER_SESSION_LOCAL_KEYS = [
   SYNC_KEY,
   OTB_KEY,
@@ -1895,6 +1997,9 @@ export const USER_SESSION_LOCAL_KEYS = [
   SYNC_STATUS_KEY,
   LICHESS_COOLDOWN_KEY,
   WASM_EXTRACTED_MISTAKES_KEY,
+  MISTAKE_SOLVE_META_KEY,
+  RECENT_TRANSFER_SOLVED_KEY,
+  "vyuham_react_coach_v1",
   "vyuham_motif_elo_v1",
   "vyuham_personal_trap_vault_v1",
   "vyuham_endurance_metrics_v1",

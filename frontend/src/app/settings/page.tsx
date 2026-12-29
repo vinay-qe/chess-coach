@@ -24,13 +24,24 @@ import {
   type PrimaryChessPlatform,
   type UserAccountRole,
 } from "@/lib/settings/accountSettings";
+import {
+  clearAccountDataPreservingTraining,
+  exportPortableBackupJson,
+  exportPortableGamesPgn,
+  exportPublicSettingsJson,
+  importPortableBackupJson,
+  importPublicSettingsJson,
+} from "@/lib/settings/portableBackup";
 import { createClient } from "@/lib/supabase/client";
 import {
+  MISTAKES_EVENT,
+  OPENINGS_EVENT,
+  SYNC_EVENT,
   loadCachedLichessSync,
   runLiveLichessSync,
 } from "@/lib/training/hub";
 
-type SettingsTabId = "account" | "accounts" | "agent" | "coach";
+type SettingsTabId = "account" | "accounts" | "agent" | "coach" | "backup";
 
 const SETTINGS_TABS: readonly {
   id: SettingsTabId;
@@ -62,12 +73,18 @@ const SETTINGS_TABS: readonly {
     shortLabel: "Coaches",
     description: "Approve or revoke coach data access",
   },
+  {
+    id: "backup",
+    label: "Portable Backup & Reset",
+    shortLabel: "Backup",
+    description: "Export/restore JSON & PGN, public settings & account reset",
+  },
 ];
 
 const SHELL_PROFILE_KEY = "vyuham.shellProfile.v1";
 
 function parseTabParam(raw: string | null): SettingsTabId {
-  if (raw === "accounts" || raw === "agent" || raw === "coach") {
+  if (raw === "accounts" || raw === "agent" || raw === "coach" || raw === "backup") {
     return raw;
   }
   return "account";
@@ -190,6 +207,7 @@ export default function SettingsPage() {
   // Notices & busy flags
   const [savingAccount, setSavingAccount] = useState(false);
   const [syncingAccounts, setSyncingAccounts] = useState(false);
+  const [confirmClearAccount, setConfirmClearAccount] = useState(false);
   const [notice, setNotice] = useState<{
     tone: "ok" | "info" | "warn";
     text: string;
@@ -1126,6 +1144,238 @@ export default function SettingsPage() {
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === "backup" && (
+              <div
+                data-testid="settings-panel-backup"
+                className="space-y-4"
+              >
+                <div>
+                  <h2 className="text-base font-bold text-[#F8FAFC]">
+                    Portable Backup &amp; Account Reset
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#94A3B8]">
+                    Export or restore your full training history, share non-secret preferences, or reset account credentials without losing games, SM-2 intervals, or Motif Elo.
+                  </p>
+                </div>
+
+                {/* 1. Training & Games Backup (JSON / PGN) */}
+                <div className="space-y-3 rounded-xl border border-[#334155] bg-[#0F172A]/70 p-4">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">
+                      1. Training &amp; Games Backup (JSON / PGN)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                      Includes studies, OTB/bot sparring games, synced games, SM-2 opening progress, Motif Elo, solved metadata, Blunder DNA logs, and lab progress. API keys and auth tokens are never included.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="settings-export-training-json"
+                      onClick={() => {
+                        const content = exportPortableBackupJson();
+                        const blob = new Blob([content], { type: "application/json" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `vyuham-training-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                        a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        setNotice({
+                          tone: "ok",
+                          text: "Exported portable training backup (JSON, zero secrets).",
+                        });
+                      }}
+                      className="rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                    >
+                      Export Training JSON
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-export-games-pgn"
+                      onClick={() => {
+                        const pgn = exportPortableGamesPgn();
+                        if (!pgn.trim()) {
+                          setNotice({
+                            tone: "info",
+                            text: "No saved OTB, sparring, synced, or study games found to export yet.",
+                          });
+                          return;
+                        }
+                        const blob = new Blob([pgn], { type: "application/x-chess-pgn" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `vyuham-games-${new Date().toISOString().slice(0, 10)}.pgn`;
+                        a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        setNotice({
+                          tone: "ok",
+                          text: "Exported single-file PGN backup of your games and studies.",
+                        });
+                      }}
+                      className="rounded-xl border border-[#475569] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      Export Games PGN
+                    </button>
+                    <label className="cursor-pointer rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]">
+                      Restore Training JSON
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        data-testid="settings-import-training-json"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          void file.text().then((raw) => {
+                            const res = importPortableBackupJson(raw);
+                            if (!res.ok) {
+                              setNotice({
+                                tone: "warn",
+                                text: res.error ?? "Backup restore failed.",
+                              });
+                              return;
+                            }
+                            window.dispatchEvent(new CustomEvent(SYNC_EVENT));
+                            window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+                            window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+                            emitProfileUpdated();
+                            setNotice({
+                              tone: "ok",
+                              text: `Restored ${res.restoredKeys.length} training data entries cleanly.`,
+                            });
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 2. Public Settings Backup (Strictly Secret-Free) */}
+                <div className="space-y-3 rounded-xl border border-[#334155] bg-[#0F172A]/70 p-4">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">
+                      2. Public Settings Backup (No Tokens / API Keys)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                      Separate portable file containing only theme, role, Gate 0 visibility, configured openings, and OTB config. BYOK API keys, OAuth tokens, and Supabase credentials are strictly stripped.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="settings-export-public-settings"
+                      onClick={() => {
+                        const content = exportPublicSettingsJson();
+                        const blob = new Blob([content], { type: "application/json" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `vyuham-public-settings-${new Date().toISOString().slice(0, 10)}.json`;
+                        a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        setNotice({
+                          tone: "ok",
+                          text: "Exported public settings JSON (tokens & API keys strictly excluded).",
+                        });
+                      }}
+                      className="rounded-xl border border-[#475569] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#E2E8F0] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      Export Public Settings
+                    </button>
+                    <label className="cursor-pointer rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]">
+                      Restore Public Settings
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        data-testid="settings-import-public-settings"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          void file.text().then((raw) => {
+                            const res = importPublicSettingsJson(raw);
+                            if (!res.ok) {
+                              setNotice({
+                                tone: "warn",
+                                text: res.error ?? "Settings import failed.",
+                              });
+                              return;
+                            }
+                            setAccountState(loadAccountSettings());
+                            emitProfileUpdated();
+                            setNotice({
+                              tone: "ok",
+                              text: `Applied ${res.restoredKeys.length} public setting entries safely.`,
+                            });
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 3. Clear Account Data (Preserves Training History) */}
+                <div className="space-y-3 rounded-xl border border-rose-500/35 bg-rose-950/20 p-4">
+                  <div>
+                    <h3 className="text-sm font-bold text-rose-200">
+                      3. Clear Account Data (Keep Training History)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-rose-100/80">
+                      Removes local profile identity, coach consent preferences, BYOK API keys, and sync status tokens while preserving your games, studies, SM-2 intervals, and Motif Elo.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!confirmClearAccount ? (
+                      <button
+                        type="button"
+                        data-testid="settings-clear-account-btn"
+                        onClick={() => setConfirmClearAccount(true)}
+                        className="rounded-xl border border-rose-500/50 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+                      >
+                        Clear Account Data
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="settings-clear-account-confirm-btn"
+                          onClick={() => {
+                            const res = clearAccountDataPreservingTraining();
+                            setConfirmClearAccount(false);
+                            setEmail("");
+                            setDisplayName("");
+                            setLichessHandle("");
+                            setChesscomHandle("");
+                            setAccountState(getDefaultAccountSettings());
+                            setByok(loadByokSettings());
+                            emitProfileUpdated();
+                            setNotice({
+                              tone: "ok",
+                              text: `Cleared ${res.clearedKeys.length} account/key entries and preserved ${res.preservedTrainingCount} training history entries.`,
+                            });
+                          }}
+                          className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-500"
+                        >
+                          Confirm Reset (Keep Training)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAccount(false)}
+                          className="rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs font-semibold text-[#CBD5E1]"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </section>

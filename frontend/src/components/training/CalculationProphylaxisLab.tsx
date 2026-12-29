@@ -11,6 +11,15 @@ import { formatEvalLabel } from "@/components/board/EvalBar";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
 import { extractCalculationPositions } from "@/lib/chess/calculationLab";
+import {
+  EVAL_SYMBOL_OPTIONS,
+  estimatePositionCp,
+  extractQuietCandidateMoves,
+  gradeEvalSymbolGuess,
+  isQuietEvalRecommendedForRating,
+  type EvalSymbol,
+} from "@/lib/chess/quietEvalDrill";
+import { adaptCoachState } from "@/lib/training/adaptiveCoach";
 import { loadStoredStudies } from "@/lib/chess/studies";
 import {
   StockfishWorkerEngine,
@@ -55,10 +64,14 @@ function uciToSanSafe(fen: string, uci?: string): string | null {
 
 interface CalculationProphylaxisLabProps {
   onSwitchToEndgame?: () => void;
+  initialQuietMode?: boolean;
+  estimatedRating?: number | null;
 }
 
 export function CalculationProphylaxisLab({
   onSwitchToEndgame,
+  initialQuietMode = false,
+  estimatedRating = null,
 }: CalculationProphylaxisLabProps) {
   const router = useRouter();
   const isClient = useIsClient();
@@ -66,6 +79,8 @@ export function CalculationProphylaxisLab({
   const [dataTick, setDataTick] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [threatsRevealed, setThreatsRevealed] = useState(false);
+  const [quietOnly, setQuietOnly] = useState(initialQuietMode);
+  const [evalGuess, setEvalGuess] = useState<EvalSymbol | null>(null);
   const [playedResult, setPlayedResult] = useState<{
     uci: string;
     san: string;
@@ -118,6 +133,7 @@ export function CalculationProphylaxisLab({
   const selectPosition = useCallback((idx: number) => {
     setSelectedIdx(idx);
     setThreatsRevealed(false);
+    setEvalGuess(null);
     setPlayedResult(null);
     setEngineResult(null);
     setEngineError(null);
@@ -125,6 +141,7 @@ export function CalculationProphylaxisLab({
   }, []);
 
   const resetPosition = useCallback(() => {
+    setEvalGuess(null);
     setPlayedResult(null);
     setEngineResult(null);
     setEngineError(null);
@@ -174,10 +191,18 @@ export function CalculationProphylaxisLab({
     }
   }, [boardFen]);
 
+  const quietAnalysis = useMemo(
+    () => (boardFen ? extractQuietCandidateMoves(boardFen) : null),
+    [boardFen],
+  );
+
   const dests = useMemo(() => {
     if (!activePos || playedResult || !boardFen) return new Map<Key, Key[]>();
+    if (quietOnly && quietAnalysis) {
+      return quietAnalysis.quietDests;
+    }
     return computeLegalDests(boardFen);
-  }, [activePos, boardFen, playedResult]);
+  }, [activePos, boardFen, playedResult, quietAnalysis, quietOnly]);
 
   const autoShapes = useMemo<DrawShape[]>(() => {
     if (!activePos) return [];
@@ -474,6 +499,139 @@ export function CalculationProphylaxisLab({
               Scan your opponent&apos;s checks, captures, and threats before moving on the board.
             </p>
           )}
+        </div>
+
+        {/* Quiet Moves Filter & Eval Symbol Drill (1600+ / 1900+ Focus) */}
+        <div
+          data-testid="calc-eval-drill"
+          className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-xs font-bold text-[#F8FAFC]">
+                Quiet Moves &amp; Positional Eval
+              </p>
+              {isQuietEvalRecommendedForRating(estimatedRating) && (
+                <span className="rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                  Recommended (1600+)
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              data-testid="calc-quiet-filter-toggle"
+              aria-pressed={quietOnly}
+              onClick={() => {
+                setQuietOnly((v) => !v);
+                setSyncToken((n) => n + 1);
+              }}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                quietOnly
+                  ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                  : "border-[#334155] bg-[#0F172A] text-[#CBD5E1] hover:border-[#F59E0B]/60"
+              }`}
+            >
+              {quietOnly ? "Quiet Moves Only: ON" : "Filter Quiet Moves"}
+            </button>
+          </div>
+
+          {quietAnalysis && (
+            <p className="text-[11px] text-[#94A3B8]">
+              {quietAnalysis.quietMoves.length} quiet (non-check, non-capture) candidate
+              {quietAnalysis.quietMoves.length === 1 ? "" : "s"} ·{" "}
+              {quietAnalysis.forcingCount} forcing move
+              {quietAnalysis.forcingCount === 1 ? "" : "s"} excluded when active.
+            </p>
+          )}
+          {quietOnly && quietAnalysis && quietAnalysis.quietMoves.length > 0 && (
+            <div
+              data-testid="calc-quiet-candidates"
+              className="flex flex-wrap gap-1"
+            >
+              {quietAnalysis.quietMoves.slice(0, 12).map((mv) => (
+                <span
+                  key={mv.uci}
+                  className="rounded-md border border-[#334155] bg-[#0F172A] px-1.5 py-0.5 font-mono text-[10px] text-[#E2E8F0]"
+                >
+                  {mv.san}
+                </span>
+              ))}
+              {quietAnalysis.quietMoves.length > 12 && (
+                <span className="px-1 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+                  +{quietAnalysis.quietMoves.length - 12} more
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Fast Positional Eval Symbol Judgment */}
+          <div className="space-y-2 border-t border-[#334155]/70 pt-2.5">
+            <p className="text-[11px] font-semibold text-[#CBD5E1]">
+              Judge the position before checking Stockfish (White&apos;s perspective):
+            </p>
+            <div className="grid grid-cols-5 gap-1.5">
+              {EVAL_SYMBOL_OPTIONS.map((opt) => {
+                const selected = evalGuess === opt.symbol;
+                return (
+                  <button
+                    key={opt.symbol}
+                    type="button"
+                    data-testid={`calc-eval-btn-${opt.symbol}`}
+                    title={opt.description}
+                    onClick={() => {
+                      setEvalGuess(opt.symbol);
+                      const actualCp = engineResult?.score
+                        ? typeof engineResult.score.mate === "number"
+                          ? engineResult.score.mate > 0
+                            ? 900
+                            : -900
+                          : (engineResult.score.cp ?? estimatePositionCp(activePos.fen))
+                        : estimatePositionCp(activePos.fen);
+                      const graded = gradeEvalSymbolGuess(opt.symbol, actualCp);
+                      adaptCoachState({
+                        motifKey: "calculation_collapse",
+                        outcome: graded.exact || graded.close ? "success" : "retry",
+                        accuracyPct: graded.exact ? 95 : graded.close ? 78 : 40,
+                        format: "quiet_eval",
+                      });
+                    }}
+                    className={`rounded-xl border py-1.5 font-mono text-xs font-extrabold transition-colors ${
+                      selected
+                        ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                        : "border-[#334155] bg-[#0F172A] text-[#F8FAFC] hover:border-[#F59E0B]/60"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {evalGuess && (() => {
+              const actualCp = engineResult?.score
+                ? typeof engineResult.score.mate === "number"
+                  ? engineResult.score.mate > 0
+                    ? 900
+                    : -900
+                  : (engineResult.score.cp ?? estimatePositionCp(activePos.fen))
+                : estimatePositionCp(activePos.fen);
+              const graded = gradeEvalSymbolGuess(evalGuess, actualCp);
+              return (
+                <p
+                  data-testid="calc-eval-feedback"
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    graded.exact
+                      ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200"
+                      : graded.close
+                        ? "border-[#F59E0B]/40 bg-amber-950/25 text-[#FBBF24]"
+                        : "border-rose-500/40 bg-rose-950/30 text-rose-200"
+                  }`}
+                >
+                  {graded.explanation}{" "}
+                  {!engineResult && "Click Verify with Stockfish 19 below to double-check."}
+                </p>
+              );
+            })()}
+          </div>
         </div>
 
         {/* Step 2: Candidate Move & Stockfish Verification */}

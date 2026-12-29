@@ -206,7 +206,9 @@ export default function GamesAndScoresheetsPage() {
       source: "lichess",
       sourceGameId: g.id,
     });
-    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
+    router.push(
+      `/studio?game=${encodeURIComponent(g.id)}&ply=0&handoff=${encodeURIComponent(hid)}`,
+    );
   }
 
   function openStudyChapterInStudio(row: StudyChapterRow) {
@@ -228,7 +230,9 @@ export default function GamesAndScoresheetsPage() {
       studyId: row.studyLocalId,
       chapterIndex: row.chapter.index,
     });
-    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
+    router.push(
+      `/studio?study=${encodeURIComponent(row.studyLocalId)}&chapter=${row.chapter.index}&ply=0&handoff=${encodeURIComponent(hid)}`,
+    );
   }
 
   function openOtbInStudio(g: SavedWorkbenchGame) {
@@ -242,7 +246,9 @@ export default function GamesAndScoresheetsPage() {
       source: "otb",
       sourceGameId: g.id,
     });
-    router.push(`/studio?handoff=${encodeURIComponent(hid)}`);
+    router.push(
+      `/studio?game=${encodeURIComponent(g.id)}&ply=0&handoff=${encodeURIComponent(hid)}`,
+    );
   }
 
   function deleteOtbGame(id: string) {

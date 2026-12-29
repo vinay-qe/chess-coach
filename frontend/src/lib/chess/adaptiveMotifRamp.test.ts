@@ -9,6 +9,7 @@ import {
   MOTIF_FAMILIES,
   applyAdaptiveEloResult,
   selectAdaptiveMotifDrills,
+  selectZeroDueTransferBatch,
 } from "./adaptiveMotifRamp.ts";
 import { parseLichessPuzzleCsv } from "./lichessPuzzleBank.ts";
 
@@ -270,3 +271,49 @@ test("applyAdaptiveEloResult ramps Elo and target plies on clean solve and reset
   assert.equal(s3.streak, 0);
   assert.equal(s3.targetPlies, 2);
 });
+
+test("selectZeroDueTransferBatch steps Elo +100, excludes solved IDs, and pivots to adjacent motifs", () => {
+  const bank = [
+    {
+      ...makeItem({
+        id: "cc0-hang-1",
+        fen: fenFromMoves(["e4", "e5", "Nf3", "Nc6"]),
+        tacticalMotif: "hanging_piece",
+      }),
+      rating: 1610,
+    },
+    {
+      ...makeItem({
+        id: "cc0-hang-2",
+        fen: fenFromMoves(["d4", "d5", "c4", "e6"]),
+        tacticalMotif: "hanging_piece",
+      }),
+      rating: 1620,
+    },
+    {
+      ...makeItem({
+        id: "cc0-adj-1",
+        fen: fenFromMoves(["e4", "c5", "Nf3", "d6"]),
+        tacticalMotif: "back_rank_weakness",
+      }),
+      rating: 1605,
+    },
+  ];
+
+  const batch = selectZeroDueTransferBatch({
+    motifKey: "hanging_material",
+    motifElo: 1500,
+    lichessPuzzles: bank,
+    excludeIds: ["cc0-hang-1"],
+    count: 2,
+  });
+
+  assert.equal(batch.motifLevelUp, true);
+  assert.equal(batch.targetElo, 1600);
+  assert.ok(!batch.items.some((p) => p.id === "cc0-hang-1"));
+  assert.equal(batch.items.length, 2);
+  assert.equal(batch.items[0].id, "cc0-hang-2");
+  assert.equal(batch.items[1].id, "cc0-adj-1");
+  assert.ok(batch.pivotedMotifLabel);
+});
+

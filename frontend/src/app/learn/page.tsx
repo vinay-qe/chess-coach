@@ -7,6 +7,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { SocraticLessonLab } from "@/components/training/SocraticLessonLab";
 import { EndgameConversionLab } from "@/components/training/EndgameConversionLab";
 import { CalculationProphylaxisLab } from "@/components/training/CalculationProphylaxisLab";
+import { RecommendedNextStepCard } from "@/components/training/RecommendedNextStepCard";
 import { useIsClient } from "@/lib/clientHydration";
 import { isGuestDemoCookieEnabled } from "@/lib/aow/byokStorage";
 import {
@@ -14,10 +15,18 @@ import {
   loadAccountSettings,
 } from "@/lib/settings/accountSettings";
 import {
+  MISTAKES_EVENT,
+  OPENINGS_EVENT,
   SYNC_EVENT,
+  getMistakeQueue,
   loadCachedLichessSync,
+  loadOpeningMastery,
   loadOtbConfig,
 } from "@/lib/training/hub";
+import {
+  REACT_COACH_EVENT,
+  runDeterministicReactCoach,
+} from "@/lib/training/adaptiveCoach";
 import {
   resolveLearnTab,
   resolvePlayerEstimatedRating,
@@ -35,15 +44,27 @@ function LearnHubContent() {
     const bump = () => setGatingTick((t) => t + 1);
     window.addEventListener(PROFILE_UPDATED_EVENT, bump);
     window.addEventListener(SYNC_EVENT, bump);
+    window.addEventListener(MISTAKES_EVENT, bump);
+    window.addEventListener(OPENINGS_EVENT, bump);
+    window.addEventListener(REACT_COACH_EVENT, bump);
     return () => {
       window.removeEventListener(PROFILE_UPDATED_EVENT, bump);
       window.removeEventListener(SYNC_EVENT, bump);
+      window.removeEventListener(MISTAKES_EVENT, bump);
+      window.removeEventListener(OPENINGS_EVENT, bump);
+      window.removeEventListener(REACT_COACH_EVENT, bump);
     };
   }, []);
 
-  const showGate0 = useMemo(() => {
+  const learnContext = useMemo(() => {
     void gatingTick;
-    if (!isClient) return false;
+    if (!isClient) {
+      return {
+        showGate0: false,
+        estimatedRating: null as number | null,
+        coachResult: null,
+      };
+    }
     const isGuestMode =
       isGuestDemoCookieEnabled() ||
       searchParams.get("demo") === "1";
@@ -51,12 +72,22 @@ function LearnHubContent() {
     const syncData = loadCachedLichessSync();
     const otb = loadOtbConfig();
     const estimatedRating = resolvePlayerEstimatedRating(syncData, otb);
-    return shouldShowGate0Track({
+    const showGate0 = shouldShowGate0Track({
       estimatedRating,
       isGuestMode,
       showGate0Foundation: settings.showGate0Foundation,
     });
+    const coachResult = runDeterministicReactCoach({
+      estimatedRating,
+      mistakes: getMistakeQueue(),
+      syncedGames: syncData?.recent_games ?? [],
+      openings: loadOpeningMastery(),
+    });
+    return { showGate0, estimatedRating, coachResult };
   }, [gatingTick, isClient, searchParams]);
+
+  const showGate0 = learnContext.showGate0;
+  const isQuietModeParam = searchParams.get("mode") === "quiet";
 
   const activeTab: LearnTabId = resolveLearnTab(
     searchParams.get("tab"),
@@ -95,6 +126,10 @@ function LearnHubContent() {
       breadcrumbSegments={breadcrumbSegments}
     >
       <div className="space-y-3">
+        {learnContext.coachResult && (
+          <RecommendedNextStepCard result={learnContext.coachResult} compact />
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Learning labs">
             <button
@@ -155,7 +190,11 @@ function LearnHubContent() {
         {activeTab === "gate0" ? (
           <SocraticLessonLab />
         ) : activeTab === "calc" ? (
-          <CalculationProphylaxisLab onSwitchToEndgame={() => selectTab("endgame")} />
+          <CalculationProphylaxisLab
+            onSwitchToEndgame={() => selectTab("endgame")}
+            initialQuietMode={isQuietModeParam}
+            estimatedRating={learnContext.estimatedRating}
+          />
         ) : (
           <EndgameConversionLab />
         )}

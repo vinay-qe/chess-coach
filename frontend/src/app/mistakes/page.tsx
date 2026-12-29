@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Chess } from "chess.js";
+import { Chess, type Square } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { BoardContainer, BoardStage } from "@/components/board/BoardContainer";
@@ -13,6 +13,7 @@ import { useIsClient } from "@/lib/clientHydration";
 import { AppShell } from "@/components/shell/AppShell";
 import { resolveNavBreadcrumb } from "@/lib/navigation/navConfig";
 import { BlunderDnaMatrixView } from "@/components/training/BlunderDnaMatrixView";
+import { TrapVsSafeDrill } from "@/components/training/TrapVsSafeDrill";
 import {
   GoldButton,
   PaginationBar,
@@ -23,6 +24,11 @@ import {
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
 import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
+import { extractBlunderSquare } from "@/lib/chess/blunderHeatmap";
+import {
+  getMaiaBotPersona,
+  recommendBotTierForRating,
+} from "@/lib/chess/maiaSparring";
 import {
   HOPE_CHESS_LABELS,
   MISTAKE_FAMILY_LABELS,
@@ -48,9 +54,11 @@ import {
   loadMotifEloMap,
   saveMotifEloUpdate,
   selectAdaptiveMotifDrills,
+  selectZeroDueTransferBatch,
   type AdaptiveMotifSlot,
   type LichessPuzzleEntry,
   type MotifEloState,
+  type ZeroDueTransferBatch,
 } from "@/lib/chess/adaptiveMotifRamp";
 import {
   COGNITIVE_FAILURE_TAG_META,
@@ -83,14 +91,21 @@ import {
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import { createClient } from "@/lib/supabase/client";
 import { syncUserCloudState } from "@/lib/training/cloudSync";
+import { adaptCoachState } from "@/lib/training/adaptiveCoach";
 import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
   SYNC_EVENT,
   getMistakeQueue,
+  isLowConfidenceMistake,
   loadCachedLichessSync,
+  loadMistakeSolveMeta,
+  loadOpeningMastery,
   loadOtbConfig,
+  loadRecentTransferSolvedIds,
   markMistakeSolved,
+  recordMistakeSolveMeta,
+  recordRecentTransferSolvedId,
   resetSolvedMistakes,
   saveDeviationEvalVerdict,
   type MistakePuzzleItem,
@@ -149,6 +164,17 @@ function MistakeQueueContent() {
   const [severityTierFilterOverride, setSeverityTierFilter] = useState<SeverityTier | null | undefined>(undefined);
   const [hopeFilterOverride, setHopeFilter] = useState<HopeChessSubtype | null | undefined>(undefined);
   const [sideFilterOverride, setSideFilter] = useState<"white" | "black" | null | undefined>(undefined);
+  const [squareFilterOverride, setSquareFilter] = useState<Square | null | undefined>(undefined);
+  const [lowConfidenceOnly, setLowConfidenceOnly] = useState(false);
+  const [zeroDueTransferSession, setZeroDueTransferSession] = useState<{
+    batch: ZeroDueTransferBatch;
+    index: number;
+    boardFen: string;
+    status: "prompt" | "solved" | "miss";
+    lastMove?: [Key, Key];
+    message?: string;
+  } | null>(null);
+  const [zeroDueTransferLoading, setZeroDueTransferLoading] = useState(false);
   const [cognitiveTag, setCognitiveTag] = useState<string | null>(null);
   const [queueTabOverride, setQueueTab] = useState<QueueTab | undefined>(undefined);
   const [page, setPage] = useState(1);
@@ -264,14 +290,20 @@ function MistakeQueueContent() {
     const side: "white" | "black" | null =
       rawSide === "white" || rawSide === "black" ? rawSide : null;
     const rawMode = searchParams.get("mode");
-    const mode: "quick" | "adaptive" | "threat-lab" | "endurance" =
+    const mode: "quick" | "adaptive" | "threat-lab" | "trap-safe" | "endurance" =
       rawMode === "adaptive"
         ? "adaptive"
         : rawMode === "threat-lab"
           ? "threat-lab"
-          : rawMode === "endurance"
-            ? "endurance"
-            : "quick";
+          : rawMode === "trap-safe"
+            ? "trap-safe"
+            : rawMode === "endurance"
+              ? "endurance"
+              : "quick";
+    const rawSquare = searchParams.get("square")?.trim().toLowerCase() ?? "";
+    const square: Square | null = /^[a-h][1-8]$/.test(rawSquare)
+      ? (rawSquare as Square)
+      : null;
     const rawView = searchParams.get("view");
     const view: "dna" | null = rawView === "dna" ? "dna" : null;
     return {
@@ -281,6 +313,7 @@ function MistakeQueueContent() {
       severityTier,
       hope,
       side,
+      square,
       mode,
       view,
     };
@@ -288,23 +321,26 @@ function MistakeQueueContent() {
 
   const isDnaMatrix = urlParams.view === "dna";
   const labMode = urlParams.mode;
-  const activeLayout: "matrix" | "endurance" | "focus" | "adaptive" | "queue" = isDnaMatrix
+  const activeLayout: "matrix" | "endurance" | "trap-safe" | "focus" | "adaptive" | "queue" = isDnaMatrix
     ? "matrix"
     : labMode === "endurance"
       ? "endurance"
-      : labMode === "threat-lab"
-        ? "focus"
-        : labMode === "adaptive"
-          ? "adaptive"
-          : "queue";
+      : labMode === "trap-safe"
+        ? "trap-safe"
+        : labMode === "threat-lab"
+          ? "focus"
+          : labMode === "adaptive"
+            ? "adaptive"
+            : "queue";
   const deficitOpen = deficitOpenOverride ?? false;
 
   const navigateMistakesMode = useCallback(
     (next: {
-      mode?: "quick" | "adaptive" | "threat-lab" | "endurance";
+      mode?: "quick" | "adaptive" | "threat-lab" | "trap-safe" | "endurance";
       view?: "dna" | null;
       family?: MistakeFamily | null;
       severityTier?: SeverityTier | null;
+      square?: Square | null;
     }) => {
       const sp = new URLSearchParams(searchParams.toString());
       if (next.view === "dna") {
@@ -319,6 +355,7 @@ function MistakeQueueContent() {
       } else if (
         next.mode === "adaptive" ||
         next.mode === "threat-lab" ||
+        next.mode === "trap-safe" ||
         next.mode === "endurance"
       ) {
         sp.set("mode", next.mode);
@@ -340,6 +377,15 @@ function MistakeQueueContent() {
         } else {
           sp.delete("severityTier");
           setSeverityTierFilter(null);
+        }
+      }
+      if (next.square !== undefined) {
+        if (next.square) {
+          sp.set("square", next.square);
+          setSquareFilter(next.square);
+        } else {
+          sp.delete("square");
+          setSquareFilter(null);
         }
       }
       setFocusQueueDrawerOpen(false);
@@ -366,9 +412,11 @@ function MistakeQueueContent() {
     hopeFilterOverride !== undefined ? hopeFilterOverride : urlParams.hope;
   const sideFilter =
     sideFilterOverride !== undefined ? sideFilterOverride : urlParams.side;
+  const squareFilter =
+    squareFilterOverride !== undefined ? squareFilterOverride : urlParams.square;
 
   const hasDrillSlice = Boolean(
-    familyFilter || severityTierFilter || hopeFilter || sideFilter,
+    familyFilter || severityTierFilter || hopeFilter || sideFilter || squareFilter,
   );
 
   const classificationsById = useMemo(() => {
@@ -378,6 +426,12 @@ function MistakeQueueContent() {
     }
     return map;
   }, [allItems]);
+
+  const solveMetaMap = useMemo(() => {
+    void refreshTick;
+    if (!isClient) return {};
+    return loadMistakeSolveMeta();
+  }, [isClient, refreshTick]);
 
   const selectItem = useCallback((item: MistakePuzzleItem) => {
     setActiveId(item.id);
@@ -413,6 +467,7 @@ function MistakeQueueContent() {
       allItems.filter((m) => {
         if (sourceFilter !== "all" && m.sourceType !== sourceFilter) return false;
         if (sideFilter && m.sideToMove !== sideFilter) return false;
+        if (squareFilter && extractBlunderSquare(m) !== squareFilter) return false;
         if (familyFilter || severityTierFilter || hopeFilter) {
           const cls = classificationsById.get(m.id);
           if (!cls) return false;
@@ -430,6 +485,7 @@ function MistakeQueueContent() {
       severityTierFilter,
       sideFilter,
       sourceFilter,
+      squareFilter,
     ],
   );
 
@@ -456,6 +512,10 @@ function MistakeQueueContent() {
     () => partitionMistakeQueue(taggedItems),
     [taggedItems],
   );
+  const lowConfidenceSolvedItems = useMemo(
+    () => solvedItems.filter((m) => isLowConfidenceMistake(m.id, solveMetaMap)),
+    [solveMetaMap, solvedItems],
+  );
   const queueTab: QueueTab =
     queueTabOverride ??
     (hasDrillSlice && dueItems.length === 0 && taggedItems.length > 0
@@ -465,7 +525,9 @@ function MistakeQueueContent() {
     queueTab === "due"
       ? dueItems
       : queueTab === "solved"
-        ? solvedItems
+        ? lowConfidenceOnly && lowConfidenceSolvedItems.length > 0
+          ? lowConfidenceSolvedItems
+          : solvedItems
         : taggedItems;
 
   const tacticalProfile = useMemo(() => {
@@ -1304,12 +1366,35 @@ function MistakeQueueContent() {
           return [...next];
         });
         const missKey = `${current.id}:${activeBoardItem.id}`;
+        const solveFam =
+          classificationsById.get(activeBoardItem.id)?.mistakeFamily ?? activeMotifKey;
         if (activeMotifKey && !penalizedMissKeys.includes(missKey)) {
           setMotifEloMapOverride(saveMotifEloUpdate(activeMotifKey, "success"));
         }
+        if (solveFam) {
+          adaptCoachState({
+            motifKey: solveFam,
+            outcome: penalizedMissKeys.includes(missKey) ? "retry" : "success",
+            accuracyPct: penalizedMissKeys.includes(missKey)
+              ? 65
+              : hintStep > 0
+                ? 78
+                : 96,
+            format: labMode === "threat-lab" ? "threat_lab" : "queue",
+            mistakes: allItems,
+            syncedGames: loadCachedLichessSync()?.recent_games ?? [],
+          });
+        }
         setHintStep(0);
         setSyncToken((t) => t + 1);
-        if (activeRampSource !== "transfer_bank") {
+        if (activeRampSource === "transfer_bank") {
+          recordRecentTransferSolvedId(activeBoardItem.id);
+        } else {
+          recordMistakeSolveMeta(activeBoardItem.id, {
+            incrementAttempts: true,
+            usedHint: hintStep > 0 ? true : undefined,
+            solvedAt: new Date().toISOString(),
+          });
           markMistakeSolved(activeBoardItem.id);
           setRefreshTick((t) => t + 1);
         }
@@ -1319,6 +1404,22 @@ function MistakeQueueContent() {
       if (activeMotifKey && !penalizedMissKeys.includes(missKey)) {
         setPenalizedMissKeys((prev) => [...prev, missKey]);
         setMotifEloMapOverride(saveMotifEloUpdate(activeMotifKey, "retry"));
+        adaptCoachState({
+          motifKey:
+            classificationsById.get(activeBoardItem.id)?.mistakeFamily ??
+            activeMotifKey,
+          outcome: "retry",
+          accuracyPct: 35,
+          format: labMode === "threat-lab" ? "threat_lab" : "queue",
+          mistakes: allItems,
+          syncedGames: loadCachedLichessSync()?.recent_games ?? [],
+        });
+      }
+      if (activeRampSource !== "transfer_bank") {
+        recordMistakeSolveMeta(activeBoardItem.id, {
+          incrementAttempts: true,
+          flagged: true,
+        });
       }
       setInteraction({
         itemId: activeBoardItem.id,
@@ -1336,9 +1437,12 @@ function MistakeQueueContent() {
       activeRampSlotNumber,
       activeRampSource,
       activeSolutionSequence,
+      allItems,
       boardFen,
+      classificationsById,
       current,
       firstInstinct,
+      hintStep,
       labMode,
       penalizedMissKeys,
       activeEndurancePuzzle,
@@ -1374,7 +1478,14 @@ function MistakeQueueContent() {
     });
     setHintStep(0);
     setSyncToken((t) => t + 1);
-    if (activeRampSource !== "transfer_bank") {
+    if (activeRampSource === "transfer_bank") {
+      recordRecentTransferSolvedId(activeBoardItem.id);
+    } else {
+      recordMistakeSolveMeta(activeBoardItem.id, {
+        revealedSolution: true,
+        flagged: true,
+        solvedAt: new Date().toISOString(),
+      });
       markMistakeSolved(activeBoardItem.id);
       setRefreshTick((t) => t + 1);
     }
@@ -1388,9 +1499,92 @@ function MistakeQueueContent() {
   ]);
 
   const handleRequestHint = useCallback(() => {
+    if (activeBoardItem && activeRampSource !== "transfer_bank") {
+      recordMistakeSolveMeta(activeBoardItem.id, { usedHint: true });
+    }
     setHintStep((prev) => (prev === 0 ? 1 : 2));
     setSyncToken((t) => t + 1);
-  }, []);
+  }, [activeBoardItem, activeRampSource]);
+
+  const startZeroDueTransferSession = useCallback(async () => {
+    if (zeroDueTransferLoading) return;
+    setZeroDueTransferLoading(true);
+    try {
+      const dna = buildBlunderDnaReport(
+        allItems,
+        loadCachedLichessSync()?.recent_games,
+        { window: "all" },
+      );
+      const primaryFamily = dna.topFamilies[0]?.family ?? "one_move_tactical";
+      const eloMap = loadMotifEloMap();
+      const baseElo = eloMap[primaryFamily]?.rating ?? 1500;
+      const bank = await loadTransferBankPuzzles({
+        motif: primaryFamily,
+        targetRating: Math.min(2400, baseElo + 100),
+        limit: 12,
+        isOnline,
+      });
+      const batch = selectZeroDueTransferBatch({
+        motifKey: primaryFamily,
+        motifElo: baseElo,
+        lichessPuzzles: bank,
+        excludeIds: loadRecentTransferSolvedIds(),
+        count: 4,
+      });
+      if (batch.items.length > 0) {
+        setZeroDueTransferSession({
+          batch,
+          index: 0,
+          boardFen: batch.items[0].fen,
+          status: "prompt",
+          message: `Motif Level Up: ${batch.motifLabel} at ~${batch.targetElo} Elo`,
+        });
+        setSyncToken((t) => t + 1);
+      }
+    } finally {
+      setZeroDueTransferLoading(false);
+    }
+  }, [allItems, isOnline, zeroDueTransferLoading]);
+
+  const handleZeroDueTransferMove = useCallback(
+    (orig: Key, dest: Key) => {
+      if (!zeroDueTransferSession || zeroDueTransferSession.status === "solved") {
+        return;
+      }
+      const puzzle = zeroDueTransferSession.batch.items[zeroDueTransferSession.index];
+      if (!puzzle) return;
+      const seq = resolveSolutionSequence(puzzle);
+      const step = seq[0];
+      if (!step) return;
+      const played = isAcceptedMistakeStepMove(puzzle, seq, 0, orig, dest);
+      if (played) {
+        recordRecentTransferSolvedId(puzzle.id);
+        adaptCoachState({
+          motifKey: zeroDueTransferSession.batch.motifKey,
+          outcome: "success",
+          accuracyPct: 95,
+          format: "queue",
+          mistakes: allItems,
+          syncedGames: loadCachedLichessSync()?.recent_games ?? [],
+        });
+        setZeroDueTransferSession({
+          ...zeroDueTransferSession,
+          boardFen: played.afterFen,
+          status: "solved",
+          lastMove: [played.from, played.to],
+          message: `✓ Solved! ${formatFigurineSan(played.san)} (${zeroDueTransferSession.batch.motifLabel} +45 Elo)`,
+        });
+      } else {
+        setZeroDueTransferSession({
+          ...zeroDueTransferSession,
+          status: "miss",
+          message: `Not quite — look for the forcing tactic (${formatFigurineSan(step.san)} is in the solution).`,
+        });
+      }
+      setSyncToken((t) => t + 1);
+    },
+    [allItems, zeroDueTransferSession],
+  );
 
   function jumpToNextUnsolved() {
     if (!current || taggedItems.length === 0) return;
@@ -1465,16 +1659,26 @@ function MistakeQueueContent() {
             }
             onOpenDeficitProfile={() => setDeficitOpen(true)}
             deficitCount={allItems.length}
-            onDrillSlice={({ family, severityTier }) => {
-              setQueueTab("due");
+            onDrillSlice={({ family, severityTier, square }) => {
+              setQueueTab(square ? "all" : "due");
+              setLowConfidenceOnly(false);
               setPage(1);
               navigateMistakesMode({
                 view: null,
                 mode: "quick",
-                family: family ?? null,
-                severityTier: severityTier ?? null,
+                family: family !== undefined ? family : null,
+                severityTier: severityTier !== undefined ? severityTier : null,
+                square: square !== undefined ? square : null,
               });
             }}
+          />
+        ) : activeLayout === "trap-safe" ? (
+          <TrapVsSafeDrill
+            mistakes={allItems}
+            lichessPuzzles={Object.values(lichessMotifPuzzles).flat()}
+            syncedGames={loadCachedLichessSync()?.recent_games ?? []}
+            familyFilter={familyFilter}
+            onExit={() => navigateMistakesMode({ mode: "quick", view: null })}
           />
         ) : activeLayout === "endurance" ? (
           <div
@@ -1725,22 +1929,301 @@ function MistakeQueueContent() {
               ))}
             </div>
           </div>
-        ) : !current ? (
+        ) : zeroDueTransferSession ? (() => {
+          const zBatch = zeroDueTransferSession.batch;
+          const zItem = zBatch.items[zeroDueTransferSession.index];
+          const zDests =
+            zItem && zeroDueTransferSession.status !== "solved"
+              ? (() => {
+                  try {
+                    return toDests(new Chess(zeroDueTransferSession.boardFen));
+                  } catch {
+                    return new Map<Key, Key[]>();
+                  }
+                })()
+              : new Map<Key, Key[]>();
+          return (
+            <div
+              data-testid="zero-due-transfer-session"
+              className="mx-auto max-w-[1160px] space-y-2.5 xl:flex xl:h-[calc(100dvh-118px)] xl:flex-col xl:overflow-hidden"
+            >
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F59E0B]/40 bg-[#1E293B] px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-testid="motif-level-up-badge"
+                    className="rounded-full bg-[#F59E0B] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0F172A]"
+                  >
+                    Motif Level Up · +100 Elo
+                  </span>
+                  <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1]">
+                    Transfer Bank · ~{zBatch.targetElo} Elo
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+                    {zBatch.motifLabel}
+                    {zBatch.pivotedMotifLabel ? ` → ${zBatch.pivotedMotifLabel}` : ""} ·{" "}
+                    {zeroDueTransferSession.index + 1}/{zBatch.items.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setZeroDueTransferSession(null)}
+                  className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60"
+                >
+                  ← Back
+                </button>
+              </div>
+              {zItem && (
+                <div className="grid min-h-0 flex-1 items-start gap-3 xl:grid-cols-[minmax(440px,1.2fr)_minmax(320px,400px)] xl:items-stretch xl:overflow-hidden">
+                  <VyuhamCard className="flex min-h-0 min-w-0 flex-col p-1.5 sm:p-2.5 xl:h-full xl:overflow-hidden">
+                    <BoardStage breakpoint="xl">
+                      <BoardContainer
+                        chromeOffset="14.5rem"
+                        fitBreakpoint="xl"
+                        testId="mistakes-board-wrap"
+                      >
+                        <ChessgroundBoard
+                          fen={zeroDueTransferSession.boardFen}
+                          orientation={zItem.sideToMove}
+                          turnColor={zItem.sideToMove}
+                          dests={zDests}
+                          lastMove={zeroDueTransferSession.lastMove}
+                          inCheck={false}
+                          theme={theme}
+                          syncToken={syncToken}
+                          onMove={handleZeroDueTransferMove}
+                        />
+                      </BoardContainer>
+                    </BoardStage>
+                  </VyuhamCard>
+                  <VyuhamCard className="flex flex-col justify-between gap-3 p-4">
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold text-[#FBBF24]">
+                        {zItem.opening}
+                        {typeof zItem.rating === "number" ? ` · ${zItem.rating} Elo` : ""}
+                      </p>
+                      <h2 className="text-base font-bold text-[#F8FAFC]">
+                        Find the best move for {zItem.sideToMove === "white" ? "White" : "Black"}
+                      </h2>
+                      <p
+                        className={`rounded-xl border p-3 text-xs ${
+                          zeroDueTransferSession.status === "solved"
+                            ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
+                            : zeroDueTransferSession.status === "miss"
+                              ? "border-rose-500/40 bg-rose-950/35 text-rose-100"
+                              : "border-[#334155] bg-[#0F172A] text-[#CBD5E1]"
+                        }`}
+                      >
+                        {zeroDueTransferSession.message}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <GoldButton
+                        onClick={() => {
+                          const nextIdx =
+                            (zeroDueTransferSession.index + 1) % zBatch.items.length;
+                          const nextPuzzle = zBatch.items[nextIdx];
+                          setZeroDueTransferSession({
+                            ...zeroDueTransferSession,
+                            index: nextIdx,
+                            boardFen: nextPuzzle.fen,
+                            status: "prompt",
+                            lastMove: undefined,
+                            message: `Motif Level Up: ${zBatch.motifLabel} at ~${zBatch.targetElo} Elo`,
+                          });
+                          setSyncToken((t) => t + 1);
+                        }}
+                      >
+                        Next Level-Up Puzzle →
+                      </GoldButton>
+                    </div>
+                  </VyuhamCard>
+                </div>
+              )}
+            </div>
+          );
+        })() : activeLayout === "queue" &&
+          isClient &&
+          (!hydrating || allItems.length > 0) &&
+          queueTab === "due" &&
+          !hasDrillSlice &&
+          sourceFilter === "all" &&
+          !cognitiveTag &&
+          dueItems.length === 0 ? (() => {
+            const syncCache = loadCachedLichessSync();
+            const otbCfg = loadOtbConfig();
+            const estRating = resolvePlayerEstimatedRating(syncCache, otbCfg);
+            const botTier = recommendBotTierForRating(estRating);
+            const botPersona = getMaiaBotPersona(botTier);
+            const openingsList = loadOpeningMastery().filter((o) => !o.locked);
+            const weakestOp =
+              openingsList.length > 0
+                ? [...openingsList].sort((a, b) => a.masteryPct - b.masteryPct)[0]
+                : null;
+            const recentBlunder = allItems[0] ?? null;
+            const botParams = new URLSearchParams({
+              mode: "spar",
+              elo: String(botTier),
+            });
+            if (recentBlunder?.fen) {
+              botParams.set("fen", recentBlunder.fen);
+              botParams.set("title", `${recentBlunder.eco || "Blunder"} ${recentBlunder.opening}`);
+            } else if (weakestOp) {
+              botParams.set("title", `${weakestOp.eco} ${weakestOp.name}`);
+            }
+            const botHref = `/openings?${botParams.toString()}`;
+            return (
+              <VyuhamCard
+                data-testid="zero-due-continuation-card"
+                className="mx-auto max-w-4xl space-y-5 px-5 py-8 sm:px-8 sm:py-10"
+              >
+                <div className="space-y-1.5 text-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    Queue Clear · Zero Due
+                  </span>
+                  <h1 className="text-xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-2xl">
+                    All Due Mistakes Cleared
+                  </h1>
+                  <p className="mx-auto max-w-lg text-xs leading-relaxed text-[#94A3B8]">
+                    {allItems.length > 0
+                      ? "Every personal mistake in your due queue is handled. Keep your momentum going with targeted continuation drills:"
+                      : "Your personal due queue is clear. Warm up in the stepped-up Transfer Bank, spar a matched bot, or sync your games to build a personal queue."}
+                  </p>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-3">
+                  {/* 1) Review Flagged / Low-Confidence Solved */}
+                  <button
+                    type="button"
+                    data-testid="zero-due-review-low-conf-btn"
+                    onClick={() => {
+                      setLowConfidenceOnly(lowConfidenceSolvedItems.length > 0);
+                      setQueueTab("solved");
+                      setPage(1);
+                    }}
+                    className="flex flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-4 text-left transition-colors hover:border-[#F59E0B]/60"
+                  >
+                    <div className="space-y-1.5">
+                      <span className="inline-block rounded bg-[#1E293B] px-2 py-0.5 text-[10px] font-bold text-[#CBD5E1]">
+                        {lowConfidenceSolvedItems.length > 0
+                          ? `${lowConfidenceSolvedItems.length} Flagged`
+                          : `${solvedItems.length} Solved`}
+                      </span>
+                      <h2 className="text-sm font-bold text-[#F8FAFC]">
+                        Review Flagged / Low-Confidence
+                      </h2>
+                      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                        Revisit positions solved with hints, revealed solutions, or more than 1 attempt.
+                      </p>
+                    </div>
+                    <span className="mt-3 text-xs font-bold text-[#FBBF24]">
+                      Start Review →
+                    </span>
+                  </button>
+
+                  {/* 2) Practice in Adaptive Transfer Bank (+100 Elo) */}
+                  <button
+                    type="button"
+                    data-testid="zero-due-transfer-bank-btn"
+                    disabled={zeroDueTransferLoading}
+                    onClick={() => void startZeroDueTransferSession()}
+                    className="flex flex-col justify-between rounded-2xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-4 text-left transition-colors hover:bg-[#F59E0B]/18 disabled:opacity-60"
+                  >
+                    <div className="space-y-1.5">
+                      <span className="inline-block rounded bg-[#F59E0B] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#0F172A]">
+                        Motif Level Up · +100
+                      </span>
+                      <h2 className="text-sm font-bold text-[#F8FAFC]">
+                        Adaptive Transfer Bank
+                      </h2>
+                      <p className="text-[11px] leading-relaxed text-[#CBD5E1]">
+                        Step Motif Elo up by +100 or pivot to an adjacent motif in the verified Lichess CC0 bank (excludes recently solved IDs).
+                      </p>
+                    </div>
+                    <span className="mt-3 text-xs font-bold text-[#FBBF24]">
+                      {zeroDueTransferLoading ? "Loading batch…" : "Level Up Now →"}
+                    </span>
+                  </button>
+
+                  {/* 3) Practice vs. Bot */}
+                  <Link
+                    href={botHref}
+                    data-testid="zero-due-practice-bot-btn"
+                    className="flex flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-4 text-left transition-colors hover:border-[#F59E0B]/60"
+                  >
+                    <div className="space-y-1.5">
+                      <span className="inline-block rounded bg-indigo-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-200">
+                        {botPersona.label}
+                      </span>
+                      <h2 className="text-sm font-bold text-[#F8FAFC]">
+                        Practice vs. Bot
+                      </h2>
+                      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                        {recentBlunder
+                          ? `Spar directly from your recent ${recentBlunder.opening} blunder position.`
+                          : weakestOp
+                            ? `Spar from your weakest opening: ${weakestOp.eco} ${weakestOp.name}.`
+                            : `Spar against ${botPersona.label} (${botPersona.style}).`}
+                      </p>
+                    </div>
+                    <span className="mt-3 text-xs font-bold text-[#FBBF24]">
+                      Launch Sparring →
+                    </span>
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#334155]/70 pt-4 text-xs">
+                  <Link
+                    href="/settings?tab=accounts"
+                    className="font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                  >
+                    Sync Online Games
+                  </Link>
+                  <span className="text-[#475569]" aria-hidden="true">·</span>
+                  <Link
+                    href="/import"
+                    className="font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                  >
+                    + Import OTB
+                  </Link>
+                  <span className="text-[#475569]" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    id="empty-open-batch-extract-btn"
+                    onClick={() => setBatchOpen(true)}
+                    className="font-semibold text-[#FBBF24] hover:underline"
+                  >
+                    Scan PGNs (WASM)
+                  </button>
+                  <span className="text-[#475569]" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => navigateMistakesMode({ mode: "trap-safe", view: null })}
+                    className="font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
+                  >
+                    Trap vs. Safe →
+                  </button>
+                </div>
+              </VyuhamCard>
+            );
+          })()
+        : !current ? (
           <VyuhamCard className="px-6 py-14 text-center">
             <h1 className="text-lg font-bold text-[#F8FAFC]">
-              {allItems.length > 0 && hasDrillSlice
-                ? "No mistakes match this Blunder DNA slice"
-                : allItems.length > 0 && sourceFilter !== "all"
-                  ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
-                  : allItems.length > 0 && cognitiveTag
-                    ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
-                    : allItems.length > 0 && queueTab === "solved"
-                      ? "No solved mistakes in this queue yet"
-                      : "No mistakes queued yet"}
+              {allItems.length > 0 && squareFilter
+                ? `No mistakes recorded on square ${squareFilter}`
+                : allItems.length > 0 && hasDrillSlice
+                  ? "No mistakes match this Blunder DNA slice"
+                  : allItems.length > 0 && sourceFilter !== "all"
+                    ? `No ${sourceFilter === "online" ? "online game" : "study"} mistakes queued`
+                    : allItems.length > 0 && cognitiveTag
+                      ? `No mistakes tagged ${formatMistakeTag(cognitiveTag)}`
+                      : allItems.length > 0 && queueTab === "solved"
+                        ? "No solved mistakes in this queue yet"
+                        : "No mistakes queued yet"}
             </h1>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
               {allItems.length > 0
-                ? "Adjust the selected category, Blunder DNA slice, or cognitive tag, or switch queue tabs to find another mistake."
+                ? "Adjust the selected category, Blunder DNA slice, square filter, or cognitive tag, or switch queue tabs to find another mistake."
                 : "Sync your Lichess account in the top bar or import an annotated Study to turn blunders and inaccuracies into interactive board puzzles."}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
@@ -1753,6 +2236,8 @@ function MistakeQueueContent() {
                       setSeverityTierFilter(null);
                       setHopeFilter(null);
                       setSideFilter(null);
+                      setSquareFilter(null);
+                      setLowConfidenceOnly(false);
                       setCognitiveTag(null);
                       setQueueTab("due");
                       setPage(1);
@@ -1761,6 +2246,7 @@ function MistakeQueueContent() {
                         view: null,
                         family: null,
                         severityTier: null,
+                        square: null,
                       });
                     }}
                   >
@@ -1770,6 +2256,7 @@ function MistakeQueueContent() {
               {allItems.length > 0 && queueTab !== "due" && (
                 <SlateButton
                   onClick={() => {
+                    setLowConfidenceOnly(false);
                     setQueueTab("due");
                     setPage(1);
                   }}
@@ -1777,20 +2264,6 @@ function MistakeQueueContent() {
                   Show Due ({dueItems.length})
                 </SlateButton>
               )}
-              <button
-                id="empty-open-batch-extract-btn"
-                type="button"
-                onClick={() => setBatchOpen(true)}
-                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-4 py-2 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25"
-              >
-                Scan PGNs (WASM)
-              </button>
-              <Link
-                href="/studies"
-                className="inline-flex min-h-[40px] items-center rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
-              >
-                Import Study →
-              </Link>
               <button
                 type="button"
                 onClick={() => navigateMistakesMode({ mode: "endurance", view: null })}
@@ -2376,9 +2849,36 @@ function MistakeQueueContent() {
               </>
               )}
 
+              {/* Active Heatmap Square / Low-Confidence Chip */}
+              {(squareFilter || lowConfidenceOnly) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {squareFilter && (
+                    <button
+                      type="button"
+                      data-testid="active-square-filter-chip"
+                      onClick={() => navigateMistakesMode({ square: null })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/25"
+                    >
+                      <span className="font-mono">Square: {squareFilter}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                  {lowConfidenceOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setLowConfidenceOnly(false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      <span>Low-Confidence Solved</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Drill Mode Switcher: rendered only in Queue layout */}
               {activeLayout === "queue" && (
-              <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold sm:grid-cols-4">
                 <button
                   type="button"
                   data-testid="mode-quick-solve-btn"
@@ -2412,6 +2912,22 @@ function MistakeQueueContent() {
                   }`}
                 >
                   Threat Lab
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-trap-safe-btn"
+                  aria-pressed={labMode === "trap-safe"}
+                  onClick={() => {
+                    setHighlightedThreatSqs([]);
+                    navigateMistakesMode({ mode: "trap-safe", view: null });
+                  }}
+                  className={`whitespace-nowrap rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] ${
+                    labMode === "trap-safe"
+                      ? "bg-[#F59E0B] font-bold text-[#0F172A]"
+                      : "text-[#FBBF24] hover:bg-[#1E293B]"
+                  }`}
+                >
+                  Trap vs. Safe
                 </button>
                 <button
                   type="button"
