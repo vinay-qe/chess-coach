@@ -95,6 +95,10 @@ import {
   type MistakePuzzleItem,
 } from "@/lib/training/hub";
 import { resolvePlayerEstimatedRating } from "@/lib/training/learnGating";
+import {
+  isPendingEngineVerificationDeviation,
+  partitionMistakeQueue,
+} from "@/lib/training/mistakeQueueGating";
 
 type MistakeSourceFilter = "all" | "online" | "study";
 type QueueTab = "due" | "all" | "solved";
@@ -447,12 +451,8 @@ function MistakeQueueContent() {
         : sourceScoped,
     [cognitiveTag, sourceScoped],
   );
-  const dueItems = useMemo(
-    () => taggedItems.filter((m) => !m.solved),
-    [taggedItems],
-  );
-  const solvedItems = useMemo(
-    () => taggedItems.filter((m) => m.solved),
+  const { dueItems, solvedItems } = useMemo(
+    () => partitionMistakeQueue(taggedItems),
     [taggedItems],
   );
   const queueTab: QueueTab =
@@ -2175,6 +2175,14 @@ function MistakeQueueContent() {
                       ? "Opening Deviation"
                       : (activeBoardItem ?? current).severity}
                   </span>
+                  {isPendingEngineVerificationDeviation(activeBoardItem ?? current) && (
+                    <span
+                      data-testid="pending-engine-check-badge"
+                      className="rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+                    >
+                      Pending Engine Check
+                    </span>
+                  )}
                   {(activeBoardItem ?? current).cognitiveCause && (() => {
                     const cause = (activeBoardItem ?? current).cognitiveCause!;
                     const meta = isCognitiveFailureTag(cause)
@@ -2640,7 +2648,7 @@ function MistakeQueueContent() {
                   >
                     {verifyingDeviations
                       ? "Verifying…"
-                      : `Verify (${unverifiedDeviations.length}) · Top Lines`}
+                      : `Verify (${unverifiedDeviations.length}) · Pending Engine Check`}
                   </button>
                 )}
 
@@ -2672,7 +2680,7 @@ function MistakeQueueContent() {
                         {verifyingDeviations
                           ? "Verifying…"
                           : unverifiedDeviations.length > 0
-                            ? `Verify (${unverifiedDeviations.length}) · Top Lines`
+                            ? `Verify (${unverifiedDeviations.length}) · Pending Engine Check`
                             : "All Deviations Verified"}
                       </button>
                       {verifyStatus && (
@@ -2821,13 +2829,16 @@ function MistakeQueueContent() {
                         : "✓ All due mistakes cleared!"}
                     </p>
                     <p className="mt-1 text-[11px] text-[#94A3B8]">
-                      Switch queue tabs or open Filters to adjust category and cognitive tags.
+                      {queueTab === "due" && unverifiedDeviations.length > 0
+                        ? `${unverifiedDeviations.length} opening deviation${unverifiedDeviations.length === 1 ? " is" : "s are"} Pending Engine Check — run Engine Check above or switch to All to inspect.`
+                        : "Switch queue tabs or open Filters to adjust category and cognitive tags."}
                     </p>
                   </div>
                 ) : (
                   pagedItems.map((m) => {
                     const active = m.id === current.id;
                     const badge = formatSourceBadge(m);
+                    const isPendingCheck = isPendingEngineVerificationDeviation(m);
                     return (
                       <button
                         key={m.id}
@@ -2848,10 +2859,18 @@ function MistakeQueueContent() {
                               </span>{" "}
                               · {m.opening}
                             </p>
-                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] text-[#94A3B8]">
+                            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-[#94A3B8]">
                               <span className="truncate">
-                                {badge.label} · {m.solved ? "Resolved" : m.severity}
+                                {badge.label} · {m.solved ? "Resolved" : isPendingCheck ? "Opening Deviation" : m.severity}
                               </span>
+                              {isPendingCheck && (
+                                <span
+                                  data-testid="queue-pending-engine-check-badge"
+                                  className="shrink-0 rounded-full border border-amber-500/45 bg-amber-500/15 px-1.5 py-px text-[9px] font-bold leading-tight text-amber-300"
+                                >
+                                  Pending Engine Check
+                                </span>
+                              )}
                               {m.cognitiveCause &&
                                 isCognitiveFailureTag(m.cognitiveCause) && (
                                   <span
@@ -2868,10 +2887,14 @@ function MistakeQueueContent() {
                           </div>
                           <span
                             className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
-                              m.solved ? "text-emerald-400" : "text-[#FBBF24]"
+                              m.solved
+                                ? "text-emerald-400"
+                                : isPendingCheck
+                                  ? "text-amber-300"
+                                  : "text-[#FBBF24]"
                             }`}
                           >
-                            {m.solved ? "✓" : "Due"}
+                            {m.solved ? "✓" : isPendingCheck ? "Pending" : "Due"}
                           </span>
                         </div>
                         <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1E293B]">

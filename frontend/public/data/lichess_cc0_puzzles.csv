@@ -8,14 +8,14 @@ cc0_pn_2010,r2k3r/p4ppp/3n4/1B6/8/8/2Q2PPP/3R2K1 b - - 0 23,h7h6 d1d6 d8e7 c2c7 
 cc0_sk_1310,r7/4p2p/8/4k3/8/8/5PPP/R5K1 b - - 0 32,e5e6 a1a8 e6f5 g1f1,1310,60,95,5000,skewer endgame rookEndgame,https://lichess.org/training/cc0_sk_1310,Rook_Endgame
 cc0_br_1480,6k1/5ppp/r7/8/8/8/PP3PPP/3R2K1 b - - 0 26,a6a3 d1d8,1480,60,95,5000,backRankMate mateIn1 short,https://lichess.org/training/cc0_br_1480,Rook_Endgame
 cc0_br_1790,rr4k1/5ppp/8/8/8/8/5PPP/R3R1K1 b - - 0 27,b8b4 a1a8 b4b8 a8b8,1790,60,95,5000,backRankMate mateIn2 long,https://lichess.org/training/cc0_br_1790,Back_Rank_Mate
-cc0_da_2050,5rk1/p3N1pp/8/8/8/1Q6/5PPP/6K1 b - - 0 28,g8h8 b3d5 f8e8 h2h3 a7a6 h3h4,2050,60,95,5000,discoveredAttack smotheredMate mateIn3 long,https://lichess.org/training/cc0_da_2050,Smothered_Mate
+cc0_da_2050,5rk1/p3N1pp/8/8/8/1Q6/5PPP/6K1 b - - 0 28,g8h8 b3d5 f8e8 h2h3 a7a6 h3h4,2050,60,95,5000,discoveredAttack advantage long,https://lichess.org/training/cc0_da_2050,Smothered_Mate
 cc0_df_1380,r4bk1/2q2p1p/8/7Q/8/3R4/1B3PPP/6K1 b - - 0 16,c7e7 h5g4 e7g5 g4g5 f8g7 g5g7,1380,60,95,5000,deflection mateIn3 long kingsideAttack,https://lichess.org/training/cc0_df_1380,Diagonal_Attack
-cc0_df_1690,r5k1/3q1ppp/2N1p3/7Q/8/4R3/5PPP/6K1 b - - 0 24,a8e8 c6e5 g7g6 h5e2 d7c7 e5d3,1690,60,95,5000,deflection mateIn3 long kingsideAttack,https://lichess.org/training/cc0_df_1690,Anastasia_Mate
+cc0_df_1690,r5k1/3q1ppp/2N1p3/7Q/8/4R3/5PPP/6K1 b - - 0 24,a8e8 c6e5 g7g6 h5e2 d7c7 e5d3,1690,60,95,5000,deflection kingsideAttack long,https://lichess.org/training/cc0_df_1690,Anastasia_Mate
 cc0_df_2140,r4rk1/3q1ppp/8/7Q/8/3B4/5PPP/R3R1K1 b - - 0 22,g7g6 h5f3 a8a1 e1a1 d7d8,2140,60,95,5000,overloading deflection long middlegame,https://lichess.org/training/cc0_df_2140,Attacking_Sacrifice
-cc0_ks_1600,r6k/3q1ppp/8/8/8/3R2Q1/5PPP/6K1 b - - 0 23,a8g8 d3d7 g8e8 d7d1 e8f8 g3f3,1600,60,95,5000,kingsideAttack mateIn3 long,https://lichess.org/training/cc0_ks_1600,Kingside_Attack
-cc0_m2_1320,r6k/2RR2pp/8/8/8/8/5PPP/6K1 b - - 0 30,a8e8 f2f3 e8b8 g1f2 b8b2 f2e3,1320,60,95,5000,mateIn2 long endgame,https://lichess.org/training/cc0_m2_1320,Rook_Mate
-cc0_m2_1720,r4rk1/5ppp/8/8/8/3B4/2Q2PPP/R5K1 b - - 0 23,g7g6 a1a8 f8a8 h2h3 a8d8 g1h2,1720,60,95,5000,mateIn2 long kingsideAttack,https://lichess.org/training/cc0_m2_1720,Queen_Battery
-cc0_m3_2180,r2r2k1/5ppp/2N1p3/7Q/8/4R3/5PPP/6K1 b - - 0 24,d8c8 c6e7 g8f8 e3e1 c8c7 e7g6,2180,60,95,5000,mateIn3 long kingsideAttack,https://lichess.org/training/cc0_m3_2180,Anastasia_Pattern
+cc0_ks_1600,r6k/3q1ppp/8/8/8/3R2Q1/5PPP/6K1 b - - 0 23,a8g8 d3d7 g8e8 d7d1 e8f8 g3f3,1600,60,95,5000,kingsideAttack crushing long,https://lichess.org/training/cc0_ks_1600,Kingside_Attack
+cc0_m2_1320,r5k1/p4ppp/8/8/8/8/4QPPP/4R1K1 b - - 0 28,a7a6 e2e8 a8e8 e1e8,1320,60,95,5000,mateIn2 backRankMate short,https://lichess.org/training/cc0_m2_1320,Rook_Mate
+cc0_m2_1720,r3r1k1/p3ppp1/7Q/8/8/3B4/5PPP/6K1 b - - 0 25,a7a6 h6h7 g8f8 h7h8,1720,60,95,5000,mateIn2 kingsideAttack short,https://lichess.org/training/cc0_m2_1720,Queen_Battery
+cc0_m3_2180,r5k1/p4ppp/8/7Q/8/1B6/5PPP/4R1K1 b - - 0 24,a7a6 e1e8 a8e8 h5f7 g8h8 f7e8,2180,60,95,5000,mateIn3 long kingsideAttack backRankMate,https://lichess.org/training/cc0_m3_2180,King_Hunt
 cc0_op_1230,r1bqk1nr/pppp1ppp/8/2b5/3BP3/8/PPP2PPP/RN1QKB1R b KQkq - 0 6,b7b6 d4g7 g8f6 g7h8 f6e4 h8d4,1230,60,95,5000,opening hangingPiece long,https://lichess.org/training/cc0_op_1230,Scotch_Game
 cc0_op_1890,r1bqkb1r/pppn1ppp/5n2/3p2B1/3P4/2N5/PP2PPPP/R2QKBNR w KQkq - 0 6,c3d5 f6d5 g5d2 d8e7 e2e4 e7e4,1890,60,95,5000,opening pin long advantage,https://lichess.org/training/cc0_op_1890,Queens_Gambit_Declined
 cc0_eg_1340,4k3/8/8/4K3/8/4P3/8/8 b - - 0 40,e8e7 e5f5 e7f7 f5e5 f7e7 e3e4,1340,60,95,5000,endgame pawnEndgame long,https://lichess.org/training/cc0_eg_1340,KP_Opposition

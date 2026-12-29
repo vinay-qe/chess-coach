@@ -1331,7 +1331,7 @@ export function getMistakeQueue(options?: {
       ? "Tactical Refutation"
       : cpLoss !== null
         ? `-${cpLoss} cp`
-        : "Pending Top Lines check";
+        : "Pending Engine Check";
     items.push({
       id: dev.id,
       sourceGame: dev.sourceGame,

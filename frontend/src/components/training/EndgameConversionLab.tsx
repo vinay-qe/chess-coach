@@ -52,6 +52,10 @@ export function EndgameConversionLab() {
   const [engineThinking, setEngineThinking] = useState(false);
   const [evalScore, setEvalScore] = useState<EvalScore>({ cp: 100, source: "estimate" });
   const [lastMove, setLastMove] = useState<[Key, Key] | undefined>(undefined);
+  const [pendingPromotion, setPendingPromotion] = useState<{
+    orig: Key;
+    dest: Key;
+  } | null>(null);
   const [syncToken, setSyncToken] = useState(0);
 
   const engineRef = useRef<StockfishWorkerEngine | null>(null);
@@ -93,6 +97,7 @@ export function EndgameConversionLab() {
   const canMove =
     status === "in_progress" &&
     !engineThinking &&
+    !pendingPromotion &&
     turnColor === activeModule.orientation;
 
   const dests = useMemo(() => {
@@ -127,6 +132,7 @@ export function EndgameConversionLab() {
       setStatus("in_progress");
       setEngineThinking(false);
       setLastMove(undefined);
+      setPendingPromotion(null);
       setEvalScore({
         cp: computeMaterialBalanceCp(modules[nextIdx]?.fen ?? modules[0].fen),
         source: "estimate",
@@ -212,51 +218,75 @@ export function EndgameConversionLab() {
     [activeModule, progress],
   );
 
+  const commitGuidedMove = (
+    orig: Key,
+    dest: Key,
+    promotion: "q" | "r" | "b" | "n" = "q",
+  ) => {
+    const step = activeModule.steps[stepIdx];
+    if (!step) return;
+    const result = evaluateGuidedEndgameMove(
+      step,
+      currentFen,
+      orig,
+      dest,
+      promotion,
+    );
+    setPendingPromotion(null);
+    if (!result.legal || !result.playedSan) {
+      setSyncToken((n) => n + 1);
+      return;
+    }
+
+    if (!result.accepted) {
+      setCoachMsg(
+        result.feedback ??
+          `Try again—${result.playedSan} isn't the precise technique move. ${step.playerHint}`,
+      );
+      setSyncToken((n) => n + 1);
+      return;
+    }
+
+    const newLog = [...moveLog, result.playedSan];
+    if (result.opponentReplySan) {
+      newLog.push(result.opponentReplySan);
+    }
+    setShowHint(false);
+    if (result.lastMove) {
+      setLastMove([result.lastMove[0] as Key, result.lastMove[1] as Key]);
+    }
+
+    setFenOverride(result.nextFen);
+    setMoveLog(newLog);
+    setCoachMsg(step.commentary);
+    playerMovesRef.current += 1;
+
+    if (stepIdx + 1 >= activeModule.steps.length) {
+      setStatus("converted");
+      setProgressOverride(
+        recordEndgameModuleComplete(
+          activeModule.id,
+          playerMovesRef.current,
+          progress,
+        ),
+      );
+    } else {
+      setStepIdx((s) => s + 1);
+    }
+    setSyncToken((n) => n + 1);
+  };
+
   const handleMove = (orig: Key, dest: Key) => {
     if (!canMove) return;
 
     if (activeModule.mode === "guided") {
-      const step = activeModule.steps[stepIdx];
-      if (!step) return;
-      const result = evaluateGuidedEndgameMove(step, currentFen, orig, dest);
-      if (!result.legal || !result.playedSan) {
-        setSyncToken((n) => n + 1);
+      const piece = new Chess(currentFen).get(orig as Parameters<Chess["get"]>[0]);
+      if (piece?.type === "p" && (dest[1] === "8" || dest[1] === "1")) {
+        setPendingPromotion({ orig, dest });
+        setCoachMsg("Choose your promotion piece below (Queen, Rook, Bishop, or Knight).");
         return;
       }
-
-      if (!result.accepted) {
-        setCoachMsg(`Try again—${result.playedSan} isn't the precise technique move. ${step.playerHint}`);
-        setSyncToken((n) => n + 1);
-        return;
-      }
-
-      const newLog = [...moveLog, result.playedSan];
-      if (result.opponentReplySan) {
-        newLog.push(result.opponentReplySan);
-      }
-      setShowHint(false);
-      if (result.lastMove) {
-        setLastMove([result.lastMove[0] as Key, result.lastMove[1] as Key]);
-      }
-
-      setFenOverride(result.nextFen);
-      setMoveLog(newLog);
-      setCoachMsg(step.commentary);
-      playerMovesRef.current += 1;
-
-      if (stepIdx + 1 >= activeModule.steps.length) {
-        setStatus("converted");
-        setProgressOverride(
-          recordEndgameModuleComplete(
-            activeModule.id,
-            playerMovesRef.current,
-            progress,
-          ),
-        );
-      } else {
-        setStepIdx((s) => s + 1);
-      }
-      setSyncToken((n) => n + 1);
+      commitGuidedMove(orig, dest, "q");
       return;
     }
 
@@ -362,7 +392,7 @@ export function EndgameConversionLab() {
           </p>
         </div>
 
-        <ul className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <ul className="mt-2 flex-1 space-y-1 overflow-y-auto pr-1">
           {modules.map((mod, idx) => {
             const active = idx === moduleIdx;
             const done = Boolean(progress.modules[mod.id]);
@@ -372,15 +402,16 @@ export function EndgameConversionLab() {
                   type="button"
                   data-testid={`endgame-module-${mod.id}`}
                   onClick={() => resetModule(idx)}
-                  className={`w-full rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                  className={`w-full rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
                     active
                       ? "border-[#F59E0B] bg-[#F59E0B]/12 text-[#F8FAFC]"
                       : "border-[#334155] bg-[#0F172A]/70 text-[#CBD5E1] hover:border-[#475569]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                    <span className="truncate text-[9px] font-bold uppercase tracking-wide text-[#94A3B8]">
                       {mod.category}
+                      {mod.tierBand ? ` · ${mod.tierBand}` : ""}
                     </span>
                     <span
                       className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
@@ -392,7 +423,7 @@ export function EndgameConversionLab() {
                       {done ? "✓ Passed" : mod.mode === "playout" ? "SF19 Gate" : "Guided"}
                     </span>
                   </div>
-                  <p className="mt-1 truncate text-xs font-semibold text-[#F8FAFC]">
+                  <p className="mt-0.5 truncate text-xs font-semibold text-[#F8FAFC]">
                     {mod.shortTitle}
                   </p>
                 </button>
@@ -453,6 +484,53 @@ export function EndgameConversionLab() {
             />
           </div>
         </div>
+
+        {pendingPromotion && (
+          <div
+            data-testid="endgame-promotion-picker"
+            className="mt-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/60 bg-[#0F172A] px-3 py-2"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[#FBBF24]">
+              Promote pawn to:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { code: "q", label: "Queen (Q)" },
+                  { code: "r", label: "Rook (R)" },
+                  { code: "b", label: "Bishop (B)" },
+                  { code: "n", label: "Knight (N)" },
+                ] as const
+              ).map((choice) => (
+                <button
+                  key={choice.code}
+                  type="button"
+                  data-testid={`promote-${choice.code}`}
+                  onClick={() =>
+                    commitGuidedMove(
+                      pendingPromotion.orig,
+                      pendingPromotion.dest,
+                      choice.code,
+                    )
+                  }
+                  className="rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                >
+                  {choice.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingPromotion(null);
+                  setSyncToken((n) => n + 1);
+                }}
+                className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="mt-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2">
           {activeModule.mode === "guided" ? (

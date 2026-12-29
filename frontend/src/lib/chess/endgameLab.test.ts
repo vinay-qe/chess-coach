@@ -81,9 +81,9 @@ test("endgameLab source contains zero hardcoded FEN literals", () => {
   assert.equal(fenRegex.test(src), false, "Must not contain hardcoded FEN literals");
 });
 
-test("all 4 Endgame Conversion Lab modules build valid positions, legal guided lines, and accepted transpositions", () => {
+test("all 7 Endgame Conversion Lab modules build valid positions, legal guided lines, and accepted transpositions", () => {
   const modules = buildEndgameModules();
-  assert.equal(modules.length, 4);
+  assert.equal(modules.length, 7);
 
   for (const mod of modules) {
     const chess = new Chess(mod.fen);
@@ -93,9 +93,19 @@ test("all 4 Endgame Conversion Lab modules build valid positions, legal guided l
       assert.ok(mod.steps.length >= 3, `${mod.id} should have at least 3 guided steps`);
       let curFen = mod.fen;
       for (const step of mod.steps) {
-        const res = playSanThroughStep(curFen, step, step.playerSan);
+        const promoMatch = step.playerSan.match(/=([QRBN])/i);
+        const promo = promoMatch
+          ? (promoMatch[1].toLowerCase() as "q" | "r" | "b" | "n")
+          : "q";
+        const board = new Chess(curFen);
+        const m = board.move(step.playerSan);
+        assert.ok(m, `Expected ${step.playerSan} to be legal in ${curFen} (${mod.id})`);
+        const res = evaluateGuidedEndgameMove(step, curFen, m.from, m.to, promo);
         assert.equal(res.legal, true, `${mod.id} ${step.playerSan} must be legal`);
         assert.equal(res.accepted, true, `${mod.id} ${step.playerSan} must be accepted`);
+        if (step.playerSan.endsWith("#")) {
+          assert.equal(new Chess(res.nextFen).isCheckmate(), true, `${mod.id} ${step.playerSan} must deliver checkmate`);
+        }
         curFen = res.nextFen;
       }
     }
@@ -152,13 +162,29 @@ test("all 4 Endgame Conversion Lab modules build valid positions, legal guided l
       fen = res.nextFen;
     }
   }
+
+  // Verify Saavedra rejects c8=Q with stalemate explanation and accepts c8=R
+  const saavedra = modules.find((m) => m.id === "saavedra")!;
+  let sFen = saavedra.fen;
+  for (const [idx, san] of ["c7", "Kb5", "Kb4", "Kb3", "Kc2"].entries()) {
+    sFen = playSanThroughStep(sFen, saavedra.steps[idx], san).nextFen;
+  }
+  const queenRes = evaluateGuidedEndgameMove(saavedra.steps[5], sFen, "c7", "c8", "q");
+  assert.equal(queenRes.legal, true);
+  assert.equal(queenRes.accepted, false);
+  assert.match(queenRes.feedback ?? "", /stalemate/i);
+  const rookRes = evaluateGuidedEndgameMove(saavedra.steps[5], sFen, "c7", "c8", "r");
+  assert.equal(rookRes.accepted, true);
 });
 
-test("Stockfish 19 WASM verifies theoretical outcomes of guided endgame lines and transpositions", async () => {
+test("Stockfish 19 WASM verifies theoretical outcomes of guided endgame lines and famous studies", async () => {
   const modules = buildEndgameModules();
   const lucena = modules.find((m) => m.id === "lucena")!;
   const philidor = modules.find((m) => m.id === "philidor")!;
   const kp = modules.find((m) => m.id === "kp-opposition")!;
+  const saavedra = modules.find((m) => m.id === "saavedra")!;
+  const reti = modules.find((m) => m.id === "reti")!;
+  const troitsky = modules.find((m) => m.id === "troitsky")!;
 
   // Lucena: starts winning and completes Re4 bridge decisively winning (including Kf7/Kf6 transposition)
   const lucenaStart = await evalWithStockfish(lucena.fen, 12);
@@ -190,6 +216,36 @@ test("Stockfish 19 WASM verifies theoretical outcomes of guided endgame lines an
   }
   const kpEnd = await evalWithStockfish(kFen, 12);
   assert.ok(kpEnd.cpWhite >= 450, `KP end should be winning, got ${kpEnd.cpWhite}`);
+
+  // Saavedra: starts winning and c8=R forces mate
+  const saavStart = await evalWithStockfish(saavedra.fen, 14);
+  assert.ok(saavStart.cpWhite >= 200, `Saavedra start should be winning, got ${saavStart.cpWhite}`);
+  let svFen = saavedra.fen;
+  for (const [idx, san] of ["c7", "Kb5", "Kb4", "Kb3", "Kc2"].entries()) {
+    svFen = playSanThroughStep(svFen, saavedra.steps[idx], san).nextFen;
+  }
+  const svEnd = evaluateGuidedEndgameMove(saavedra.steps[5], svFen, "c7", "c8", "r").nextFen;
+  const saavEnd = await evalWithStockfish(svEnd, 14);
+  assert.ok(saavEnd.cpWhite >= 9000, `Saavedra after c8=R should be forced mate, got ${saavEnd.cpWhite}`);
+
+  // Reti (1921): starts and ends in a theoretical draw
+  const retiStart = await evalWithStockfish(reti.fen, 14);
+  assert.ok(Math.abs(retiStart.cpWhite) <= 100, `Reti start should be drawn, got ${retiStart.cpWhite}`);
+  let rFen = reti.fen;
+  for (const [idx, san] of ["Kg7", "Kf6", "Ke5", "Kd6"].entries()) {
+    rFen = playSanThroughStep(rFen, reti.steps[idx], san).nextFen;
+  }
+  const retiEnd = await evalWithStockfish(rFen, 14);
+  assert.ok(Math.abs(retiEnd.cpWhite) <= 100, `Reti end should be drawn, got ${retiEnd.cpWhite}`);
+
+  // Troitsky: starts with forced mate and ends in checkmate (Nf7#)
+  const trStart = await evalWithStockfish(troitsky.fen, 14);
+  assert.ok(trStart.cpWhite >= 9000, `Troitsky start should be forced mate, got ${trStart.cpWhite}`);
+  let tFen = troitsky.fen;
+  for (const [idx, san] of ["Kg6", "Nd7", "N5f6", "Ne5", "Nf7#"].entries()) {
+    tFen = playSanThroughStep(tFen, troitsky.steps[idx], san).nextFen;
+  }
+  assert.equal(new Chess(tFen).isCheckmate(), true, "Troitsky final move Nf7# must be checkmate");
 });
 
 test("pickDeterministicEndgameReply returns a legal reply on play-out position", () => {

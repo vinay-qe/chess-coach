@@ -71,6 +71,9 @@ export interface OfflineDrillEvent {
   accuracyPct: number;
   quality: Sm2Quality;
   sm2: Sm2State;
+  /** Optional active gate and per-gate SM-2 snapshot (`g1`/`g2`/`g3`) for cloud sync. */
+  gate?: 1 | 2 | 3;
+  gateSm2?: Partial<Record<"g1" | "g2" | "g3", Sm2State>>;
   completedAt: string;
   /** 0 = pending cloud sync, 1 = synced to Supabase */
   synced: 0 | 1;

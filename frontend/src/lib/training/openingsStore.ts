@@ -37,27 +37,20 @@ import {
   type Sm2ReviewOutcome,
   type Sm2State,
 } from "@/lib/training/sm2";
+import {
+  buildSupabaseOpeningColumns,
+  mergeRemoteOpeningNodeRow,
+  type GateSm2Map,
+  type SupabaseOpeningNodeLikeRow,
+  type UpsertOpeningNodePayload,
+} from "@/lib/training/openingGatePersistence";
 
-interface SupabaseOpeningNodeRow {
+interface SupabaseOpeningNodeRow extends SupabaseOpeningNodeLikeRow {
   id: string;
   user_id: string;
   parent_id: string | null;
-  color: "white" | "black";
-  ply: number;
-  move_san: string | null;
-  move_uci: string | null;
-  fen: string;
-  eco_code: string | null;
-  opening_name: string | null;
-  pgn_line: string | null;
-  locked: boolean;
-  mastery_pct: number;
-  drill_count: number;
-  correct_count: number;
-  ease_factor: number;
-  interval_days: number;
-  due_at: string;
-  updated_at: string;
+  gate_level?: number | null;
+  gate_sm2?: Record<string, unknown> | null;
 }
 
 export interface OpeningsHydrationResult {
@@ -159,25 +152,11 @@ function extractLineMetadata(pgn: string): {
   }
 }
 
-function rowToSm2State(row: SupabaseOpeningNodeRow): Sm2State {
-  const intervalDays = Math.max(0, Math.round(Number(row.interval_days) || 0));
-  const correctCount = Math.max(0, Math.round(Number(row.correct_count) || 0));
-  const inferredReps =
-    intervalDays >= 6 ? Math.max(2, correctCount) : intervalDays >= 1 ? 1 : 0;
-
-  return normalizeSm2State({
-    easeFactor: Number(row.ease_factor),
-    intervalDays,
-    repetitions: inferredReps,
-    dueAt: row.due_at,
-    drilledCount: Number(row.drill_count),
-    correctCount,
-    bestPct: Number(row.mastery_pct),
-    lastAccuracyPct: Number(row.mastery_pct),
-    lastResponseMs: null,
-    lastDrilledAt: row.drill_count > 0 ? row.updated_at : null,
-    updatedAt: row.updated_at,
-  });
+function isMissingGateColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42703") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("gate_sm2") || msg.includes("gate_level") || msg.includes("does not exist");
 }
 
 async function getAuthenticatedUserId(): Promise<string | null> {
@@ -195,18 +174,7 @@ async function getAuthenticatedUserId(): Promise<string | null> {
 
 async function upsertOpeningNodeToSupabase(
   userId: string,
-  payload: {
-    nodeId: string;
-    color: "white" | "black";
-    eco: string;
-    openingName: string;
-    pgnLine: string;
-    terminalFen: string;
-    ply: number;
-    lastUci?: string | null;
-    locked: boolean;
-    sm2: Sm2State;
-  },
+  payload: UpsertOpeningNodePayload,
 ): Promise<boolean> {
   try {
     const supabase = createClient();
@@ -221,39 +189,25 @@ async function upsertOpeningNodeToSupabase(
 
     if (selectErr) return false;
 
-    const columns = {
-      user_id: userId,
-      parent_id: null,
-      color: payload.color,
-      ply: payload.ply,
-      move_san: payload.nodeId,
-      move_uci: payload.lastUci ?? null,
-      fen: payload.terminalFen,
-      eco_code: payload.eco,
-      opening_name: payload.openingName,
-      pgn_line: payload.pgnLine,
-      locked: payload.locked,
-      mastery_pct: payload.sm2.bestPct,
-      drill_count: payload.sm2.drilledCount,
-      correct_count: payload.sm2.correctCount,
-      ease_factor: payload.sm2.easeFactor,
-      interval_days: payload.sm2.intervalDays,
-      due_at: payload.sm2.dueAt,
+    const write = async (includeGateColumns: boolean) => {
+      const columns = buildSupabaseOpeningColumns(userId, payload, includeGateColumns);
+      if (existing?.id) {
+        return supabase
+          .from("opening_nodes")
+          .update(columns)
+          .eq("id", existing.id)
+          .eq("user_id", userId);
+      }
+      return supabase.from("opening_nodes").insert(columns);
     };
 
-    if (existing?.id) {
-      const { error: updateErr } = await supabase
-        .from("opening_nodes")
-        .update(columns)
-        .eq("id", existing.id)
-        .eq("user_id", userId);
-      return !updateErr;
+    const primary = await write(true);
+    if (!primary.error) return true;
+    if (isMissingGateColumnError(primary.error)) {
+      const fallback = await write(false);
+      return !fallback.error;
     }
-
-    const { error: insertErr } = await supabase
-      .from("opening_nodes")
-      .insert(columns);
-    return !insertErr;
+    return false;
   } catch {
     return false;
   }
@@ -298,9 +252,12 @@ export async function flushPendingOpeningSync(): Promise<{
     }
   }
 
+  const progressMap = readOpeningProgressMap();
   const syncedIds: string[] = [];
   for (const { event, eventIds } of latestByNode.values()) {
     const meta = extractLineMetadata(event.pgnLine);
+    const gateSm2: GateSm2Map | undefined =
+      event.gateSm2 ?? buildGateSm2Snapshot(event.nodeId, progressMap);
     const ok = await upsertOpeningNodeToSupabase(userId, {
       nodeId: event.nodeId,
       color: event.color,
@@ -311,7 +268,9 @@ export async function flushPendingOpeningSync(): Promise<{
       ply: event.ply || meta.ply,
       lastUci: meta.lastUci,
       locked: false,
+      gateLevel: event.gate ?? 1,
       sm2: event.sm2,
+      gateSm2,
     });
     if (ok) {
       syncedIds.push(...eventIds);
@@ -427,27 +386,33 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
 
     try {
       const supabase = createClient();
-      const { data: remoteRows, error } = await supabase
+      const baseCols =
+        "id,user_id,parent_id,color,ply,move_san,move_uci,fen,eco_code,opening_name,pgn_line,locked,mastery_pct,drill_count,correct_count,ease_factor,interval_days,due_at,updated_at";
+      let { data: remoteRows, error } = await supabase
         .from("opening_nodes")
-        .select(
-          "id,user_id,parent_id,color,ply,move_san,move_uci,fen,eco_code,opening_name,pgn_line,locked,mastery_pct,drill_count,correct_count,ease_factor,interval_days,due_at,updated_at",
-        )
+        .select(`${baseCols},gate_level,gate_sm2`)
         .eq("user_id", userId)
         .is("parent_id", null);
+
+      if (error && isMissingGateColumnError(error)) {
+        const legacyRes = await supabase
+          .from("opening_nodes")
+          .select(baseCols)
+          .eq("user_id", userId)
+          .is("parent_id", null);
+        remoteRows = legacyRes.data as typeof remoteRows;
+        error = legacyRes.error;
+      }
 
       if (!error && Array.isArray(remoteRows)) {
         cloudSynced = true;
         for (const row of remoteRows as SupabaseOpeningNodeRow[]) {
-          const nodeKey = row.move_san?.trim();
-          if (!nodeKey) continue;
-          const remoteSm2 = rowToSm2State(row);
-          const merged = mergeSm2StateLww(progressMap[nodeKey], remoteSm2);
-          if (merged) {
-            progressMap[nodeKey] = merged;
+          const { changed, nodeKey } = mergeRemoteOpeningNodeRow(progressMap, row);
+          if (changed) {
             progressChanged = true;
           }
           // Restore cloud-saved custom warm-up branches on new devices
-          if (nodeKey.startsWith("warmup-") && row.pgn_line) {
+          if (nodeKey && nodeKey.startsWith("warmup-") && row.pgn_line) {
             saveWarmupLineLocal({
               id: nodeKey,
               eco: row.eco_code || "WARM",
@@ -628,6 +593,7 @@ export async function recordOpeningDrillReview(params: {
     },
   ]);
 
+  const gateLevel: 1 | 2 | 3 = refreshedNode?.gate ?? node.gate ?? 1;
   const eventId = `drill-${node.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const drillEvent: OfflineDrillEvent = {
     eventId,
@@ -641,6 +607,8 @@ export async function recordOpeningDrillReview(params: {
     accuracyPct: outcome.next.lastAccuracyPct,
     quality: outcome.quality,
     sm2: outcome.next,
+    gate: gateLevel,
+    ...(gateSm2 ? { gateSm2 } : {}),
     completedAt: nowIso,
     synced: 0,
   };
@@ -659,7 +627,9 @@ export async function recordOpeningDrillReview(params: {
       ply: meta.ply,
       lastUci: meta.lastUci,
       locked: Boolean(node.locked),
+      gateLevel,
       sm2: outcome.next,
+      gateSm2,
     });
     if (syncedToCloud) {
       await markDrillEventsSynced([eventId]);
