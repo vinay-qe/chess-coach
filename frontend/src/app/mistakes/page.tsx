@@ -2074,7 +2074,7 @@ function MistakeQueueContent() {
             return (
               <VyuhamCard
                 data-testid="zero-due-continuation-card"
-                className="mx-auto max-w-4xl space-y-5 px-5 py-8 sm:px-8 sm:py-10"
+                className="mx-auto max-w-4xl space-y-3 px-4 py-4 sm:px-5 sm:py-5"
               >
                 <div className="space-y-1.5 text-center">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
@@ -2090,7 +2090,7 @@ function MistakeQueueContent() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
                   {/* 1) Review Flagged / Low-Confidence Solved */}
                   <button
                     type="button"
@@ -2100,7 +2100,7 @@ function MistakeQueueContent() {
                       setQueueTab("solved");
                       setPage(1);
                     }}
-                    className="flex flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-4 text-left transition-colors hover:border-[#F59E0B]/60"
+                    className="flex min-h-[124px] flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-3.5 text-left transition-colors hover:border-[#F59E0B]/60"
                   >
                     <div className="space-y-1.5">
                       <span className="inline-block rounded bg-[#1E293B] px-2 py-0.5 text-[10px] font-bold text-[#CBD5E1]">
@@ -2129,7 +2129,7 @@ function MistakeQueueContent() {
                     data-testid="zero-due-transfer-bank-btn"
                     disabled={zeroDueTransferLoading}
                     onClick={() => void startZeroDueTransferSession()}
-                    className="flex flex-col justify-between rounded-2xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-4 text-left transition-colors hover:bg-[#F59E0B]/18 disabled:opacity-60"
+                    className="flex min-h-[124px] flex-col justify-between rounded-2xl border border-[#F59E0B]/45 bg-[#F59E0B]/10 p-3.5 text-left transition-colors hover:bg-[#F59E0B]/18 disabled:opacity-60"
                   >
                     <div className="space-y-1.5">
                       <span className="inline-block rounded bg-[#F59E0B] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#0F172A]">
@@ -2154,7 +2154,7 @@ function MistakeQueueContent() {
                   <Link
                     href={botHref}
                     data-testid="zero-due-practice-bot-btn"
-                    className="flex flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-4 text-left transition-colors hover:border-[#F59E0B]/60"
+                    className="flex min-h-[124px] flex-col justify-between rounded-2xl border border-[#334155] bg-[#0F172A]/85 p-3.5 text-left transition-colors hover:border-[#F59E0B]/60"
                   >
                     <div className="space-y-1.5">
                       <span className="inline-block rounded bg-indigo-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-200">
@@ -2177,7 +2177,7 @@ function MistakeQueueContent() {
                   </Link>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#334155]/70 pt-4 text-xs">
+                <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#334155]/70 pt-3 text-xs">
                   <Link
                     href="/settings?tab=accounts"
                     className="font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"

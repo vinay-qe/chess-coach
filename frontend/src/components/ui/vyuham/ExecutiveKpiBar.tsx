@@ -75,32 +75,52 @@ export function ExecutiveKpiBar({
       data-country-code={countryCode ?? "INTL"}
       className="rounded-2xl border border-[#334155] bg-[#1E293B]/90 px-3.5 py-2.5 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.3)] sm:px-4"
     >
-      {/* Mobile (<640px): single primary rating + Edit OTB + collapsible Details */}
-      <div className="sm:hidden">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onEditOtb}
-            title={`Click to link or update ${mobilePrimaryLabel} / OTB ID`}
-            className={`flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:text-[#FBBF24] ${
-              mobilePrimaryActive
-                ? "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
-                : "text-[#F8FAFC]"
-            }`}
-          >
-            <span className={mobilePrimaryActive ? "text-[#FBBF24]" : "text-[#94A3B8]"}>
-              {mobilePrimaryLabel}:
-            </span>
-            <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
-              {mobilePrimaryValue}
-            </span>
-            {mobilePrimaryActive && membershipActive && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-px text-[9px] font-bold text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                Active
+      {/* Phone & Tablet (<1280px): 1–2 tight rows + Edit OTB + collapsible More */}
+      <div className="xl:hidden">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onEditOtb}
+              title={`Click to link or update ${mobilePrimaryLabel} / OTB ID`}
+              className={`flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:text-[#FBBF24] ${
+                mobilePrimaryActive
+                  ? "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
+                  : "text-[#F8FAFC]"
+              }`}
+            >
+              <span className={mobilePrimaryActive ? "text-[#FBBF24]" : "text-[#94A3B8]"}>
+                {mobilePrimaryLabel}:
               </span>
-            )}
-          </button>
+              <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
+                {mobilePrimaryValue}
+              </span>
+              {mobilePrimaryActive && membershipActive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-px text-[9px] font-bold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  Active
+                </span>
+              )}
+            </button>
+            <span className="hidden items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-1 text-xs sm:inline-flex">
+              <span className="text-[#94A3B8]">TPR:</span>
+              <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
+                {tpr30d ?? "—"}
+              </span>
+            </span>
+            <span className="hidden items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-1 text-xs sm:inline-flex">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="text-[#94A3B8]">Lichess:</span>
+              <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
+                {lichessRating ?? "—"}
+              </span>
+              {lichessProg !== 0 && (
+                <span className={`font-mono text-[11px] font-semibold tabular-nums ${lichessProg > 0 ? "text-emerald-400" : "text-[#F87171]"}`}>
+                  {lichessProg > 0 ? `+${lichessProg}` : lichessProg}
+                </span>
+              )}
+            </span>
+          </div>
 
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {onEditOtb && (
@@ -119,7 +139,7 @@ export function ExecutiveKpiBar({
               onClick={() => setMobileDetailsOpen((v) => !v)}
               className="whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24]"
             >
-              {mobileDetailsOpen ? "Hide ▴" : "Details ▾"}
+              {mobileDetailsOpen ? "Hide ▴" : "More ▾"}
             </button>
           </div>
         </div>
@@ -127,7 +147,7 @@ export function ExecutiveKpiBar({
         {mobileDetailsOpen && (
           <div
             data-testid="kpi-mobile-details-panel"
-            className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-[#334155]/70 pt-2 text-xs"
+            className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t border-[#334155]/70 pt-2 text-xs"
           >
             {showFideAsMobilePrimary && domesticFedLabel ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-0.5 text-[#CBD5E1]">
@@ -147,13 +167,13 @@ export function ExecutiveKpiBar({
                 )}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-0.5">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-0.5 sm:hidden">
               <span className="text-[#94A3B8]">TPR:</span>
               <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
                 {tpr30d ?? "—"}
               </span>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-0.5">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A]/80 px-2 py-0.5 sm:hidden">
               <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
               <span className="text-[#94A3B8]">Lichess:</span>
               <span className="font-mono font-bold tabular-nums text-[#F8FAFC]">
@@ -191,8 +211,8 @@ export function ExecutiveKpiBar({
         )}
       </div>
 
-      {/* Tablet & Desktop (>=640px): unchanged unified strip */}
-      <div className="hidden sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-2">
+      {/* Wide Desktop (>=1280px): unchanged unified strip */}
+      <div className="hidden xl:flex xl:flex-row xl:flex-wrap xl:items-center xl:justify-between xl:gap-x-4 xl:gap-y-2">
         <div className="no-scrollbar flex items-center gap-x-3 gap-y-1.5 overflow-x-auto snap-x text-xs sm:flex-wrap sm:overflow-visible xl:text-[13px]">
           {/* FIDE Capsule (Always rendered per UX Spec §4.1) */}
           <div className="snap-start flex shrink-0 items-center gap-1 whitespace-nowrap pr-3 border-r border-[#334155] xl:pr-4">

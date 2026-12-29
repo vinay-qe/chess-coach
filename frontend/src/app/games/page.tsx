@@ -306,6 +306,7 @@ export default function GamesAndScoresheetsPage() {
   }, [filter, onlineGames, q, speedFilter]);
 
   const [page, setPage] = useState(1);
+  const [expandedOpeningKey, setExpandedOpeningKey] = useState<string | null>(null);
   const PAGE_SIZE = 15;
 
   const unifiedRows = useMemo(() => {
@@ -334,10 +335,17 @@ export default function GamesAndScoresheetsPage() {
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:items-end">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
+            <h1
+              title={
+                syncedHandle
+                  ? `Online games from @${syncedHandle}, Study chapters, and recorded OTB scoresheets kept clearly separated.`
+                  : "Connect your Lichess handle in the top bar to sync online games, import Studies from any platform, or record OTB scoresheets."
+              }
+              className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
+            >
               Games Ledger
             </h1>
-            <p className="mt-0.5 hidden text-xs text-[#94A3B8] sm:block sm:text-sm">
+            <p className="mt-0.5 hidden text-xs text-[#94A3B8] lg:block lg:text-sm">
               {syncedHandle
                 ? `Online games from @${syncedHandle}, Study chapters, and recorded OTB scoresheets kept clearly separated.`
                 : "Connect your Lichess handle in the top bar to sync online games, import Studies from any platform, or record OTB scoresheets."}
@@ -389,8 +397,8 @@ export default function GamesAndScoresheetsPage() {
           {/* Online Time-Control Breakdown & Sub-filter */}
           {onlineGames.length > 0 && (filter === "online" || filter === "all") && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] pt-2.5 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto">
+                <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
                   Online format:
                 </span>
                 <button
@@ -400,7 +408,7 @@ export default function GamesAndScoresheetsPage() {
                     setSpeedFilter("all");
                     setPage(1);
                   }}
-                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     filter === "online" && speedFilter === "all"
                       ? "bg-[#F59E0B] text-[#0F172A]"
                       : "border border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -417,7 +425,7 @@ export default function GamesAndScoresheetsPage() {
                       setSpeedFilter(speed);
                       setPage(1);
                     }}
-                    className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                       filter === "online" && speedFilter === speed
                         ? "bg-[#F59E0B] text-[#0F172A]"
                         : "border border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -587,7 +595,13 @@ export default function GamesAndScoresheetsPage() {
                       </span>
                     </p>
                     <div className="mt-2.5 flex items-center justify-between gap-2">
-                      <p className="min-w-0 break-words text-[11px] text-[#94A3B8]">
+                      <p
+                        title={`${g.eco ? `${g.eco} · ` : ""}${g.opening_name ?? "Standard"}`}
+                        onClick={() => setExpandedOpeningKey((prev) => (prev === `m-${g.game_id}` ? null : `m-${g.game_id}`))}
+                        className={`min-w-0 cursor-pointer break-words text-[11px] text-[#94A3B8] ${
+                          expandedOpeningKey === `m-${g.game_id}` ? "" : "line-clamp-1"
+                        }`}
+                      >
                         {g.eco ? `${g.eco} · ` : ""}
                         {g.opening_name ?? "Standard"}
                       </p>
@@ -758,9 +772,15 @@ export default function GamesAndScoresheetsPage() {
                           </span>
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-[#E2E8F0]">
-                        {g.eco ? `${g.eco} · ` : ""}
-                        {g.opening_name ?? "Standard"}
+                      <td
+                        className="max-w-[240px] px-3 py-3 text-[#E2E8F0] xl:max-w-none"
+                        title={`${g.eco ? `${g.eco} · ` : ""}${g.opening_name ?? "Standard"}`}
+                        onClick={() => setExpandedOpeningKey((prev) => (prev === `t-${g.game_id}` ? null : `t-${g.game_id}`))}
+                      >
+                        <span className={expandedOpeningKey === `t-${g.game_id}` ? "break-words" : "line-clamp-1 cursor-pointer xl:line-clamp-none"}>
+                          {g.eco ? `${g.eco} · ` : ""}
+                          {g.opening_name ?? "Standard"}
+                        </span>
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap text-[#94A3B8]">
                         {formatDate(g.created_at)}

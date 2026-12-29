@@ -42,8 +42,10 @@ export function BoardContainer({
     <div
       data-testid={testId}
       style={{ "--board-chrome": chromeOffset } as CSSProperties}
-      className={`mx-auto w-full max-w-full md:max-w-[min(100%,calc(100dvh-var(--board-chrome,14rem)))] ${
-        asTrack ? "" : "aspect-square"
+      className={`mx-auto w-full max-w-full xl:max-w-[min(100%,calc(100dvh-var(--board-chrome,14rem)))] ${
+        asTrack
+          ? "max-xl:max-w-[min(100%,56dvh,520px)]"
+          : "aspect-square max-xl:max-h-[min(56dvh,520px)] max-xl:max-w-[min(100%,56dvh,520px)]"
       } ${fitClass} ${className}`.trim()}
     >
       {children}

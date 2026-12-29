@@ -879,16 +879,6 @@ export default function DashboardPage() {
           }}
         />
 
-        {/* Deterministic ReAct Coach: compact single-line pill so Today's 3 Focus Actions is the sole 3-task list */}
-        {isClient && (
-          <RecommendedNextStepCard
-            result={reactCoachResult}
-            summaryPill
-            topWeaknessLabel={blunderDna.topFamilies[0]?.label ?? null}
-            weakestPhaseLabel={weakestPhase}
-          />
-        )}
-
         {/* Inline OTB Federation Lookup Drawer */}
         {editingOtb && (
           <VyuhamCard className="p-4 sm:p-5" highlight>
@@ -1058,189 +1048,44 @@ export default function DashboardPage() {
           </VyuhamCard>
         )}
 
-        {/* Mobile Bounded Viewport Sub-Tabs (Sprint 1: Focus / Insights / Feed) */}
-        <div className="md:hidden">
-          <SegmentedControl
-            className="grid w-full grid-cols-3"
-            options={[
-              { id: "focus", label: "Focus" },
-              { id: "insights", label: "Insights" },
-              { id: "feed", label: "Feed" },
-            ]}
-            value={mobileTab}
-            onChange={setMobileTab}
+
+        {/* Responsive Bento Grid:
+             - Mobile (<md): Next Step -> Tabs -> Active tab cards
+             - Portrait Tablet (md..lg): 2-col compact bento (Left: Next Step + Focus Actions + Radar | Right: Phase Accuracy + Strengths/Weaknesses + Watchlist)
+             - Wide Desktop (xl+): 3-col layout */}
+        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start md:gap-3 xl:grid-cols-3 xl:gap-4">
+          {/* Mobile Bounded Viewport Sub-Tabs (Sprint 1: Focus / Insights / Feed) */}
+          <div className="max-md:order-2 md:hidden">
+            <SegmentedControl
+              className="grid w-full grid-cols-3"
+              options={[
+                { id: "focus", label: "Focus" },
+                { id: "insights", label: "Insights" },
+                { id: "feed", label: "Feed" },
+              ]}
+              value={mobileTab}
+              onChange={setMobileTab}
+            />
+          </div>
+
+          {/* Left Bento Column (md..lg): Next Step + Today's 3 Focus Actions + Radar */}
+          <div className="flex flex-col gap-3 max-md:contents md:col-start-1 md:row-start-1 xl:contents">
+            <div className="max-md:order-1 xl:col-span-3 xl:col-start-1 xl:row-start-1">
+        {/* Deterministic ReAct Coach: compact single-line pill so Today's 3 Focus Actions is the sole 3-task list */}
+        {isClient && (
+          <RecommendedNextStepCard
+            result={reactCoachResult}
+            summaryPill
+            topWeaknessLabel={blunderDna.topFamilies[0]?.label ?? null}
+            weakestPhaseLabel={weakestPhase}
           />
-        </div>
+        )}
 
-        {/* (2) Hero Module: Player Strengths, Weaknesses & Focus Areas (Wireframe 03 / Sprint 1) */}
-        <div className={mobileTab === "focus" ? "block" : "hidden md:block"}>
-          <VyuhamCard className="p-4 sm:p-6">
-            <div className="mb-4 flex items-start justify-between gap-2.5 sm:items-center">
-              <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
-                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
-                  </svg>
-                </span>
-                <h1 className="min-w-0 break-words text-base font-bold leading-tight tracking-tight text-[#F8FAFC] sm:text-lg">
-                  Player Strengths, Weaknesses &amp; Focus Areas
-                </h1>
-              </div>
-
-              <select
-                data-testid="dashboard-scope-select"
-                aria-label="Filter games scope"
-                value={scope}
-                onChange={(e) => setScope(e.target.value as DataScope)}
-                className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:hidden"
-              >
-                <option value="all">All Games</option>
-                <option value="otb">OTB Games</option>
-                <option value="online">Online</option>
-              </select>
-
-              <div className="hidden sm:block">
-                <SegmentedControl
-                  options={[
-                    { id: "all", label: "All Games" },
-                    { id: "otb", label: "OTB Games" },
-                    { id: "online", label: "Online" },
-                  ]}
-                  value={scope}
-                  onChange={setScope}
-                />
-              </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {/* Column 1: Core Strengths */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
-                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
-                  Core Strengths
-                </h2>
-                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
-                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Top Phase:</strong> {topPhase}
-                    </span>
-                  </li>
-                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Highest-Scoring Opening:</strong>{" "}
-                      {chessDiagnostics.bestOpening ? (
-                        <>
-                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                            {chessDiagnostics.bestOpening.eco}
-                          </span>
-                          <span>
-                            {chessDiagnostics.bestOpening.name} ({chessDiagnostics.bestOpening.win_rate}% score · {chessDiagnostics.bestOpening.games}g)
-                          </span>
-                        </>
-                      ) : topMasteredOpening ? (
-                        <>
-                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                            {topMasteredOpening.eco}
-                          </span>
-                          <span>
-                            {topMasteredOpening.name} ({topMasteredOpening.masteryPct}% mastered)
-                          </span>
-                        </>
-                      ) : (
-                        "Sync games to calculate your strongest opening"
-                      )}
-                    </span>
-                  </li>
-                  <li className={`${showAllStrengths ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Stronger Color:</strong>{" "}
-                      {chessDiagnostics.strongerSide}
-                    </span>
-                  </li>
-                  <li className={`${showAllStrengths ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Cleanest Tactical Area:</strong>{" "}
-                      {chessDiagnostics.cleanestMotif.label} (lowest error rate)
-                    </span>
-                  </li>
-                </ul>
-                <button
-                  type="button"
-                  data-testid="strengths-show-all-btn"
-                  onClick={() => setShowAllStrengths((v) => !v)}
-                  className="mt-2.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 sm:hidden"
-                >
-                  {showAllStrengths ? "Show less" : "Show all (4)"}
-                </button>
-              </div>
-
-              {/* Column 2: Primary Weaknesses */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
-                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
-                  Primary Weaknesses
-                </h2>
-                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
-                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Weakest Phase:</strong> {weakestPhase}
-                    </span>
-                  </li>
-                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Toughest Opening:</strong>{" "}
-                      {chessDiagnostics.toughestOpening ? (
-                        <>
-                          <span className="mr-1 inline-block rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F87171]">
-                            {chessDiagnostics.toughestOpening.eco}
-                          </span>
-                          <span>
-                            {chessDiagnostics.toughestOpening.name} ({chessDiagnostics.toughestOpening.win_rate}% as {chessDiagnostics.toughestOpening.color})
-                          </span>
-                        </>
-                      ) : chessDiagnostics.weakerSide ? (
-                        chessDiagnostics.weakerSide
-                      ) : (
-                        "Sync more games to isolate opening leaks"
-                      )}
-                    </span>
-                  </li>
-                  <li className={`${showAllWeaknesses ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Top Root-Cause Family:</strong>{" "}
-                      {blunderDna.topFamilies[0]
-                        ? `${blunderDna.topFamilies[0].label} · ${blunderDna.topFamilies[0].rootCauseTag}`
-                        : "Sync games to isolate recurring root causes"}
-                    </span>
-                  </li>
-                  <li className={`${showAllWeaknesses ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
-                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span className="min-w-0 flex-1 break-words">
-                      <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
-                      {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
-                      {chessDiagnostics.blunderRate !== null
-                        ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game${chessDiagnostics.blunderRateSampleSize ? ` · n=${chessDiagnostics.blunderRateSampleSize}` : ""})`
-                        : ""}
-                    </span>
-                  </li>
-                </ul>
-                <button
-                  type="button"
-                  data-testid="weaknesses-show-all-btn"
-                  onClick={() => setShowAllWeaknesses((v) => !v)}
-                  className="mt-2.5 text-[11px] font-semibold text-[#FBBF24] hover:text-[#FDE68A] sm:hidden"
-                >
-                  {showAllWeaknesses ? "Show less" : "Show all (4)"}
-                </button>
-              </div>
-
+            <div className={`max-md:order-3 md:col-start-1 xl:col-start-3 xl:row-start-3 ${mobileTab === "focus" ? "block" : "hidden md:block"}`}>
               {/* Column 3: Today's 3 Focus Actions */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 md:col-span-2 xl:col-span-1">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 h-full">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   Today&apos;s 3 Focus Actions
                 </h2>
@@ -1312,15 +1157,37 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-          </VyuhamCard>
-        </div>
 
-        {/* (3) Bottom 3-Column Analytical Row (Wireframe v2) */}
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <div className={`max-md:order-4 xl:col-start-2 xl:row-start-4 ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
+          {/* Card B: Tactical Blind-Spot Analysis Radar */}
+          <VyuhamCard
+            className={`p-3.5 sm:p-4 ${
+              "block"
+            }`}
+          >
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-[#F59E0B]" aria-hidden="true">⚠</span>
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
+                Tactical Blind-Spot Analysis
+              </h2>
+            </div>
+            <TacticalRadarChart
+              axes={radarData.axes}
+              riskHeadline={radarData.riskHeadline}
+              hasRealData={radarData.hasRealData}
+            />
+          </VyuhamCard>
+
+            </div>
+          </div>
+
+          {/* Right Bento Column (md..lg): Phase Accuracy + Compact Strengths/Weaknesses + Watchlist */}
+          <div className="flex flex-col gap-3 max-md:contents md:col-start-2 md:row-start-1 xl:contents">
+            <div className={`max-md:order-3 xl:col-start-1 xl:row-start-4 ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
           {/* Card A: Phase Accuracy & Time Pressure */}
           <VyuhamCard
-            className={`p-5 ${
-              mobileTab === "insights" ? "block" : "hidden md:block"
+            className={`p-3.5 sm:p-4 ${
+              "block"
             }`}
           >
             <div className="mb-4 flex items-center justify-between gap-2">
@@ -1404,29 +1271,189 @@ export default function DashboardPage() {
             </div>
           </VyuhamCard>
 
-          {/* Card B: Tactical Blind-Spot Analysis Radar */}
-          <VyuhamCard
-            className={`p-5 ${
-              mobileTab === "insights" ? "block" : "hidden md:block"
-            }`}
-          >
-            <div className="mb-2 flex items-center gap-2">
-              <span className="text-[#F59E0B]" aria-hidden="true">⚠</span>
-              <h2 className="text-sm font-bold text-[#F8FAFC]">
-                Tactical Blind-Spot Analysis
-              </h2>
             </div>
-            <TacticalRadarChart
-              axes={radarData.axes}
-              riskHeadline={radarData.riskHeadline}
-              hasRealData={radarData.hasRealData}
-            />
-          </VyuhamCard>
 
+            <div className={`max-md:order-3 xl:contents ${mobileTab === "focus" ? "block" : "hidden md:block"}`}>
+              <VyuhamCard className="p-3.5 sm:p-4 xl:contents">
+                <div className="xl:col-span-3 xl:col-start-1 xl:row-start-2 xl:rounded-2xl xl:border xl:border-[#334155] xl:bg-[#1E293B] xl:px-5 xl:py-3.5">
+            <div className="mb-3 flex items-start justify-between gap-2.5 sm:items-center">
+              <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
+                  </svg>
+                </span>
+                <h1 className="min-w-0 break-words text-base font-bold leading-tight tracking-tight text-[#F8FAFC] sm:text-lg">
+                  Player Strengths, Weaknesses &amp; Focus Areas
+                </h1>
+              </div>
+
+              <select
+                data-testid="dashboard-scope-select"
+                aria-label="Filter games scope"
+                value={scope}
+                onChange={(e) => setScope(e.target.value as DataScope)}
+                className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:hidden"
+              >
+                <option value="all">All Games</option>
+                <option value="otb">OTB Games</option>
+                <option value="online">Online</option>
+              </select>
+
+              <div className="hidden sm:block">
+                <SegmentedControl
+                  options={[
+                    { id: "all", label: "All Games" },
+                    { id: "otb", label: "OTB Games" },
+                    { id: "online", label: "Online" },
+                  ]}
+                  value={scope}
+                  onChange={setScope}
+                />
+              </div>
+            </div>
+
+                </div>
+                <div className="grid gap-3 xl:contents">
+                  <div className="xl:col-start-1 xl:row-start-3">
+              {/* Column 1: Core Strengths */}
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
+                  Core Strengths
+                </h2>
+                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Top Phase:</strong> {topPhase}
+                    </span>
+                  </li>
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Highest-Scoring Opening:</strong>{" "}
+                      {chessDiagnostics.bestOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                            {chessDiagnostics.bestOpening.eco}
+                          </span>
+                          <span>
+                            {chessDiagnostics.bestOpening.name} ({chessDiagnostics.bestOpening.win_rate}% score · {chessDiagnostics.bestOpening.games}g)
+                          </span>
+                        </>
+                      ) : topMasteredOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                            {topMasteredOpening.eco}
+                          </span>
+                          <span>
+                            {topMasteredOpening.name} ({topMasteredOpening.masteryPct}% mastered)
+                          </span>
+                        </>
+                      ) : (
+                        "Sync games to calculate your strongest opening"
+                      )}
+                    </span>
+                  </li>
+                  <li className={`${showAllStrengths ? "flex" : "hidden xl:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Stronger Color:</strong>{" "}
+                      {chessDiagnostics.strongerSide}
+                    </span>
+                  </li>
+                  <li className={`${showAllStrengths ? "flex" : "hidden xl:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Cleanest Tactical Area:</strong>{" "}
+                      {chessDiagnostics.cleanestMotif.label} (lowest error rate)
+                    </span>
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  data-testid="strengths-show-all-btn"
+                  onClick={() => setShowAllStrengths((v) => !v)}
+                  className="mt-2.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 xl:hidden"
+                >
+                  {showAllStrengths ? "Show less" : "Show all (4)"}
+                </button>
+              </div>
+
+                  </div>
+                  <div className="xl:col-start-2 xl:row-start-3">
+              {/* Column 2: Primary Weaknesses */}
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
+                  Primary Weaknesses
+                </h2>
+                <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Weakest Phase:</strong> {weakestPhase}
+                    </span>
+                  </li>
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Toughest Opening:</strong>{" "}
+                      {chessDiagnostics.toughestOpening ? (
+                        <>
+                          <span className="mr-1 inline-block rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#F87171]">
+                            {chessDiagnostics.toughestOpening.eco}
+                          </span>
+                          <span>
+                            {chessDiagnostics.toughestOpening.name} ({chessDiagnostics.toughestOpening.win_rate}% as {chessDiagnostics.toughestOpening.color})
+                          </span>
+                        </>
+                      ) : chessDiagnostics.weakerSide ? (
+                        chessDiagnostics.weakerSide
+                      ) : (
+                        "Sync more games to isolate opening leaks"
+                      )}
+                    </span>
+                  </li>
+                  <li className={`${showAllWeaknesses ? "flex" : "hidden xl:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Top Root-Cause Family:</strong>{" "}
+                      {blunderDna.topFamilies[0]
+                        ? `${blunderDna.topFamilies[0].label} · ${blunderDna.topFamilies[0].rootCauseTag}`
+                        : "Sync games to isolate recurring root causes"}
+                    </span>
+                  </li>
+                  <li className={`${showAllWeaknesses ? "flex" : "hidden xl:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
+                    <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
+                      {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
+                      {chessDiagnostics.blunderRate !== null
+                        ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game${chessDiagnostics.blunderRateSampleSize ? ` · n=${chessDiagnostics.blunderRateSampleSize}` : ""})`
+                        : ""}
+                    </span>
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  data-testid="weaknesses-show-all-btn"
+                  onClick={() => setShowAllWeaknesses((v) => !v)}
+                  className="mt-2.5 text-[11px] font-semibold text-[#FBBF24] hover:text-[#FDE68A] xl:hidden"
+                >
+                  {showAllWeaknesses ? "Show less" : "Show all (4)"}
+                </button>
+              </div>
+
+                  </div>
+                </div>
+              </VyuhamCard>
+            </div>
+
+            <div className={`max-md:order-5 xl:col-start-3 xl:row-start-4 ${mobileTab === "feed" ? "block" : "hidden md:block"}`}>
           {/* Card C: Pre-Round Tournament Watchlist (Live IndexedDB Watchlist) */}
           <VyuhamCard
-            className={`flex flex-col justify-between p-5 md:col-span-2 xl:col-span-1 ${
-              mobileTab === "feed" ? "block" : "hidden md:block"
+            className={`flex flex-col justify-between p-3.5 sm:p-4 ${
+              "block"
             }`}
           >
             <div>
@@ -1504,6 +1531,8 @@ export default function DashboardPage() {
               {watchlist.length} Opponent{watchlist.length === 1 ? "" : "s"} Cached Offline · Built-in Analysis Engine Ready
             </p>
           </VyuhamCard>
+            </div>
+          </div>
         </div>
 
         {/* (3b) Blunder DNA Widget (Task 1.5) + Threat Lab Telemetry (Task 1.6) */}

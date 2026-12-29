@@ -1254,13 +1254,16 @@ export default function StudiesPage() {
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
           data-testid="studies-hero"
-          className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:hidden"
+          className="mb-2.5 flex flex-col gap-2 sm:mb-3 sm:flex-row sm:items-end sm:justify-between lg:hidden"
         >
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-[26px]">
+            <h1
+              title="Organize OTB tournaments, coaching notes, and repertoires from Analysis Studio, Lichess, Chess.com, or any PGN — and drill lines from memory."
+              className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
+            >
               Studies &amp; Notebooks
             </h1>
-            <p className="mt-1 text-sm text-[#94A3B8]">
+            <p className="mt-1 hidden text-sm text-[#94A3B8] lg:block">
               Organize OTB tournaments, coaching notes, and repertoires from Analysis Studio, Lichess, Chess.com, or any PGN — and drill lines from memory.
             </p>
           </div>
@@ -1993,18 +1996,19 @@ export default function StudiesPage() {
             {postImportNotice && currentChapter && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/35 bg-[#F59E0B]/15 px-4 py-3 text-xs text-[#F8FAFC] shadow-2xs"
+                data-testid="studies-loaded-strip"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/12 px-3 py-2 text-xs text-[#F8FAFC] shadow-2xs"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-[#F8FAFC]">
-                    Study loaded: {postImportNotice.studyName} ({postImportNotice.chapterCount}{" "}
-                    {postImportNotice.chapterCount === 1 ? "chapter" : "chapters"})
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#CBD5E1]">
-                    Studies don&apos;t include a preset game or training type — choose a chapter above and select how you want to practice:
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <p
+                  title="Choose a chapter and select how you want to practice."
+                  className="min-w-0 truncate font-semibold text-[#F8FAFC]"
+                >
+                  Study loaded: {postImportNotice.studyName}{" "}
+                  <span className="font-normal text-[#CBD5E1]">
+                    ({postImportNotice.chapterCount} ch)
+                  </span>
+                </p>
+                <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2013,9 +2017,9 @@ export default function StudiesPage() {
                       setDrillFeedback(null);
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-[#1E293B] px-2.5 py-1.5 font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-[#334155]/60"
+                    className="rounded-lg bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] ring-1 ring-[#334155] hover:bg-[#334155]"
                   >
-                    Study Lesson
+                    Study
                   </button>
                   <button
                     type="button"
@@ -2024,20 +2028,9 @@ export default function StudiesPage() {
                       startDrillLine(currentChapter, mainlineIds, "white");
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-[#F59E0B] px-2.5 py-1.5 font-semibold text-[#0F172A] hover:bg-[#D97706]"
+                    className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-bold text-[#0F172A] hover:bg-[#D97706]"
                   >
-                    Drill White
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrientation("black");
-                      startDrillLine(currentChapter, mainlineIds, "black");
-                      setPostImportNotice(null);
-                    }}
-                    className="rounded-lg bg-[#0B0F1A] px-2.5 py-1.5 font-semibold text-[#0F172A] hover:bg-slate-800"
-                  >
-                    Drill Black
+                    Drill
                   </button>
                   <button
                     type="button"
@@ -2045,15 +2038,15 @@ export default function StudiesPage() {
                       startDrillLine(currentChapter, mainlineIds, "both");
                       setPostImportNotice(null);
                     }}
-                    className="rounded-lg bg-[#1E293B] px-2.5 py-1.5 font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#334155]"
+                    className="rounded-lg bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] ring-1 ring-[#F59E0B]/40 hover:bg-[#334155]"
                   >
-                    Both Sides
+                    Both
                   </button>
                   <button
                     type="button"
                     aria-label="Dismiss notification"
                     onClick={() => setPostImportNotice(null)}
-                    className="rounded-lg px-2 py-1 text-[#94A3B8] hover:bg-[#F59E0B]/20 hover:text-[#F8FAFC]"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#F59E0B]/20 hover:text-[#F8FAFC]"
                   >
                     ✕
                   </button>

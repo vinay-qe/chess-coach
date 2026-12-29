@@ -234,6 +234,7 @@ export default function OpeningTreePage() {
   const [leftTab, setLeftTab] = useState<"gates" | "traps">("gates");
   // <lg: ECO Gates sidebar lives in a slide-over drawer so the board stays above the fold
   const [gatesDrawerOpen, setGatesDrawerOpen] = useState(false);
+  const [openingsStatusDetailsOpen, setOpeningsStatusDetailsOpen] = useState(false);
   const [trapVaultStoreOverride, setTrapVaultStore] =
     useState<PersonalTrapVaultStore | null>(null);
   const [mistakesTick, setMistakesTick] = useState(0);
@@ -2269,10 +2270,13 @@ export default function OpeningTreePage() {
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
+            <h1
+              title="Smart Memory Review for your opening repertoire, Tournament Gold mastery, pre-round warm-ups, and offline tournament-hall practice."
+              className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
+            >
               Opening Tree &amp; Warm-Up
             </h1>
-            <p className="mt-0.5 hidden text-sm text-[#94A3B8] sm:block">
+            <p className="mt-0.5 hidden text-sm text-[#94A3B8] lg:block">
               Smart Memory Review for your opening repertoire, Tournament Gold
               mastery, pre-round warm-ups, and offline tournament-hall practice.
             </p>
@@ -2294,8 +2298,31 @@ export default function OpeningTreePage() {
           </div>
         </div>
 
-        {/* Spaced-Repetition & Offline Tournament Readiness Strip (mobile/tablet only — desktop mirrors in right rail) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs xl:hidden">
+        {/* Spaced-Repetition & Offline Tournament Readiness Strip (compact toggle on <lg) */}
+        <div className="rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs shadow-2xs lg:px-4 lg:py-3 xl:hidden">
+          <div className="flex items-center justify-between gap-2 lg:hidden">
+            <div className="flex min-w-0 items-center gap-2.5 truncate">
+              <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#E2E8F0]">
+                <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
+                {dueCount} due
+              </span>
+              <span className="shrink-0 text-[#94A3B8]">
+                {goldCount}/{nodes.length} Gold
+              </span>
+              <span className="shrink-0 text-[#94A3B8]">
+                {cachedCount} offline
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-expanded={openingsStatusDetailsOpen}
+              onClick={() => setOpeningsStatusDetailsOpen((v) => !v)}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[11px] font-semibold text-[#CBD5E1]"
+            >
+              {openingsStatusDetailsOpen ? "Hide ▴" : "Details ▾"}
+            </button>
+          </div>
+          <div className={`${openingsStatusDetailsOpen ? "mt-2 flex border-t border-[#334155]/70 pt-2" : "hidden"} flex-wrap items-center justify-between gap-3 lg:flex`}>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />
@@ -2349,10 +2376,14 @@ export default function OpeningTreePage() {
               </button>
             )}
           </div>
+          </div>
         </div>
 
-        {/* Active Repertoire Focus (2–4 Configured Openings) — mobile/tablet bar; desktop uses Focus pill modal */}
-        <div className="rounded-2xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-xs shadow-2xs xl:hidden">
+        {/* Merged Active Focus + ECO Gates & Traps slim bar (mobile/tablet; desktop uses Focus pill modal) */}
+        <div
+          data-testid="openings-active-focus-bar"
+          className="rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs shadow-2xs lg:px-4 lg:py-2.5 xl:hidden"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
@@ -2371,7 +2402,18 @@ export default function OpeningTreePage() {
                 {nodes.filter((n) => n.canonicalSource !== "warmup").length === 1 ? "line" : "lines"} · Gate {activeTarget?.gate ?? 1}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isFocusedTwoCol && (
+                <button
+                  type="button"
+                  data-testid="openings-gates-drawer-btn"
+                  aria-expanded={gatesDrawerOpen}
+                  onClick={() => setGatesDrawerOpen((v) => !v)}
+                  className="inline-flex min-h-[36px] items-center rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 text-[11px] font-bold text-[#FBBF24] hover:bg-[#F59E0B]/20 lg:hidden"
+                >
+                  ECO Gates &amp; Traps
+                </button>
+              )}
               {configuredKeys.length > 0 && (
                 <button
                   type="button"
@@ -2379,7 +2421,7 @@ export default function OpeningTreePage() {
                     saveConfiguredOpeningKeys([]);
                     setConfiguredKeys([]);
                   }}
-                  className="text-[11px] font-semibold text-[#94A3B8] hover:text-[#FBBF24]"
+                  className="hidden text-[11px] font-semibold text-[#94A3B8] hover:text-[#FBBF24] sm:inline"
                 >
                   Reset to Top 4
                 </button>
@@ -2387,9 +2429,9 @@ export default function OpeningTreePage() {
               <button
                 type="button"
                 onClick={() => setFocusDrawerOpen((v) => !v)}
-                className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+                className="min-h-[36px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24]"
               >
-                {focusDrawerOpen ? "Done Configuring" : "Configure Focus"}
+                {focusDrawerOpen ? "Done" : "Focus"}
               </button>
             </div>
           </div>
@@ -2660,8 +2702,8 @@ export default function OpeningTreePage() {
                     : "xl:h-[calc(100dvh-116px)]"
             }`}
           >
-            {/* <lg: ECO Gates drawer toggle + backdrop */}
-            {!isFocusedTwoCol && (
+            {/* <lg: ECO Gates drawer toggle (only in spar/drill where Active Focus bar is hidden) */}
+            {!isFocusedTwoCol && (openingsViewMode === "spar" || openingsViewMode === "drill") && (
               <div className="order-0 flex justify-end lg:hidden">
                 <button
                   type="button"

@@ -48,6 +48,7 @@ export function EndgameConversionLab() {
   const [moveLog, setMoveLog] = useState<string[]>([]);
   const [coachMsg, setCoachMsg] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
+  const [techniqueOpen, setTechniqueOpen] = useState(false);
   const [status, setStatus] = useState<EndgameConversionStatus>("in_progress");
   const [engineThinking, setEngineThinking] = useState(false);
   const [evalScore, setEvalScore] = useState<EvalScore>({ cp: 100, source: "estimate" });
@@ -375,9 +376,9 @@ export function EndgameConversionLab() {
     activeModule.mode === "guided" ? activeModule.steps[stepIdx] : null;
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)_minmax(300px,370px)] lg:h-[calc(100dvh-168px)] lg:overflow-hidden">
+    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(260px,330px)] lg:grid-cols-[260px_minmax(0,1fr)_minmax(300px,370px)] lg:h-[calc(100dvh-168px)] lg:overflow-hidden">
       {/* Left Column: Endgame Modules */}
-      <aside className="order-2 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
+      <aside className="order-2 hidden min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none lg:flex">
         <div className="shrink-0 border-b border-[#334155] pb-2.5 max-lg:border-b-0 max-lg:pb-0">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded-md bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
@@ -449,8 +450,53 @@ export function EndgameConversionLab() {
       </aside>
 
       {/* Center Column: Board + Eval Bar */}
-      <section className="order-1 flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
-        <div className="mb-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2">
+      <section className="order-1 flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 sm:p-3 md:order-1 lg:order-none">
+        {/* Compact unified toolbar (<lg): module selector + Step/Eval pill + Hint/Reset on one row */}
+        <div
+          data-testid="endgame-compact-toolbar"
+          className="mb-2 flex w-full max-lg:max-w-[min(100%,56dvh,520px)] flex-wrap items-center justify-between gap-1.5 lg:hidden"
+        >
+          <select
+            aria-label="Select endgame module"
+            data-testid="endgame-compact-module-select"
+            value={moduleIdx}
+            onChange={(e) => resetModule(Number(e.target.value))}
+            className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-[#334155] bg-[#0F172A] px-2 text-xs font-semibold text-[#F8FAFC]"
+          >
+            {modules.map((mod, idx) => (
+              <option key={`cmp-${mod.id}`} value={idx}>
+                {progress.modules[mod.id] ? "✓ " : ""}
+                {mod.shortTitle}
+              </option>
+            ))}
+          </select>
+          <span
+            className="shrink-0 rounded-full border border-[#334155] bg-[#0F172A] px-2 py-1 font-mono text-[10.5px] font-bold tabular-nums text-[#FBBF24]"
+          >
+            {activeModule.mode === "playout"
+              ? `${evalScore.source === "stockfish" ? "SF19" : "Est"}: ${formatEvalLabel(evalScore)}`
+              : `Step ${Math.min(stepIdx + 1, activeModule.steps.length)}/${activeModule.steps.length}`}
+          </span>
+          {activeModule.mode === "guided" && (
+            <button
+              type="button"
+              onClick={() => setShowHint((v) => !v)}
+              className="shrink-0 rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              {showHint ? "Hide" : "Hint"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => resetModule(moduleIdx)}
+            className="shrink-0 rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#475569]"
+          >
+            Reset
+          </button>
+        </div>
+
+        {/* Desktop Header (lg+) */}
+        <div className="mb-2 hidden w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2 lg:flex">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-[#F8FAFC]">
               {activeModule.title}
@@ -476,7 +522,7 @@ export function EndgameConversionLab() {
           </span>
         </div>
 
-        <div className="flex w-full max-w-[min(100%,calc(100dvh-295px))] items-stretch gap-2">
+        <div className="flex w-full max-lg:max-h-[min(56dvh,520px)] max-lg:max-w-[min(100%,56dvh,520px)] items-stretch gap-2 lg:max-w-[min(100%,calc(100dvh-295px))]">
           {activeModule.mode === "playout" && (
             <EvalBar
               score={evalScore}
@@ -547,7 +593,7 @@ export function EndgameConversionLab() {
           </div>
         )}
 
-        <div className="mt-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2">
+        <div className="mt-2 hidden w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2 lg:flex">
           {activeModule.mode === "guided" ? (
             <button
               type="button"
@@ -571,10 +617,23 @@ export function EndgameConversionLab() {
         </div>
       </section>
 
-      {/* Right Column: Technique & Move Log */}
-      <aside className="order-3 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 lg:order-none">
-        <div className="shrink-0">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+      {/* Right Column: Technique & Move Log (collapsible on <md, docked beside board on md+) */}
+      <aside className="order-3 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 sm:p-3.5 md:order-2 lg:order-none">
+        <button
+          type="button"
+          aria-expanded={techniqueOpen}
+          onClick={() => setTechniqueOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 text-left md:hidden"
+        >
+          <span className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+            Conversion Technique
+          </span>
+          <span className="text-[11px] font-semibold text-[#CBD5E1]">
+            {techniqueOpen ? "Hide ▴" : "Show ▾"}
+          </span>
+        </button>
+        <div className={`${techniqueOpen ? "mt-2 block" : "hidden"} shrink-0 md:mt-0 md:block`}>
+          <h2 className="hidden text-xs font-bold uppercase tracking-wider text-[#FBBF24] md:block">
             Conversion Technique
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-[#E2E8F0]">
@@ -588,7 +647,7 @@ export function EndgameConversionLab() {
           </div>
         </div>
 
-        <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5">
+        <div className={`${techniqueOpen ? "mt-2.5 flex" : "hidden"} min-h-0 flex-1 flex-col overflow-y-auto pr-0.5 md:mt-3 md:flex`}>
           {coachMsg ? (
             <div
               data-testid="endgame-coach-msg"

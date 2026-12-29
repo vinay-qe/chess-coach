@@ -2495,7 +2495,7 @@ function StudioContent({
       <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:py-2">
         <div
           data-testid="studio-standalone-toolbar"
-          className="mb-2 flex flex-wrap items-center justify-between gap-2 sm:mb-5 sm:gap-3 xl:hidden"
+          className="hidden"
         >
           <div>
             <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
@@ -2822,12 +2822,12 @@ function StudioContent({
 
         <div
           data-testid="studio-workspace-grid"
-          className="grid items-start gap-4 min-[712px]:grid-cols-2 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(480px,1.35fr)_minmax(290px,0.95fr)_308px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
+          className="grid items-start gap-3 md:grid-cols-[minmax(0,1.25fr)_minmax(270px,1fr)] md:grid-rows-[auto_1fr] xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(480px,1.35fr)_minmax(290px,0.95fr)_308px] xl:grid-rows-1 xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
         >
           {/* Column 1: Interactive Chessground Stage */}
           <section
             data-testid="studio-board-section"
-            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 min-[712px]:row-span-2 xl:col-span-1 xl:row-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
+            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 md:col-start-1 md:row-span-2 xl:col-span-1 xl:row-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
           >
             {/* Mobile (<640px): single compact collapsible Stockfish 19 + Practice vs. Bot bar */}
             <div
@@ -3109,7 +3109,7 @@ function StudioContent({
               <div
                 data-testid="studio-board-grid"
                 style={{ "--board-chrome": "13rem" } as CSSProperties}
-                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 max-sm:max-w-[min(100%,calc(100dvh-16.5rem))] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 md:max-w-[min(100%,calc(100dvh-var(--board-chrome,13rem)+2.375rem))] xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
+                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 max-xl:max-w-[min(100%,calc(56dvh+2.25rem),556px)] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
               >
                 <EvalBar
                   score={activeEval}
@@ -3118,7 +3118,7 @@ function StudioContent({
                 />
                 <div
                   data-testid="studio-board-wrap"
-                  className="relative aspect-square w-full min-w-0 overflow-hidden"
+                  className="relative aspect-square w-full min-w-0 overflow-hidden max-xl:max-h-[min(56dvh,520px)]"
                 >
                   <ChessgroundBoard
                     fen={currentSnap.fen}
@@ -3280,7 +3280,7 @@ function StudioContent({
           {/* Column 2: Scoresheet & Direct Load FEN/PGN Footer */}
           <section
             data-testid="studio-scoresheet-section"
-            className={`flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 max-xl:order-3 ${mobileInspectorTab === "scoresheet" ? "" : "max-xl:hidden"} lg:max-h-[calc(100dvh-160px)] lg:overflow-hidden xl:col-span-1 xl:h-full xl:max-h-none xl:overflow-hidden xl:p-3`}
+            className={`flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-4 max-xl:order-3 md:col-start-2 md:row-start-2 xl:col-start-auto xl:row-start-auto ${mobileInspectorTab === "scoresheet" ? "" : "max-xl:hidden"} lg:max-h-[calc(100dvh-160px)] lg:overflow-hidden xl:col-span-1 xl:h-full xl:max-h-none xl:overflow-hidden xl:p-3`}
           >
             <div className="mb-2 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-[#0F172A] p-1">
               {(
@@ -4112,7 +4112,7 @@ function StudioContent({
           {/* Column 3: AI Coach Explanation + Stockfish 19 Top Lines + Opening */}
           <aside
             data-testid="studio-inspector-column"
-            className="flex min-h-0 min-w-0 flex-col gap-1.5 max-xl:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:pb-2"
+            className="flex min-h-0 min-w-0 flex-col gap-1.5 max-xl:order-2 md:col-start-2 md:row-start-1 xl:col-start-auto xl:row-start-auto xl:col-span-1 xl:h-full xl:overflow-y-auto xl:pb-2"
           >
             {/* Mobile/Tablet 3-Tab Inspector Switcher */}
             <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#334155] bg-[#0F172A] p-1 xl:hidden">

@@ -115,7 +115,7 @@ export function SegmentedControl<T extends string>({
 }) {
   return (
     <div
-      className={`inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-[#334155] bg-[#0F172A] p-1 ${className}`}
+      className={`no-scrollbar inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-xl border border-[#334155] bg-[#0F172A] p-1 ${className}`}
     >
       {options.map((opt) => {
         const isActive = opt.id === value;
@@ -124,7 +124,7 @@ export function SegmentedControl<T extends string>({
             key={opt.id}
             type="button"
             onClick={() => onChange(opt.id)}
-            className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+            className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
               isActive
                 ? accent === "gold"
                   ? "bg-[#F59E0B] text-[#0F172A] shadow-xs"

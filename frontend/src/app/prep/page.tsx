@@ -886,7 +886,7 @@ export default function OpponentPrepPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10.5px] font-semibold lg:grid-cols-4">
+              <div className="no-scrollbar flex flex-nowrap gap-0.5 overflow-x-auto rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10.5px] font-semibold">
                 {(
                   [
                     { id: "directory", label: "Name/ID" },
@@ -904,7 +904,7 @@ export default function OpponentPrepPage() {
                         setMode(opt.id);
                         setError(null);
                       }}
-                      className={`min-h-[30px] truncate rounded-md px-1 py-1 transition-colors ${
+                      className={`min-h-[30px] min-w-0 flex-1 shrink-0 whitespace-nowrap truncate rounded-md px-1.5 py-1 transition-colors ${
                         active
                           ? "bg-[#F59E0B] text-[#0F172A]"
                           : "text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -1209,12 +1209,12 @@ export default function OpponentPrepPage() {
           {/* Center Column: Opponent Dossier + Merged Fallback + White/Black Repertoire */}
           <div data-testid="prep-center-dossier" className={`min-w-0 ${report ? "max-lg:order-1" : ""}`}>
             {!report ? (
-              <VyuhamCard className="px-5 py-10 text-center">
-                <p className="text-base font-bold text-[#F8FAFC]">
+              <VyuhamCard className="px-4 py-4 text-center lg:px-5 lg:py-8">
+                <p className="text-sm font-bold text-[#F8FAFC] lg:text-base">
                   Ready to Scout Your Next Pairing
                 </p>
-                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
-                  Use the left panel to search by <strong>Player Name, CFC ID, or FIDE ID</strong> — or switch to <strong>Lichess</strong>, <strong>Chess.com</strong>, or <strong>OTB PGN</strong> to map their White &amp; Black repertoire.
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[#94A3B8]">
+                  Search by <strong>Name, CFC, or FIDE ID</strong> — or switch to <strong>Lichess</strong>, <strong>Chess.com</strong>, or <strong>OTB PGN</strong>.
                 </p>
               </VyuhamCard>
             ) : (
@@ -1588,7 +1588,7 @@ export default function OpponentPrepPage() {
           {/* Right Rail: Warm-Up / Sparring + Export + Hall Notes + Public Lookup Links */}
           <aside data-testid="prep-right-rail" className="min-w-0 space-y-3 max-lg:order-3">
             {!report ? (
-              <VyuhamCard className="p-3.5">
+              <VyuhamCard className="hidden p-3.5 lg:block">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                   Pre-Round Toolkit
                 </p>
