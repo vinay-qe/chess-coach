@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
   const oauthErrorDesc = searchParams.get("error_description");
   const code = searchParams.get("code");
   const next = sanitizeNextPath(searchParams.get("next"), "/dashboard");
+  const requestedRole = searchParams.get("role") === "coach" ? "coach" : null;
 
   if (oauthError) {
     const msg =
@@ -49,11 +50,25 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  const { data: exchangeData, error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
     return NextResponse.redirect(
       new URL(`/login?error=${encodeURIComponent(error.message)}`, origin),
     );
+  }
+
+  if (requestedRole === "coach" && exchangeData?.user) {
+    try {
+      await Promise.allSettled([
+        supabase.auth.updateUser({ data: { account_role: "coach" } }),
+        supabase.from("profiles").upsert(
+          { user_id: exchangeData.user.id, account_role: "coach" },
+          { onConflict: "user_id" },
+        ),
+      ]);
+    } catch {
+      // Non-blocking if profiles migration is not yet applied
+    }
   }
 
   response.cookies.set("vyuham_guest_demo", "", {

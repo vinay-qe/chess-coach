@@ -92,14 +92,23 @@ function parseTabParam(raw: string | null): SettingsTabId {
 
 function SettingsTabSync({
   onTabChange,
+  onInviteCoach,
 }: {
   onTabChange: (tab: SettingsTabId) => void;
+  onInviteCoach?: (invite: { name: string; email: string }) => void;
 }) {
   const sp = useSearchParams();
   const tab = parseTabParam(sp.get("tab"));
+  const inviteCoach = sp.get("inviteCoach")?.trim() ?? "";
+  const inviteEmail = sp.get("inviteEmail")?.trim() ?? "";
   useEffect(() => {
     onTabChange(tab);
   }, [onTabChange, tab]);
+  useEffect(() => {
+    if (onInviteCoach && (inviteCoach || inviteEmail)) {
+      onInviteCoach({ name: inviteCoach, email: inviteEmail });
+    }
+  }, [inviteCoach, inviteEmail, onInviteCoach]);
   return null;
 }
 
@@ -462,6 +471,7 @@ export default function SettingsPage() {
     };
     setAccountState(next);
     saveAccountSettings(next);
+    emitProfileUpdated();
     setCoachName("");
     setCoachEmail("");
     setNotice({
@@ -484,6 +494,7 @@ export default function SettingsPage() {
     };
     setAccountState(next);
     saveAccountSettings(next);
+    emitProfileUpdated();
   }
 
   function handleRemoveCoach(id: string) {
@@ -493,7 +504,21 @@ export default function SettingsPage() {
     };
     setAccountState(next);
     saveAccountSettings(next);
+    emitProfileUpdated();
   }
+
+  const handleInviteCoach = useCallback(
+    (invite: { name: string; email: string }) => {
+      if (invite.name) setCoachName(invite.name);
+      if (invite.email) setCoachEmail(invite.email);
+      setActiveTab("coach");
+      setNotice({
+        tone: "ok",
+        text: `Invite received from ${invite.name || invite.email}. Review the access scope below and click Grant Access to approve.`,
+      });
+    },
+    [],
+  );
 
   const activeTabMeta = useMemo(
     () => SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0],
@@ -510,7 +535,10 @@ export default function SettingsPage() {
       ]}
     >
       <Suspense fallback={null}>
-        <SettingsTabSync onTabChange={setActiveTab} />
+        <SettingsTabSync
+          onTabChange={setActiveTab}
+          onInviteCoach={handleInviteCoach}
+        />
       </Suspense>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
@@ -1098,7 +1126,11 @@ export default function SettingsPage() {
                                     : "bg-[#F59E0B]/15 text-[#FBBF24]"
                               }`}
                             >
-                              {coach.status}
+                              {coach.status === "approved"
+                                ? "Active"
+                                : coach.status === "revoked"
+                                  ? "Revoked"
+                                  : "Pending"}
                             </span>
                           </div>
                           <p className="mt-0.5 text-[11px] text-[#94A3B8]">

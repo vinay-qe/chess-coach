@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VYUHAM_NAV, isSubItemActive, resolveNavBreadcrumb } from "./navConfig.ts";
+import { COACH_NAV, VYUHAM_NAV, isSubItemActive, resolveNavBreadcrumb } from "./navConfig.ts";
 
 test("VYUHAM_NAV exposes 8 unique top-level routes including Learn and Games", () => {
   assert.equal(VYUHAM_NAV.length, 8);
@@ -140,3 +140,29 @@ test("resolveNavBreadcrumb maps /mistakes and /openings modes and views to exact
     ],
   );
 });
+
+test("COACH_NAV exposes 7 concise items without Settings and resolves Coach breadcrumbs", () => {
+  assert.deepEqual(
+    COACH_NAV.map((item) => item.shortLabel),
+    ["Dashboard", "Roster", "Mistakes", "Repertoires", "Prep", "Lessons", "Games"],
+  );
+  assert.equal(
+    COACH_NAV.some((item) => item.href.includes("/settings") || /settings/i.test(item.label)),
+    false,
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("coach-roster", "/coach", "tab=roster&filter=pending"),
+    [
+      { label: "Roster", href: "/coach?tab=roster" },
+      { label: "Pending & Revoked", href: "/coach?tab=roster&filter=pending" },
+    ],
+  );
+  assert.deepEqual(
+    resolveNavBreadcrumb("coach-mistakes", "/coach", "tab=mistakes&panel=assign"),
+    [
+      { label: "Mistakes", href: "/coach?tab=mistakes" },
+      { label: "Assign Custom Drill Queue", href: "/coach?tab=mistakes&panel=assign" },
+    ],
+  );
+});
+

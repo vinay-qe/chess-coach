@@ -17,6 +17,7 @@ test("isGuestAllowedPath allows local training & analysis routes", () => {
     "/prep",
     "/import",
     "/settings",
+    "/coach",
   ]) {
     assert.equal(isGuestAllowedPath(path), true, `Expected allowed: ${path}`);
   }

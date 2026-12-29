@@ -21,9 +21,29 @@ import {
   disableGuestDemoCookie,
   enableGuestDemoCookie,
 } from "@/lib/aow/byokStorage";
+import {
+  emitProfileUpdated,
+  getDefaultAccountSettings,
+  saveAccountSettings,
+  type UserAccountRole,
+} from "@/lib/settings/accountSettings";
 
 type Mode = "signin" | "signup" | "forgot";
 type Banner = { kind: "error" | "success" | "info"; text: string } | null;
+
+const COACH_TITLE_OPTIONS = [
+  "None",
+  "GM",
+  "IM",
+  "FM",
+  "CM",
+  "WGM",
+  "WIM",
+  "WFM",
+  "NM",
+  "FIDE Trainer",
+  "Club Coach",
+] as const;
 
 function strength(pw: string): { level: 0 | 1 | 2 | 3; label: string } {
   if (pw.length === 0) return { level: 0, label: "8+ characters" };
@@ -60,6 +80,9 @@ export default function LoginPage() {
   const isClient = useIsClient();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("signin");
+  const [signupRole, setSignupRole] = useState<UserAccountRole>("player");
+  const [coachAcademy, setCoachAcademy] = useState("");
+  const [coachTitle, setCoachTitle] = useState<string>("None");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -112,6 +135,8 @@ export default function LoginPage() {
     const lichessSignin = params.get("lichess_signin");
     const lichessError = params.get("lichess_error");
     const oauthError = params.get("error");
+    const requestedMode = params.get("mode");
+    const requestedRole = params.get("role");
 
     let nextBanner: Banner = null;
     if (lichessError) {
@@ -124,12 +149,15 @@ export default function LoginPage() {
         text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, configure your server-side auth secret in Vercel—or sign in with email first, then link Lichess from the top bar.`,
       };
     }
-    if (!nextBanner) {
-      return () => {
-        active = false;
-      };
-    }
-    const id = window.setTimeout(() => setBanner(nextBanner), 0);
+    const id = window.setTimeout(() => {
+      if (requestedRole === "coach") {
+        setSignupRole("coach");
+        setMode("signup");
+      } else if (requestedMode === "signup") {
+        setMode("signup");
+      }
+      if (nextBanner) setBanner(nextBanner);
+    }, 0);
     return () => {
       active = false;
       window.clearTimeout(id);
@@ -138,6 +166,7 @@ export default function LoginPage() {
 
   const isSignUp = mode === "signup";
   const isForgot = mode === "forgot";
+  const isCoachSignup = isSignUp && signupRole === "coach";
   const str = strength(password);
 
   function switchMode(next: Mode) {
@@ -150,9 +179,13 @@ export default function LoginPage() {
   async function signInWithGoogle() {
     setBanner(null);
     disableGuestDemoCookie();
+    const redirectTo =
+      isSignUp && signupRole === "coach"
+        ? `${window.location.origin}/auth/callback?next=/coach&role=coach`
+        : `${window.location.origin}/auth/callback`;
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo },
     });
     if (error) {
       setBanner({
@@ -220,7 +253,9 @@ export default function LoginPage() {
         ? countryCode
         : undefined;
     const shouldSeedOtb =
-      isSignUp && (Boolean(isoCountry) || Boolean(cleanFedId) || validRating !== null);
+      isSignUp &&
+      signupRole === "player" &&
+      (Boolean(isoCountry) || Boolean(cleanFedId) || validRating !== null);
     const signupOtb: OtbRatingConfig | undefined = shouldSeedOtb
       ? {
           federation: fedMeta.primaryFederation,
@@ -242,12 +277,17 @@ export default function LoginPage() {
       : undefined;
 
     const fedIdKey = `${fedMeta.primaryFederation.toLowerCase()}_id`;
+    const cleanAcademy = coachAcademy.trim();
+    const cleanTitle = coachTitle !== "None" ? coachTitle : "";
     const signupData: Record<string, unknown> = {
       display_name: displayName.trim(),
+      account_role: signupRole,
       ...(isoCountry ? { country_code: isoCountry } : {}),
       primary_federation: fedMeta.primaryFederation,
-      ...(cleanFedId ? { [fedIdKey]: cleanFedId } : {}),
+      ...(signupRole === "player" && cleanFedId ? { [fedIdKey]: cleanFedId } : {}),
       ...(signupOtb ? { otb_config: signupOtb } : {}),
+      ...(signupRole === "coach" && cleanAcademy ? { coach_academy: cleanAcademy } : {}),
+      ...(signupRole === "coach" && cleanTitle ? { coach_title: cleanTitle } : {}),
     };
 
     const { data, error } = isSignUp
@@ -260,12 +300,20 @@ export default function LoginPage() {
     setBusy(false);
 
     if (error) return setBanner({ kind: "error", text: error.message });
-    if (isSignUp && signupOtb) {
-      saveOtbConfig(signupOtb);
+    if (isSignUp) {
+      const defaults = getDefaultAccountSettings();
+      saveAccountSettings({ ...defaults, role: signupRole });
+      emitProfileUpdated();
+      if (signupOtb) saveOtbConfig(signupOtb);
     }
+    const resolvedRole: UserAccountRole = isSignUp
+      ? signupRole
+      : data.user?.user_metadata?.account_role === "coach"
+        ? "coach"
+        : "player";
     if (data.session) {
       disableGuestDemoCookie();
-      router.replace("/dashboard");
+      router.replace(resolvedRole === "coach" ? "/coach" : "/dashboard");
       router.refresh();
     } else {
       setBanner({
@@ -359,14 +407,22 @@ export default function LoginPage() {
 
           <div className="mb-6">
             <h1 className="text-2xl font-bold tracking-tight">
-              {isForgot ? "Reset your password" : isSignUp ? "Sign up" : "Sign in"}
+              {isForgot
+                ? "Reset your password"
+                : isCoachSignup
+                  ? "Create Coach Account"
+                  : isSignUp
+                    ? "Sign up"
+                    : "Sign in"}
             </h1>
             <p className="mt-1 text-sm text-stone-500">
               {isForgot
                 ? "Enter your email and we'll send you a link to choose a new password."
-                : isSignUp
-                  ? "Start turning your games into training."
-                  : "Pick up your training where you left off."}
+                : isCoachSignup
+                  ? "Manage your student roster, consent-gated analytics, and custom drill queues."
+                  : isSignUp
+                    ? "Start turning your games into training."
+                    : "Pick up your training where you left off."}
             </p>
           </div>
 
@@ -417,90 +473,208 @@ export default function LoginPage() {
             {isSignUp && (
               <>
                 <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-stone-600">
+                    Account Type
+                  </span>
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account role">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={signupRole === "player"}
+                      data-testid="signup-role-player"
+                      onClick={() => setSignupRole("player")}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        signupRole === "player"
+                          ? "border-royal bg-indigo-50/70 text-midnight ring-2 ring-royal/15"
+                          : "border-stone-200 bg-white text-stone-600 hover:border-stone-300"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">Player</span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-stone-500">
+                        Personal training &amp; OTB ledger
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={signupRole === "coach"}
+                      data-testid="signup-role-coach"
+                      onClick={() => setSignupRole("coach")}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        signupRole === "coach"
+                          ? "border-amber-500 bg-amber-50/80 text-midnight ring-2 ring-amber-500/20"
+                          : "border-stone-200 bg-white text-stone-600 hover:border-stone-300"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">Coach</span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-stone-500">
+                        Student roster, consent analytics &amp; drills
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
                   <label htmlFor="display-name" className="block text-sm font-medium text-stone-700">
-                    Display name <span className="font-normal text-stone-400">(optional)</span>
+                    {isCoachSignup ? "Coach / Display name" : "Display name"}{" "}
+                    <span className="font-normal text-stone-400">(optional)</span>
                   </label>
                   <input
                     id="display-name"
                     type="text"
                     autoComplete="nickname"
-                    placeholder="Display name"
+                    placeholder={isCoachSignup ? "e.g. IM Arjun Rao" : "Display name"}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     className={inputClass}
                   />
                 </div>
 
-                <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50/80 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-                      Tournament Profile
-                    </span>
-                    <span
-                      data-testid="signup-fed-hint"
-                      className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
-                    >
-                      {fedMeta.domesticFederation
-                        ? `${countryCode} → ${fedMeta.domesticFederation} + FIDE`
-                        : "Global → FIDE"}
-                    </span>
-                  </div>
+                {isCoachSignup ? (
+                  <div
+                    data-testid="signup-coach-profile"
+                    className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/50 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-amber-950">
+                        Coaching Profile
+                      </span>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                        Consent-Gated
+                      </span>
+                    </div>
 
-                  <div className="space-y-1">
-                    <label htmlFor="signup-country" className="block text-xs font-medium text-stone-700">
-                      Country / Federation
-                    </label>
-                    <select
-                      id="signup-country"
-                      value={
-                        COUNTRY_OPTIONS.some((o) => o.code === countryCode)
-                          ? countryCode
-                          : "INTL"
-                      }
-                      onChange={(e) => setManualCountry(e.target.value)}
-                      className={inputClass}
-                    >
-                      {COUNTRY_OPTIONS.map((opt) => (
-                        <option key={opt.code} value={opt.code}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label htmlFor="signup-fed-id" className="block text-xs font-medium text-stone-700">
-                        {fedMeta.primaryFederation} ID{" "}
-                        <span className="font-normal text-stone-400">(opt.)</span>
+                      <label htmlFor="signup-coach-academy" className="block text-xs font-medium text-stone-700">
+                        Academy / Club <span className="font-normal text-stone-400">(opt.)</span>
                       </label>
                       <input
-                        id="signup-fed-id"
+                        id="signup-coach-academy"
                         type="text"
-                        placeholder={fedMeta.idPlaceholder}
-                        value={fedId}
-                        onChange={(e) => setFedId(e.target.value)}
+                        placeholder="e.g. Maple Leaf Chess Academy"
+                        value={coachAcademy}
+                        onChange={(e) => setCoachAcademy(e.target.value)}
                         className={inputClass}
                       />
                     </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label htmlFor="signup-coach-title" className="block text-xs font-medium text-stone-700">
+                          Title / Credential
+                        </label>
+                        <select
+                          id="signup-coach-title"
+                          value={coachTitle}
+                          onChange={(e) => setCoachTitle(e.target.value)}
+                          className={inputClass}
+                        >
+                          {COACH_TITLE_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="signup-country" className="block text-xs font-medium text-stone-700">
+                          Country / Fed
+                        </label>
+                        <select
+                          id="signup-country"
+                          value={
+                            COUNTRY_OPTIONS.some((o) => o.code === countryCode)
+                              ? countryCode
+                              : "INTL"
+                          }
+                          onChange={(e) => setManualCountry(e.target.value)}
+                          className={inputClass}
+                        >
+                          {COUNTRY_OPTIONS.map((opt) => (
+                            <option key={opt.code} value={opt.code}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] leading-snug text-stone-600">
+                      Students own their data. Games, Mistake Queues, and Blunder DNA only unlock after a student approves your invite in Coach Access &amp; Consent.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50/80 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                        Tournament Profile
+                      </span>
+                      <span
+                        data-testid="signup-fed-hint"
+                        className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                      >
+                        {fedMeta.domesticFederation
+                          ? `${countryCode} → ${fedMeta.domesticFederation} + FIDE`
+                          : "Global → FIDE"}
+                      </span>
+                    </div>
+
                     <div className="space-y-1">
-                      <label htmlFor="signup-fed-rating" className="block text-xs font-medium text-stone-700">
-                        {fedMeta.primaryFederation} Rating{" "}
-                        <span className="font-normal text-stone-400">(opt.)</span>
+                      <label htmlFor="signup-country" className="block text-xs font-medium text-stone-700">
+                        Country / Federation
                       </label>
-                      <input
-                        id="signup-fed-rating"
-                        type="number"
-                        min={100}
-                        max={3500}
-                        placeholder="e.g. 1650"
-                        value={fedRating}
-                        onChange={(e) => setFedRating(e.target.value)}
+                      <select
+                        id="signup-country"
+                        value={
+                          COUNTRY_OPTIONS.some((o) => o.code === countryCode)
+                            ? countryCode
+                            : "INTL"
+                        }
+                        onChange={(e) => setManualCountry(e.target.value)}
                         className={inputClass}
-                      />
+                      >
+                        {COUNTRY_OPTIONS.map((opt) => (
+                          <option key={opt.code} value={opt.code}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label htmlFor="signup-fed-id" className="block text-xs font-medium text-stone-700">
+                          {fedMeta.primaryFederation} ID{" "}
+                          <span className="font-normal text-stone-400">(opt.)</span>
+                        </label>
+                        <input
+                          id="signup-fed-id"
+                          type="text"
+                          placeholder={fedMeta.idPlaceholder}
+                          value={fedId}
+                          onChange={(e) => setFedId(e.target.value)}
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="signup-fed-rating" className="block text-xs font-medium text-stone-700">
+                          {fedMeta.primaryFederation} Rating{" "}
+                          <span className="font-normal text-stone-400">(opt.)</span>
+                        </label>
+                        <input
+                          id="signup-fed-rating"
+                          type="number"
+                          min={100}
+                          max={3500}
+                          placeholder="e.g. 1650"
+                          value={fedRating}
+                          onChange={(e) => setFedRating(e.target.value)}
+                          className={inputClass}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </>
             )}
 
@@ -574,6 +748,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={busy}
+              data-testid="auth-submit-btn"
               className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-royal/25 transition-all hover:bg-royal-hover focus:outline-none focus:ring-4 focus:ring-royal/25 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {busy && (
@@ -584,9 +759,11 @@ export default function LoginPage() {
               )}
               {isForgot
                 ? busy ? "Sending…" : "Send reset link"
-                : isSignUp
-                  ? busy ? "Signing up…" : "Sign up"
-                  : busy ? "Signing in…" : "Sign in"}
+                : isCoachSignup
+                  ? busy ? "Creating account…" : "Create Coach Account"
+                  : isSignUp
+                    ? busy ? "Signing up…" : "Sign up"
+                    : busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
 

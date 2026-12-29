@@ -5,6 +5,7 @@ export const GUEST_ALLOWED_PREFIXES = [
   "/prep",
   "/import",
   "/settings",
+  "/coach",
 ] as const;
 
 export const GUEST_LOCKED_SECTIONS: Record<

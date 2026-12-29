@@ -14,6 +14,7 @@ import { mountVyuhamSiteActionsBridge } from "@/lib/aow/siteActionsBridge";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { InstallPwaBanner } from "@/components/ui/InstallPwaBanner";
 import {
+  COACH_NAV,
   VYUHAM_NAV,
   type BreadcrumbSegment,
   type NavSection,
@@ -52,7 +53,10 @@ import {
 } from "@/lib/training/cloudSync";
 import {
   PROFILE_UPDATED_EVENT,
+  emitProfileUpdated,
   loadAccountSettings,
+  saveAccountSettings,
+  type UserAccountRole,
 } from "@/lib/settings/accountSettings";
 import {
   resolvePlayerEstimatedRating,
@@ -80,8 +84,12 @@ interface AppShellProps {
   section: NavSection;
   breadcrumb: string;
   subBreadcrumb?: string;
-  /** Optional multi-segment breadcrumb derived from VYUHAM_NAV + query params. */
+  /** Optional multi-segment breadcrumb derived from VYUHAM_NAV / COACH_NAV + query params. */
   breadcrumbSegments?: BreadcrumbSegment[];
+  /** Explicit shell role mode; defaults from pathname (/coach) or persisted accountSettings.role. */
+  mode?: UserAccountRole;
+  /** Unified Coach context bar rendered inside the top header bar (student selector, toggle, metrics, export). */
+  coachContextBar?: ReactNode;
   /** "dark" renders the Wireframe Executive Slate canvas; "alabaster" preserves legacy light pages awaiting Phase 2. */
   surface?: "dark" | "alabaster";
   children: ReactNode;
@@ -161,12 +169,15 @@ export function AppShell({
   breadcrumb,
   subBreadcrumb,
   breadcrumbSegments,
+  mode,
+  coachContextBar,
   surface = "dark",
   children,
 }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const isClient = useIsClient();
+  const [roleOverride, setRoleOverride] = useState<UserAccountRole | undefined>(undefined);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [navPendingPath, setNavPendingPath] = useState<string | null>(null);
@@ -473,6 +484,8 @@ export function AppShell({
         setUserIdOverride(user.id);
         setEmailOverride(user.email ?? null);
         const md = user.user_metadata ?? {};
+        const metadataRole: UserAccountRole =
+          md.account_role === "coach" ? "coach" : "player";
         let resolvedName =
           (typeof md.display_name === "string" && md.display_name.trim()) ||
           (user.email ? user.email.split("@")[0] : "");
@@ -501,6 +514,14 @@ export function AppShell({
         if (Array.isArray(profileRow?.chesscom_handles) && profileRow.chesscom_handles[0]) {
           resolvedChesscom = profileRow.chesscom_handles[0];
         }
+
+        if (metadataRole === "coach") {
+          const currentSettings = loadAccountSettings();
+          if (currentSettings.role !== "coach") {
+            saveAccountSettings({ ...currentSettings, role: "coach" });
+          }
+        }
+        setRoleOverride(metadataRole);
 
         cachedChesscomHandle = resolvedChesscom;
         cachedProfileCheckedAt = Date.now();
@@ -609,6 +630,7 @@ export function AppShell({
         setDisplayNameOverride(updated.displayName);
         setHandleOverride(updated.lichessHandle);
       }
+      setRoleOverride(loadAccountSettings().role);
       const latestSync = loadCachedLichessSync();
       if (latestSync) setSyncDataOverride(latestSync);
       setLocalTick((t) => t + 1);
@@ -790,7 +812,75 @@ export function AppShell({
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
       </svg>
     ),
+    "coach-dashboard": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
+      </svg>
+    ),
+    "coach-roster": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1m18 0v-1a3.5 3.5 0 0 0-2.5-3.35M15 7a3.5 3.5 0 1 1 0 7m-6-3a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />
+      </svg>
+    ),
+    "coach-mistakes": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      </svg>
+    ),
+    "coach-repertoires": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
+      </svg>
+    ),
+    "coach-prep": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="4" />
+        <path strokeLinecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3" />
+      </svg>
+    ),
+    "coach-lessons": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+      </svg>
+    ),
+    "coach-games": (
+      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z" />
+      </svg>
+    ),
   };
+
+  const accountRole: UserAccountRole = useMemo(() => {
+    void localTick;
+    if (roleOverride) return roleOverride;
+    if (!isClient) return "player";
+    return loadAccountSettings().role;
+  }, [isClient, localTick, roleOverride]);
+
+  const isCoachMode =
+    mode === "coach" ||
+    (mode === undefined && (Boolean(pathname?.startsWith("/coach")) || accountRole === "coach"));
+
+  const handleSwitchRole = useCallback(
+    (nextRole: UserAccountRole) => {
+      const current = loadAccountSettings();
+      saveAccountSettings({ ...current, role: nextRole });
+      setRoleOverride(nextRole);
+      emitProfileUpdated();
+      setProfileMenuOpen(false);
+      setMobileDrawerOpen(false);
+      if (nextRole === "coach") {
+        router.push(isGuestMode ? "/coach?demo=1" : "/coach");
+      } else {
+        router.push(isGuestMode ? "/studio?demo=1" : "/dashboard");
+      }
+    },
+    [isGuestMode, router],
+  );
 
   const showGate0Nav = useMemo(() => {
     void localTick;
@@ -805,6 +895,7 @@ export function AppShell({
     });
   }, [isClient, isGuestMode, localTick, syncData]);
 
+  const activeNavConfig = isCoachMode ? COACH_NAV : VYUHAM_NAV;
   const navItems: {
     id: NavSection;
     href: string;
@@ -814,7 +905,7 @@ export function AppShell({
     children?: readonly NavSubItem[];
     mobileBottomSlot?: "left" | "right";
     icon: ReactNode;
-  }[] = VYUHAM_NAV.map((item) => ({
+  }[] = activeNavConfig.map((item) => ({
     ...item,
     children: item.children?.filter((sub) => showGate0Nav || sub.id !== "learn-gate0"),
     badge:
@@ -830,13 +921,15 @@ export function AppShell({
 
   return (
     <div
+      data-shell-mode={isCoachMode ? "coach" : "player"}
       className={`flex min-h-dvh flex-col md:flex-row ${
         isDark
           ? "vyuham-canvas text-[#F8FAFC]"
           : "bg-[#F8FAFC] text-[#0F172A]"
       }`}
     >
-      {/* Tablet (72px Rail) & Desktop (240px Collapsible) Left Sidebar — Executive Midnight Slate (#0B1222) */}
+      {/* Tablet (72px Rail) & Desktop Left Sidebar — Player Mode only; Coach Mode uses full-width top navigation */}
+      {!isCoachMode && (
       <aside
         className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex xl:hidden md:flex-col md:justify-between md:border-r md:border-[#1E293B] md:bg-[#0B1222] md:py-5 md:text-[#94A3B8] md:transition-[width] md:duration-200 ${
           sidebarCollapsed
@@ -1048,10 +1141,13 @@ export function AppShell({
           </div>
         </div>
       </aside>
+      )}
 
       {/* Main Column with Sticky Top Bar & Safe-Area Bottom Clearance (TC-UX-03) */}
       <div
-        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip transition-[padding] duration-200 md:pb-0 ${
+          isCoachMode ? "md:pl-0" : "md:pl-[72px] xl:pl-0"
+        }`}
       >
         <header
           className={`sticky top-0 z-40 overflow-visible border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
@@ -1073,7 +1169,7 @@ export function AppShell({
             {/* Left: Mobile Brand + Breadcrumbs */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
               <Link
-                href={isGuestMode ? "/studio" : "/dashboard"}
+                href={isCoachMode ? (isGuestMode ? "/coach?demo=1" : "/coach") : isGuestMode ? "/studio" : "/dashboard"}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] md:hidden"
                 aria-label="Vyuham Chess Home"
               >
@@ -1081,8 +1177,10 @@ export function AppShell({
               </Link>
 
               <Link
-                href={isGuestMode ? "/studio" : "/dashboard"}
-                className="hidden shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] xl:flex 2xl:gap-2.5"
+                href={isCoachMode ? (isGuestMode ? "/coach?demo=1" : "/coach") : isGuestMode ? "/studio" : "/dashboard"}
+                className={`shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:gap-2.5 ${
+                  isCoachMode ? "hidden md:flex" : "hidden xl:flex"
+                }`}
                 title="Vyuham Chess — Structured Chess Mastery"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#F59E0B]/30 bg-[#1E293B] 2xl:h-9 2xl:w-9">
@@ -1101,6 +1199,7 @@ export function AppShell({
               >
                 <DesktopNavMenu
                   section={section}
+                  items={activeNavConfig}
                   mistakeCount={mistakeCount}
                   isGuestMode={isGuestMode}
                   showGate0Nav={showGate0Nav}
@@ -1448,16 +1547,42 @@ export function AppShell({
                 </button>
               )}
 
-              {/* Primary Tournament Gold CTA (#0F172A text on #F59E0B — 8.31:1 AAA) */}
-              <button
-                id="import-scan-cta-btn"
-                type="button"
-                onClick={() => setImportModalOpen(true)}
-                className="hidden min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] max-lg:min-h-[44px] md:inline-flex px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
-              >
-                <span className="2xl:hidden">+ Import OTB</span>
-                <span className="hidden 2xl:inline">+ Import / Scan OTB</span>
-              </button>
+              {/* Role Toggle Pill (Coach Mode badge or quick switch for Coach accounts) */}
+              {isCoachMode ? (
+                <button
+                  type="button"
+                  data-testid="coach-role-pill"
+                  onClick={() => handleSwitchRole("player")}
+                  title="Coach Mode active — click to switch to Player Mode"
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/50 bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] max-lg:min-h-[44px]"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                  <span>Coach</span>
+                </button>
+              ) : accountRole === "coach" ? (
+                <button
+                  type="button"
+                  data-testid="coach-role-pill"
+                  onClick={() => handleSwitchRole("coach")}
+                  title="Switch to Coach View"
+                  className="hidden min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/15 md:inline-flex"
+                >
+                  <span>Coach View</span>
+                </button>
+              ) : null}
+
+              {/* Primary Tournament Gold CTA (#0F172A text on #F59E0B — 8.31:1 AAA) — Player Mode only */}
+              {!isCoachMode && (
+                <button
+                  id="import-scan-cta-btn"
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="hidden min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] max-lg:min-h-[44px] md:inline-flex px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
+                >
+                  <span className="2xl:hidden">+ Import OTB</span>
+                  <span className="hidden 2xl:inline">+ Import / Scan OTB</span>
+                </button>
+              )}
 
               {/* Compact User Avatar / Profile Dropdown Menu (Desktop & Tablet) */}
               <div ref={profileMenuRef} className="relative hidden md:inline-flex">
@@ -1483,7 +1608,7 @@ export function AppShell({
                       isGuestMode
                         ? "Guest Mode · Limited Access"
                         : resolvedUserLabel
-                          ? `${resolvedUserLabel} · Open Beta`
+                          ? `${resolvedUserLabel} · ${isCoachMode ? "Coach Mode" : "Open Beta"}`
                           : "Account menu"
                     }
                     className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:h-9 2xl:w-9 ${
@@ -1523,7 +1648,7 @@ export function AppShell({
                           {isGuestMode ? "Guest" : resolvedUserLabel || "Player"}
                         </span>
                         <span className="shrink-0 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                          {isGuestMode ? "Guest Mode" : "Open Beta"}
+                          {isCoachMode ? "Coach Mode" : isGuestMode ? "Guest Mode" : "Open Beta"}
                         </span>
                       </div>
                       {isGuestMode ? (
@@ -1543,6 +1668,18 @@ export function AppShell({
                       )}
                     </div>
                     <div className="my-1 border-t border-[#334155]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="profile-switch-role-btn"
+                      onClick={() => handleSwitchRole(isCoachMode ? "player" : "coach")}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#334155]"
+                    >
+                      <span className="truncate">
+                        {isCoachMode ? "Switch to Player Mode" : "Switch to Coach Mode"}
+                      </span>
+                      <span className="shrink-0 text-[10px]">⇄</span>
+                    </button>
                     <Link
                       href="/settings"
                       role="menuitem"
@@ -1624,7 +1761,7 @@ export function AppShell({
                 )}
               </div>
 
-              {/* Mobile Secondary Menu (Prep, Studies, Games, Sign Out) */}
+              {/* Mobile / Tablet Navigation Drawer Button (hidden at xl+ desktop top nav) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1633,7 +1770,9 @@ export function AppShell({
                   setMobileDrawerOpen((v) => !v);
                 }}
                 aria-label="More sections"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border md:hidden max-lg:h-11 max-lg:w-11 ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border max-lg:h-11 max-lg:w-11 ${
+                  isCoachMode ? "xl:hidden" : "md:hidden"
+                } ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#F8FAFC]"
                     : "border-slate-200 bg-white text-slate-600"
@@ -1710,62 +1849,73 @@ export function AppShell({
             </div>
           </div>
 
-          {/* Desktop breadcrumb row (>=1280px) — navigation context only */}
-          <nav
-            aria-label="Desktop breadcrumb"
-            data-testid="desktop-breadcrumb"
-            className={`hidden items-center gap-2 border-t px-8 py-2.5 text-sm xl:flex ${
-              isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
-            }`}
-          >
-            <Link href={isGuestMode ? "/studio" : "/dashboard"} className="shrink-0 text-[#94A3B8] hover:text-[#F8FAFC]">Training Hub</Link>
-            {breadcrumbSegments && breadcrumbSegments.length > 0 ? (
-              breadcrumbSegments.map((seg, idx) => {
-                const isLast = idx === breadcrumbSegments.length - 1;
-                return (
-                  <span key={`${seg.label}-${idx}`} className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 text-[#475569]" aria-hidden="true">/</span>
-                    {!isLast && seg.href ? (
-                      <Link
-                        href={seg.href}
-                        className="shrink-0 text-[#94A3B8] transition-colors hover:text-[#F8FAFC]"
-                      >
-                        {seg.label}
-                      </Link>
-                    ) : (
-                      <span
-                        className={`min-w-0 truncate ${
-                          isLast
-                            ? "font-semibold text-[#F8FAFC]"
-                            : "font-medium text-[#94A3B8]"
-                        }`}
-                      >
-                        {seg.label}
-                      </span>
-                    )}
-                  </span>
-                );
-              })
-            ) : (
-              <>
-                <span className="text-[#475569]" aria-hidden="true">/</span>
-                <span className="font-semibold text-[#F8FAFC]">{breadcrumb}</span>
-                {subBreadcrumb && (
-                  <>
-                    <span className="text-[#475569]" aria-hidden="true">/</span>
-                    <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
-                  </>
-                )}
-              </>
-            )}
-          </nav>
+          {coachContextBar ? (
+            <div
+              data-testid="coach-header-context-bar"
+              className="border-t border-[#1E293B] bg-[#0B1222]/85 px-3 py-2 sm:px-5 lg:px-6 2xl:px-8"
+            >
+              {coachContextBar}
+            </div>
+          ) : (
+            /* Desktop breadcrumb row (>=1280px) — navigation context only */
+            <nav
+              aria-label="Desktop breadcrumb"
+              data-testid="desktop-breadcrumb"
+              className={`hidden items-center gap-2 border-t px-8 py-2.5 text-sm xl:flex ${
+                isDark ? "border-[#1E293B] bg-[#0B1222]/60" : "border-slate-200 bg-slate-50/90"
+              }`}
+            >
+              <Link href={isCoachMode ? (isGuestMode ? "/coach?demo=1" : "/coach") : isGuestMode ? "/studio" : "/dashboard"} className="shrink-0 text-[#94A3B8] hover:text-[#F8FAFC]">
+                {isCoachMode ? "Coach Hub" : "Training Hub"}
+              </Link>
+              {breadcrumbSegments && breadcrumbSegments.length > 0 ? (
+                breadcrumbSegments.map((seg, idx) => {
+                  const isLast = idx === breadcrumbSegments.length - 1;
+                  return (
+                    <span key={`${seg.label}-${idx}`} className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-[#475569]" aria-hidden="true">/</span>
+                      {!isLast && seg.href ? (
+                        <Link
+                          href={seg.href}
+                          className="shrink-0 text-[#94A3B8] transition-colors hover:text-[#F8FAFC]"
+                        >
+                          {seg.label}
+                        </Link>
+                      ) : (
+                        <span
+                          className={`min-w-0 truncate ${
+                            isLast
+                              ? "font-semibold text-[#F8FAFC]"
+                              : "font-medium text-[#94A3B8]"
+                          }`}
+                        >
+                          {seg.label}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })
+              ) : (
+                <>
+                  <span className="text-[#475569]" aria-hidden="true">/</span>
+                  <span className="font-semibold text-[#F8FAFC]">{breadcrumb}</span>
+                  {subBreadcrumb && (
+                    <>
+                      <span className="text-[#475569]" aria-hidden="true">/</span>
+                      <span className="min-w-0 truncate text-xs font-medium text-[#94A3B8]">{subBreadcrumb}</span>
+                    </>
+                  )}
+                </>
+              )}
+            </nav>
+          )}
         </header>
 
         <InstallPwaBanner />
 
         <div
           className={`flex-1${
-            /^\/(games|studies|openings|mistakes|learn|settings|studio)(\/|$)/.test(pathname ?? "")
+            /^\/(games|studies|openings|mistakes|learn|settings|studio|coach)(\/|$)/.test(pathname ?? "")
               ? " touch-targets"
               : ""
           }`}
@@ -1863,7 +2013,7 @@ export function AppShell({
       {mobileDrawerOpen && (
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden"
+            className={`fixed inset-0 z-40 bg-black/60 backdrop-blur-xs ${isCoachMode ? "xl:hidden" : "md:hidden"}`}
             aria-hidden="true"
             onClick={() => setMobileDrawerOpen(false)}
           />
@@ -1872,7 +2022,7 @@ export function AppShell({
             aria-modal="true"
             aria-label="Mobile navigation drawer"
             data-testid="mobile-nav-drawer"
-            className="fixed inset-y-0 right-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[#334155] bg-[#0F172A] p-3 text-[#F8FAFC] shadow-2xl md:hidden"
+            className={`fixed inset-y-0 right-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[#334155] bg-[#0F172A] p-3 text-[#F8FAFC] shadow-2xl ${isCoachMode ? "xl:hidden" : "md:hidden"}`}
           >
             <div className="mb-2 flex items-center justify-between border-b border-[#1E293B] pb-2.5">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#FBBF24]">

@@ -14,6 +14,7 @@ import { isGuestAllowedHref } from "@/lib/auth/guestAccess";
 interface DesktopNavMenuProps {
   section: NavSection;
   mistakeCount: number;
+  items?: readonly NavItem[];
   onCrossRouteNavigate?: (targetHref: string) => void;
   isGuestMode?: boolean;
   showGate0Nav?: boolean;
@@ -46,6 +47,7 @@ function LockIcon({ className = "h-3 w-3 shrink-0" }: { className?: string }) {
 export function DesktopNavMenu({
   section,
   mistakeCount,
+  items = VYUHAM_NAV,
   onCrossRouteNavigate,
   isGuestMode = false,
   showGate0Nav = false,
@@ -109,7 +111,7 @@ export function DesktopNavMenu({
   // Eagerly warm every top-level & submenu route chunk during browser idle time
   useEffect(() => {
     const paths = new Set<string>();
-    for (const item of VYUHAM_NAV) {
+    for (const item of items) {
       const itemBase = basePath(item.href);
       if (itemBase !== pathname && (!isGuestMode || isGuestAllowedHref(itemBase))) {
         paths.add(itemBase);
@@ -134,7 +136,7 @@ export function DesktopNavMenu({
     }
     const timer = window.setTimeout(run, 250);
     return () => window.clearTimeout(timer);
-  }, [getVisibleChildren, isGuestMode, pathname, prefetchHref]);
+  }, [getVisibleChildren, isGuestMode, items, pathname, prefetchHref]);
 
   const handleNavLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -316,7 +318,7 @@ export function DesktopNavMenu({
       aria-label="Primary navigation"
       className="ml-1.5 hidden shrink-0 items-center gap-0.5 xl:flex 2xl:ml-2 2xl:gap-1"
     >
-      {VYUHAM_NAV.map((item) => {
+      {items.map((item) => {
         const active = section === item.id;
         const visibleChildren = getVisibleChildren(item);
         const hasChildren = visibleChildren.length > 0;
