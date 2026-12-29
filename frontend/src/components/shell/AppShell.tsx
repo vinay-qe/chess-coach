@@ -48,6 +48,7 @@ import {
   isGuestAllowedHref,
 } from "@/lib/auth/guestAccess";
 import {
+  persistPlayerTrainingTelemetryToCloud,
   replayPendingCloudMutations,
   resetCloudSyncCooldown,
   syncUserCloudState,
@@ -602,13 +603,16 @@ export function AppShell({
 
         if (resolvedHandle) {
           const stale =
-            !cached ||
-            cached.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
-            Date.now() - new Date(cached.synced_at).getTime() > 15 * 60 * 1000;
+            !latestCachedSync ||
+            latestCachedSync.username.toLowerCase() !== resolvedHandle.toLowerCase() ||
+            Date.now() - new Date(latestCachedSync.synced_at).getTime() > 15 * 60 * 1000;
           if (stale && getLichessCooldownRemainingSec() === 0) {
             setSyncing(true);
             try {
               const fresh = await runLiveLichessSync(resolvedHandle);
+              void persistPlayerTrainingTelemetryToCloud(user, {
+                isCoach: authoritativeRole === "coach",
+              });
               if (active) {
                 setSyncDataOverride(fresh);
                 setSyncError(null);
@@ -771,6 +775,21 @@ export function AppShell({
       const fresh = await runLiveLichessSync(lichessHandle, { force: true });
       setSyncDataOverride(fresh);
       refreshMistakeBadge();
+      try {
+        const {
+          data: { user },
+        } = await createClient().auth.getUser();
+        if (user) {
+          const isCoachUser =
+            user.user_metadata?.account_role === "coach" ||
+            loadAccountSettings().role === "coach";
+          void persistPlayerTrainingTelemetryToCloud(user, {
+            isCoach: isCoachUser,
+          });
+        }
+      } catch {
+        // non-fatal
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Sync error";
       setSyncError(msg);

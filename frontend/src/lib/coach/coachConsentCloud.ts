@@ -6,12 +6,13 @@ import type {
   CoachConsentRecord,
   CoachConsentStatus,
 } from "@/lib/settings/accountSettings";
-import type {
-  CoachDrillAssignment,
-  CoachHeatmapScores,
-  CoachOpeningGateProgress,
-  CoachRosterStudent,
-  CoachSyncedGameRow,
+import {
+  deriveCoachHeatmapFromMistakes,
+  deriveCoachWeaknessesFromMistakes,
+  type CoachDrillAssignment,
+  type CoachOpeningGateProgress,
+  type CoachRosterStudent,
+  type CoachSyncedGameRow,
 } from "./coachWorkspace";
 
 const UUID_RE =
@@ -165,40 +166,6 @@ export async function deletePlayerCoachConsentInCloud(
   }
 }
 
-function deriveHeatmapFromMistakes(
-  mistakes: Array<{
-    phase?: string | null;
-    tactical_motif?: string | null;
-    cognitive_mode?: string | null;
-    solved?: boolean | null;
-  }>,
-): CoachHeatmapScores | null {
-  if (mistakes.length === 0) return null;
-  const total = mistakes.length;
-  const countMatch = (predicate: (m: (typeof mistakes)[number]) => boolean) =>
-    Math.min(
-      100,
-      Math.round((mistakes.filter(predicate).length / total) * 100),
-    );
-  return {
-    openingBlunders: countMatch((m) => (m.phase ?? "").toLowerCase() === "opening"),
-    middlegamePins: countMatch(
-      (m) =>
-        (m.phase ?? "").toLowerCase() === "middlegame" ||
-        (m.tactical_motif ?? "").toLowerCase().includes("pin"),
-    ),
-    endgameKingActivity: countMatch(
-      (m) => (m.phase ?? "").toLowerCase() === "endgame",
-    ),
-    calculationCutoffs: countMatch((m) =>
-      (m.cognitive_mode ?? "").toLowerCase().includes("cutoff"),
-    ),
-    timePressure: countMatch((m) =>
-      (m.cognitive_mode ?? "").toLowerCase().includes("time"),
-    ),
-  };
-}
-
 export async function fetchCoachRosterFromCloud(
   coachUserId: string,
   coachEmail?: string | null,
@@ -231,7 +198,7 @@ export async function fetchCoachRosterFromCloud(
             ? "revoked"
             : "pending";
       const scope = raw.scope === "games_only" ? "games_only" : "full";
-      const studentName = raw.student_display_name?.trim() || "Student";
+      let studentName = raw.student_display_name?.trim() || "Student";
 
       if (normalizedStatus !== "active") {
         students.push({
@@ -252,6 +219,19 @@ export async function fetchCoachRosterFromCloud(
         continue;
       }
 
+      try {
+        const { data: profileData } = await supabase
+          .from("profiles")
+          .select("display_name, primary_federation, target_rating, cfc_id, fide_id, lichess_handles")
+          .eq("user_id", raw.student_user_id)
+          .maybeSingle();
+        if (profileData?.display_name && String(profileData.display_name).trim()) {
+          studentName = String(profileData.display_name).trim();
+        }
+      } catch {
+        // Non-fatal if profiles_coach_select_consented RLS policy hasn't been applied yet
+      }
+
       const { data: gameRows } = await supabase
         .from("games")
         .select(
@@ -261,7 +241,9 @@ export async function fetchCoachRosterFromCloud(
         .order("played_at", { ascending: false })
         .limit(50);
 
-      const games = Array.isArray(gameRows) ? gameRows : [];
+      const games = (Array.isArray(gameRows) ? gameRows : []).filter(
+        (g) => String(g.black_player ?? "") !== "Training Queue",
+      );
       const otbGamesCount = games.filter(
         (g) => g.source === "otb_ocr" || g.source === "pgn_import",
       ).length;
@@ -383,8 +365,8 @@ export async function fetchCoachRosterFromCloud(
                 streakDays: 0,
               }
             : null,
-        heatmap: deriveHeatmapFromMistakes(mistakes),
-        weaknesses: [],
+        heatmap: deriveCoachHeatmapFromMistakes(mistakes),
+        weaknesses: deriveCoachWeaknessesFromMistakes(mistakes),
         mistakeQueueSummary: {
           totalDue: dueMistakes.length,
           blunders,

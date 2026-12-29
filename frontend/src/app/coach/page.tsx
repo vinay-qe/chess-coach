@@ -671,6 +671,9 @@ export default function CoachPage() {
               <span className="rounded-lg border border-[#334155] bg-[#1E293B] px-2 py-1">
                 OTB Games <strong className="text-[#F8FAFC]">{selectedStudent.otbGamesCount}</strong>
               </span>
+              <span className="rounded-lg border border-[#334155] bg-[#1E293B] px-2 py-1">
+                Online Games <strong className="text-[#F8FAFC]">{selectedStudent.onlineGamesCount}</strong>
+              </span>
               {selectedStudent.ratings?.tpr !== null &&
                 selectedStudent.ratings?.tpr !== undefined && (
                   <span className="rounded-lg border border-[#334155] bg-[#1E293B] px-2 py-1">
@@ -1198,9 +1201,22 @@ export default function CoachPage() {
                       </div>
                     </section>
                   ) : (
-                    <section className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 text-xs text-[#94A3B8]">
-                      {selectedStudent?.hiddenReason ??
-                        "Select an active student with full consent to view compliance metrics."}
+                    <section className="flex h-full flex-col justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] p-4 shadow-2xs">
+                      <h2 className="text-sm font-bold text-[#F8FAFC]">
+                        Student Compliance &amp; Training Habit
+                      </h2>
+                      <p className="text-xs leading-relaxed text-[#94A3B8]">
+                        {selectedStudent?.hiddenReason
+                          ? selectedStudent.hiddenReason
+                          : selectedStudent &&
+                              selectedStudent.consentStatus === "active" &&
+                              !selectedStudent.dataHidden &&
+                              !selectedStudent.scopeRestricted
+                            ? selectedStudent.onlineGamesCount + selectedStudent.otbGamesCount > 0
+                              ? `${selectedStudent.name} has ${selectedStudent.onlineGamesCount + selectedStudent.otbGamesCount} synced games, with no mistake drills or opening gate completions logged yet.`
+                              : `${selectedStudent.name} has Active consent. Once ${selectedStudent.name} signs in and syncs games or drills, their compliance and heatmap telemetry will appear here.`
+                            : "Select an active student with full consent to view compliance metrics."}
+                      </p>
                     </section>
                   )}
                 </div>

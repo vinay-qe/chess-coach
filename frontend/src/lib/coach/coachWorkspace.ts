@@ -523,3 +523,142 @@ export function saveCoachAssignments(assignments: CoachDrillAssignment[]): void 
     // ignore storage quota errors
   }
 }
+
+export interface RawCoachMistakeRow {
+  severity?: string | null;
+  phase?: string | null;
+  tactical_motif?: string | null;
+  cognitive_mode?: string | null;
+  solved?: boolean | null;
+}
+
+export function deriveCoachHeatmapFromMistakes(
+  mistakes: RawCoachMistakeRow[],
+): CoachHeatmapScores | null {
+  if (mistakes.length === 0) return null;
+  const total = mistakes.length;
+  const pct = (predicate: (m: RawCoachMistakeRow) => boolean) =>
+    Math.min(100, Math.round((mistakes.filter(predicate).length / total) * 100));
+
+  return {
+    openingBlunders: pct(
+      (m) =>
+        (m.phase ?? "").toLowerCase() === "opening" ||
+        (m.tactical_motif ?? "").toLowerCase().includes("opening"),
+    ),
+    middlegamePins: pct(
+      (m) =>
+        (m.phase ?? "").toLowerCase() === "middlegame" ||
+        (m.tactical_motif ?? "").toLowerCase().includes("pin") ||
+        (m.tactical_motif ?? "").toLowerCase().includes("tactic"),
+    ),
+    endgameKingActivity: pct((m) => (m.phase ?? "").toLowerCase() === "endgame"),
+    calculationCutoffs: pct((m) => {
+      const cm = (m.cognitive_mode ?? "").toLowerCase();
+      return (
+        cm.includes("cutoff") ||
+        cm.includes("hope") ||
+        cm.includes("calculation") ||
+        (m.severity ?? "").toLowerCase() === "blunder"
+      );
+    }),
+    timePressure: pct((m) => {
+      const cm = (m.cognitive_mode ?? "").toLowerCase();
+      return cm.includes("time") || cm.includes("drift") || cm.includes("passive");
+    }),
+  };
+}
+
+export function deriveCoachWeaknessesFromMistakes(
+  mistakes: RawCoachMistakeRow[],
+): CoachStudentWeakness[] {
+  if (mistakes.length === 0) return [];
+  const total = mistakes.length;
+
+  const buckets = new Map<
+    string,
+    { title: string; count: number; description: string }
+  >();
+  const bump = (key: string, title: string, description: string) => {
+    const prev = buckets.get(key);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      buckets.set(key, { title, count: 1, description });
+    }
+  };
+
+  for (const m of mistakes) {
+    const cm = (m.cognitive_mode ?? "").trim();
+    const cmLower = cm.toLowerCase();
+    const motifLower = (m.tactical_motif ?? "").toLowerCase();
+    const phaseLower = (m.phase ?? "").toLowerCase();
+    const sevLower = (m.severity ?? "").toLowerCase();
+
+    if (cmLower.includes("hope")) {
+      bump(
+        "hope_chess",
+        "Hope Chess",
+        "Relies on opponent missing a refutation rather than forcing checks, captures, and threats.",
+      );
+    } else if (cmLower.includes("time")) {
+      bump(
+        "time_pressure",
+        "Time Pressure",
+        "Accuracy drops sharply under clock pressure; focus on faster candidate pruning.",
+      );
+    } else if (cmLower.includes("cutoff") || cmLower.includes("calculation")) {
+      bump(
+        "calculation_cutoffs",
+        "Calculation Cutoffs",
+        "Stops calculating tactical lines before checking the opponent's strongest reply.",
+      );
+    } else if (motifLower.includes("opening") || phaseLower === "opening") {
+      bump(
+        "opening_deviations",
+        "Opening Deviations",
+        "Early deviations or inaccuracies during the opening phase before middlegame plans stabilize.",
+      );
+    } else if (phaseLower === "endgame") {
+      bump(
+        "endgame_technique",
+        "Endgame Technique",
+        "Inaccuracies converting or defending simplified endgame positions.",
+      );
+    } else if (sevLower === "blunder") {
+      bump(
+        "hanging_material",
+        "Hanging Material / Blunders",
+        "High-cost tactical oversights or undefended pieces dropping material.",
+      );
+    } else if (phaseLower === "middlegame" || motifLower.includes("pin")) {
+      bump(
+        "middlegame_tactics",
+        "Middlegame Tactics",
+        "Missed tactical threats, pins, or deflection patterns during middlegame play.",
+      );
+    } else {
+      bump(
+        "general_inaccuracies",
+        "Positional & Tactical Slips",
+        "Recurring inaccuracies logged in the student's synced Mistake Queue.",
+      );
+    }
+  }
+
+  return Array.from(buckets.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map((entry) => {
+      const sharePct = Math.round((entry.count / total) * 100);
+      const severity: CoachStudentWeakness["severity"] =
+        sharePct >= 40 ? "high" : sharePct >= 20 ? "warning" : "info";
+      return {
+        title: entry.title,
+        severity,
+        description: entry.description,
+        shareLabel: `${sharePct}% of mistakes (${entry.count})`,
+      };
+    });
+}
+

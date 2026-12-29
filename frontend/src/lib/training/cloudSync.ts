@@ -22,13 +22,17 @@ import {
 import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
+  getMistakeQueue,
+  loadCachedLichessSync,
   loadOtbConfig,
   restoreUserLocalState,
   saveOtbConfig,
   snapshotUserLocalState,
   switchActiveSessionUser,
+  type MistakePuzzleItem,
   type OtbRatingConfig,
 } from "@/lib/training/hub";
+import { loadSavedWorkbenchGames } from "@/lib/chess/workbench";
 import {
   enqueueOfflineMutation,
   flushOfflineMutationQueue,
@@ -700,12 +704,245 @@ async function runSyncUserCloudState(user: User): Promise<{
   // 4. Snapshot merged state back into this user's durable local vault
   snapshotUserLocalState(user.id);
 
+  // 5. Persist player games & mistakes to Supabase so consented Coaches see real DB telemetry
+  if (!switched && !isCoachUser) {
+    void persistPlayerTrainingTelemetryToCloud(user, { isCoach: isCoachUser });
+  }
+
   if (otbHydrated || studiesHydrated) {
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
   }
 
   return { otbHydrated, studiesHydrated, studiesCount };
+}
+
+function derivePlyFromFen(fen: string, fallbackIdx: number): number {
+  const parts = (fen || "").trim().split(/\s+/);
+  const turn = parts[1] === "b" ? "b" : "w";
+  const fullmove = Number.parseInt(parts[5] ?? "", 10);
+  if (Number.isFinite(fullmove) && fullmove >= 1) {
+    return Math.max(1, (fullmove - 1) * 2 + (turn === "b" ? 2 : 1));
+  }
+  return Math.max(1, fallbackIdx + 1);
+}
+
+function deriveMistakePhase(
+  item: MistakePuzzleItem,
+  ply: number,
+): "opening" | "middlegame" | "endgame" {
+  if (item.tacticalMotif === "opening_deviation" || ply <= 16) return "opening";
+  if (ply >= 50) return "endgame";
+  return "middlegame";
+}
+
+function normalizeGameResult(raw: string | null | undefined): "1-0" | "0-1" | "1/2-1/2" | "*" {
+  if (raw === "1-0" || raw === "0-1" || raw === "1/2-1/2" || raw === "*") {
+    return raw;
+  }
+  return "*";
+}
+
+/**
+ * Best-effort persistence of the signed-in player's synced Lichess games, saved OTB/workbench games,
+ * and Mistake Queue entries into Supabase `public.games` and `public.mistakes` so consented Coaches
+ * can read real telemetry under RLS. Never throws or blocks the UI.
+ */
+export async function persistPlayerTrainingTelemetryToCloud(
+  user: User,
+  options?: { isCoach?: boolean },
+): Promise<{ gamesUpserted: number; mistakesUpserted: number }> {
+  if (options?.isCoach) return { gamesUpserted: 0, mistakesUpserted: 0 };
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { gamesUpserted: 0, mistakesUpserted: 0 };
+  }
+
+  let gamesUpserted = 0;
+  let mistakesUpserted = 0;
+
+  try {
+    const supabase = createClient();
+    const sync = loadCachedLichessSync();
+    const workbenchGames = loadSavedWorkbenchGames();
+
+    const lichessRows = (sync?.recent_games ?? []).slice(0, 40).map((g) => {
+      const result: "1-0" | "0-1" | "1/2-1/2" =
+        g.result_for_user === "draw"
+          ? "1/2-1/2"
+          : (g.result_for_user === "win" && g.user_color === "white") ||
+              (g.result_for_user === "loss" && g.user_color === "black")
+            ? "1-0"
+            : "0-1";
+      return {
+        user_id: user.id,
+        source: "lichess" as const,
+        external_id: g.id,
+        canonical_hash: `lichess:${g.id}`,
+        white_player: g.user_color === "white" ? sync?.username ?? "Player" : g.opponent_name,
+        black_player: g.user_color === "black" ? sync?.username ?? "Player" : g.opponent_name,
+        player_color: g.user_color,
+        result,
+        time_control: g.speed || null,
+        eco_code: g.eco || null,
+        opening_name: g.opening_name || null,
+        pgn_text: g.pgn?.trim() || "*",
+        played_at: g.created_at ? new Date(g.created_at).toISOString() : null,
+      };
+    });
+
+    const otbRows = workbenchGames.slice(0, 40).map((g) => ({
+      user_id: user.id,
+      source: "otb_ocr" as const,
+      external_id: g.id,
+      canonical_hash: `otb:${g.id}`,
+      white_player: g.white || null,
+      black_player: g.black || null,
+      player_color: "white" as const,
+      result: normalizeGameResult(g.result),
+      time_control: null,
+      eco_code: null,
+      opening_name: null,
+      pgn_text: g.pgn?.trim() || "*",
+      played_at: g.savedAt || null,
+    }));
+
+    const gameRows = [...lichessRows, ...otbRows];
+    const gameIdByKey = new Map<string, string>();
+
+    if (gameRows.length > 0) {
+      const { data: savedGames, error: gamesErr } = await supabase
+        .from("games")
+        .upsert(gameRows, { onConflict: "user_id,canonical_hash" })
+        .select("id, canonical_hash, external_id");
+      if (!gamesErr && Array.isArray(savedGames)) {
+        gamesUpserted = savedGames.length;
+        for (const row of savedGames) {
+          const gid = String(row.id);
+          if (row.canonical_hash) gameIdByKey.set(String(row.canonical_hash), gid);
+          if (row.external_id) gameIdByKey.set(String(row.external_id), gid);
+        }
+      }
+    }
+
+    const mistakes = getMistakeQueue({ onlyMine: true, impactGatedOnly: false }).slice(0, 100);
+    if (mistakes.length === 0) {
+      return { gamesUpserted, mistakesUpserted };
+    }
+
+    const resolveGameId = (item: MistakePuzzleItem): string | null => {
+      if (item.sourceGame) {
+        const direct =
+          gameIdByKey.get(item.sourceGame) ??
+          gameIdByKey.get(`lichess:${item.sourceGame}`) ??
+          gameIdByKey.get(`otb:${item.sourceGame}`);
+        if (direct) return direct;
+      }
+      for (const [extKey, gid] of gameIdByKey.entries()) {
+        if (extKey && !extKey.includes(":") && item.id.includes(extKey)) {
+          return gid;
+        }
+      }
+      return null;
+    };
+
+    const needsFallbackContainer = mistakes.some((m) => !resolveGameId(m));
+    let fallbackGameId: string | null = gameIdByKey.get("training:mistake_queue") ?? null;
+
+    if (needsFallbackContainer && !fallbackGameId) {
+      const { data: containerRow, error: containerErr } = await supabase
+        .from("games")
+        .upsert(
+          {
+            user_id: user.id,
+            source: "pgn_import",
+            external_id: "mistake_queue",
+            canonical_hash: "training:mistake_queue",
+            white_player: sync?.username || user.email?.split("@")[0] || "Player",
+            black_player: "Training Queue",
+            player_color: "white",
+            result: "*",
+            pgn_text: "*",
+          },
+          { onConflict: "user_id,canonical_hash" },
+        )
+        .select("id")
+        .maybeSingle();
+      if (!containerErr && containerRow?.id) {
+        fallbackGameId = String(containerRow.id);
+      }
+    }
+
+    const dedupedMistakes = new Map<
+      string,
+      {
+        user_id: string;
+        game_id: string;
+        ply: number;
+        fen_before: string;
+        played_san: string;
+        played_uci: string | null;
+        best_san: string | null;
+        best_uci: string | null;
+        cp_loss: number | null;
+        severity: "inaccuracy" | "mistake" | "blunder";
+        phase: "opening" | "middlegame" | "endgame";
+        tactical_motif: string | null;
+        cognitive_mode: string | null;
+        solved: boolean;
+      }
+    >();
+    const usedPliesByGame = new Map<string, Set<number>>();
+
+    for (let idx = 0; idx < mistakes.length; idx += 1) {
+      const item = mistakes[idx];
+      const gameId = resolveGameId(item) ?? fallbackGameId;
+      if (!gameId) continue;
+
+      let ply = derivePlyFromFen(item.fen, idx);
+      const usedSet = usedPliesByGame.get(gameId) ?? new Set<number>();
+      while (usedSet.has(ply)) {
+        ply += 1;
+      }
+      usedSet.add(ply);
+      usedPliesByGame.set(gameId, usedSet);
+
+      const severity: "inaccuracy" | "mistake" | "blunder" =
+        item.severity === "blunder" || item.severity === "mistake" || item.severity === "inaccuracy"
+          ? item.severity
+          : "mistake";
+
+      dedupedMistakes.set(`${gameId}::${ply}`, {
+        user_id: user.id,
+        game_id: gameId,
+        ply,
+        fen_before: item.fen,
+        played_san: item.playedSan || "?",
+        played_uci: item.playedUci || null,
+        best_san: item.bestSan || null,
+        best_uci: item.acceptedUci?.[0] || null,
+        cp_loss: typeof item.cpLoss === "number" ? Math.round(item.cpLoss) : null,
+        severity,
+        phase: deriveMistakePhase(item, ply),
+        tactical_motif: item.tacticalMotif || null,
+        cognitive_mode: item.cognitiveCause || null,
+        solved: Boolean(item.solved),
+      });
+    }
+
+    const mistakeRows = Array.from(dedupedMistakes.values());
+    if (mistakeRows.length > 0) {
+      const { error: mistakesErr } = await supabase
+        .from("mistakes")
+        .upsert(mistakeRows, { onConflict: "game_id,ply" });
+      if (!mistakesErr) {
+        mistakesUpserted = mistakeRows.length;
+      }
+    }
+  } catch {
+    // Graceful no-op — never block UI if offline or schema unmigrated
+  }
+
+  return { gamesUpserted, mistakesUpserted };
 }
 
 /** Replays offline-queued OTB scoresheets & studies sequentially in FIFO order on reconnect. */

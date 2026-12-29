@@ -6,6 +6,8 @@ import {
   buildCohortHeatmapRows,
   buildPreLessonSummaryMarkdown,
   canAssignDrillsToStudent,
+  deriveCoachHeatmapFromMistakes,
+  deriveCoachWeaknessesFromMistakes,
   formatAssignmentConfirmation,
   formatConsentBadgeLabel,
   normalizeConsentStatus,
@@ -252,3 +254,31 @@ test("buildCoachConsentInviteUrl builds player settings deep-link", () => {
   assert.match(decodeURIComponent(mailto), /Grant Access/);
   assert.match(decodeURIComponent(mailto), /coachId=123e4567-e89b-12d3-a456-426614174000/);
 });
+
+test("deriveCoachHeatmapFromMistakes and deriveCoachWeaknessesFromMistakes compute real metrics", () => {
+  assert.equal(deriveCoachHeatmapFromMistakes([]), null);
+  assert.deepEqual(deriveCoachWeaknessesFromMistakes([]), []);
+
+  const sample = [
+    { severity: "blunder", phase: "opening", tactical_motif: "opening_deviation", cognitive_mode: null },
+    { severity: "mistake", phase: "opening", tactical_motif: "opening_deviation", cognitive_mode: null },
+    { severity: "blunder", phase: "middlegame", tactical_motif: "pin", cognitive_mode: "Hope Chess" },
+    { severity: "mistake", phase: "endgame", tactical_motif: null, cognitive_mode: "Time Pressure" },
+    { severity: "inaccuracy", phase: "middlegame", tactical_motif: null, cognitive_mode: "Passive Drift" },
+  ];
+
+  const heatmap = deriveCoachHeatmapFromMistakes(sample);
+  assert.ok(heatmap);
+  assert.equal(heatmap.openingBlunders, 40);
+  assert.equal(heatmap.middlegamePins, 40);
+  assert.equal(heatmap.endgameKingActivity, 20);
+  assert.equal(heatmap.calculationCutoffs, 40);
+  assert.equal(heatmap.timePressure, 40);
+
+  const weaknesses = deriveCoachWeaknessesFromMistakes(sample);
+  assert.equal(weaknesses.length, 3);
+  assert.equal(weaknesses[0].title, "Opening Deviations");
+  assert.equal(weaknesses[0].severity, "high");
+  assert.equal(weaknesses[0].shareLabel, "40% of mistakes (2)");
+});
+
