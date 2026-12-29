@@ -2702,20 +2702,6 @@ export default function OpeningTreePage() {
                     : "xl:h-[calc(100dvh-116px)]"
             }`}
           >
-            {/* <lg: ECO Gates drawer toggle (only in spar/drill where Active Focus bar is hidden) */}
-            {!isFocusedTwoCol && (openingsViewMode === "spar" || openingsViewMode === "drill") && (
-              <div className="order-0 flex justify-end lg:hidden">
-                <button
-                  type="button"
-                  data-testid="openings-gates-drawer-btn"
-                  aria-expanded={gatesDrawerOpen}
-                  onClick={() => setGatesDrawerOpen((v) => !v)}
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-bold text-[#FBBF24] hover:bg-[#F59E0B]/20"
-                >
-                  ECO Gates &amp; Traps
-                </button>
-              </div>
-            )}
             {!isFocusedTwoCol && gatesDrawerOpen && (
               <div
                 className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"

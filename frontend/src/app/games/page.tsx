@@ -597,9 +597,9 @@ export default function GamesAndScoresheetsPage() {
                     <div className="mt-2.5 flex items-center justify-between gap-2">
                       <p
                         title={`${g.eco ? `${g.eco} · ` : ""}${g.opening_name ?? "Standard"}`}
-                        onClick={() => setExpandedOpeningKey((prev) => (prev === `m-${g.game_id}` ? null : `m-${g.game_id}`))}
+                        onClick={() => setExpandedOpeningKey((prev) => (prev === `m-${entry.key}` ? null : `m-${entry.key}`))}
                         className={`min-w-0 cursor-pointer break-words text-[11px] text-[#94A3B8] ${
-                          expandedOpeningKey === `m-${g.game_id}` ? "" : "line-clamp-1"
+                          expandedOpeningKey === `m-${entry.key}` ? "" : "line-clamp-1"
                         }`}
                       >
                         {g.eco ? `${g.eco} · ` : ""}
@@ -775,9 +775,9 @@ export default function GamesAndScoresheetsPage() {
                       <td
                         className="max-w-[240px] px-3 py-3 text-[#E2E8F0] xl:max-w-none"
                         title={`${g.eco ? `${g.eco} · ` : ""}${g.opening_name ?? "Standard"}`}
-                        onClick={() => setExpandedOpeningKey((prev) => (prev === `t-${g.game_id}` ? null : `t-${g.game_id}`))}
+                        onClick={() => setExpandedOpeningKey((prev) => (prev === `t-${entry.key}` ? null : `t-${entry.key}`))}
                       >
-                        <span className={expandedOpeningKey === `t-${g.game_id}` ? "break-words" : "line-clamp-1 cursor-pointer xl:line-clamp-none"}>
+                        <span className={expandedOpeningKey === `t-${entry.key}` ? "break-words" : "line-clamp-1 cursor-pointer xl:line-clamp-none"}>
                           {g.eco ? `${g.eco} · ` : ""}
                           {g.opening_name ?? "Standard"}
                         </span>

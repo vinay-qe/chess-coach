@@ -1,7 +1,19 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import coach, games, health, lichess, puzzles, ratings, repertoire, scout, studies, sync, vision
+from app.api.v1 import (
+    coach,
+    games,
+    health,
+    lichess,
+    puzzles,
+    ratings,
+    repertoire,
+    scout,
+    studies,
+    sync,
+    vision,
+)
 from app.core.config import get_settings
 
 
