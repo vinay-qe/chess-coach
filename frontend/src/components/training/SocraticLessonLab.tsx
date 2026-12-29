@@ -186,8 +186,8 @@ export function SocraticLessonLab() {
       }`}
     >
       {/* Left Column: Gate 0 Lesson Track */}
-      <aside className="flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3">
-        <div className="shrink-0 border-b border-[#334155] pb-2.5">
+      <aside className="order-2 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
+        <div className="shrink-0 border-b border-[#334155] pb-2.5 max-lg:border-b-0 max-lg:pb-0">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded-md bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
               Gate 0 Track
@@ -204,7 +204,22 @@ export function SocraticLessonLab() {
           </div>
         </div>
 
-        <ul className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto pr-1">
+        {/* <lg: collapse the lesson track into a compact dropdown so the board stays above the fold */}
+        <select
+          aria-label="Select Gate 0 lesson"
+          data-testid="gate0-lesson-select"
+          value={lessonIdx}
+          onChange={(e) => selectLesson(Number(e.target.value), true)}
+          className="mt-2 min-h-[44px] w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 text-sm font-semibold text-[#F8FAFC] lg:hidden"
+        >
+          {lessons.map((lesson, idx) => (
+            <option key={lesson.id} value={idx}>
+              {progress.lessons[lesson.id] ? "✓ " : ""}
+              {lesson.order}. {lesson.title}
+            </option>
+          ))}
+        </select>
+        <ul className="mt-2.5 hidden flex-1 space-y-1.5 overflow-y-auto pr-1 lg:block">
           {lessons.map((lesson, idx) => {
             const active = !showTrackComplete && idx === lessonIdx;
             const done = Boolean(progress.lessons[lesson.id]);
@@ -247,7 +262,7 @@ export function SocraticLessonLab() {
       {showTrackComplete ? (
         <section
           data-testid="gate0-complete-card"
-          className="flex min-h-0 flex-col items-center justify-center rounded-2xl border border-emerald-500/35 bg-[#1E293B] p-6 text-center shadow-xs"
+          className="order-1 flex min-h-0 flex-col items-center justify-center rounded-2xl border border-emerald-500/35 lg:order-none bg-[#1E293B] p-6 text-center shadow-xs"
         >
           <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300 ring-1 ring-emerald-500/35">
             Gate 0 Foundation Complete · {mastery.completed}/{mastery.total} ({mastery.pct}%)
@@ -301,7 +316,7 @@ export function SocraticLessonLab() {
       ) : (
         <>
           {/* Center Column: Interactive Board */}
-          <section className="flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5">
+          <section className="order-1 flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 lg:order-none">
             <div className="mb-1.5 flex w-full max-w-[min(100%,calc(100dvh-320px))] items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-[#F8FAFC]">
@@ -384,7 +399,7 @@ export function SocraticLessonLab() {
           </section>
 
           {/* Right Column: 5-Step Socratic Coaching Panel */}
-          <aside className="flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3">
+          <aside className="order-3 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
             <div className="shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">

@@ -377,8 +377,8 @@ export function EndgameConversionLab() {
   return (
     <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)_minmax(300px,370px)] lg:h-[calc(100dvh-168px)] lg:overflow-hidden">
       {/* Left Column: Endgame Modules */}
-      <aside className="flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3">
-        <div className="shrink-0 border-b border-[#334155] pb-2.5">
+      <aside className="order-2 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
+        <div className="shrink-0 border-b border-[#334155] pb-2.5 max-lg:border-b-0 max-lg:pb-0">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded-md bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
               Endgame Lab
@@ -387,12 +387,27 @@ export function EndgameConversionLab() {
               {completedCount}/{modules.length} Passed
             </span>
           </div>
-          <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+          <p className="mt-1.5 hidden text-[11px] text-[#94A3B8] lg:block">
             Theoretical rook &amp; pawn endings + Stockfish 19 play-out gate.
           </p>
         </div>
 
-        <ul className="mt-2 flex-1 space-y-1 overflow-y-auto pr-1">
+        {/* <lg: collapse the module list into a compact dropdown so the board stays above the fold */}
+        <select
+          aria-label="Select endgame module"
+          data-testid="endgame-module-select"
+          value={moduleIdx}
+          onChange={(e) => resetModule(Number(e.target.value))}
+          className="mt-2 min-h-[44px] w-full rounded-xl border border-[#334155] bg-[#0F172A] px-3 text-sm font-semibold text-[#F8FAFC] lg:hidden"
+        >
+          {modules.map((mod, idx) => (
+            <option key={mod.id} value={idx}>
+              {progress.modules[mod.id] ? "✓ " : ""}
+              {mod.shortTitle}
+            </option>
+          ))}
+        </select>
+        <ul className="mt-2 hidden flex-1 space-y-1 overflow-y-auto pr-1 lg:block">
           {modules.map((mod, idx) => {
             const active = idx === moduleIdx;
             const done = Boolean(progress.modules[mod.id]);
@@ -434,7 +449,7 @@ export function EndgameConversionLab() {
       </aside>
 
       {/* Center Column: Board + Eval Bar */}
-      <section className="flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-3">
+      <section className="order-1 flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-3 lg:order-none">
         <div className="mb-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-[#F8FAFC]">
@@ -557,7 +572,7 @@ export function EndgameConversionLab() {
       </section>
 
       {/* Right Column: Technique & Move Log */}
-      <aside className="flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5">
+      <aside className="order-3 flex min-h-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 lg:order-none">
         <div className="shrink-0">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
             Conversion Technique

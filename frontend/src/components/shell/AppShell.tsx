@@ -1114,7 +1114,7 @@ export function AppShell({
               >
                 <Link
                   href={isGuestMode ? "/studio" : "/dashboard"}
-                  className={`shrink-0 font-medium transition-colors ${
+                  className={`shrink-0 font-medium transition-colors max-[960px]:hidden ${
                     isDark
                       ? "text-[#94A3B8] hover:text-[#F8FAFC]"
                       : "text-slate-400 hover:text-slate-700"
@@ -1123,7 +1123,7 @@ export function AppShell({
                   Training Hub
                 </Link>
                 <span
-                  className={isDark ? "shrink-0 text-[#475569]" : "shrink-0 text-slate-300"}
+                  className={isDark ? "shrink-0 text-[#475569] max-[960px]:hidden" : "shrink-0 text-slate-300 max-[960px]:hidden"}
                   aria-hidden="true"
                 >
                   /
@@ -1132,7 +1132,7 @@ export function AppShell({
                   breadcrumbSegments.map((seg, idx) => {
                     const isLast = idx === breadcrumbSegments.length - 1;
                     return (
-                      <span key={`${seg.label}-${idx}`} className="flex min-w-0 items-center gap-1.5">
+                      <span key={`${seg.label}-${idx}`} className={`flex min-w-0 items-center gap-1.5${isLast ? "" : " max-[960px]:hidden"}`}>
                         {idx > 0 && (
                           <span
                             className={`hidden shrink-0 md:inline ${
@@ -1213,7 +1213,7 @@ export function AppShell({
                 onClick={() => setCmdkOpen(true)}
                 title="Quick Search & Jump (⌘K) — hubs, openings, studies, games"
                 aria-label="Quick search hubs, openings, studies, or games"
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 ${
+                className={`hidden min-h-[34px] items-center justify-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium max-lg:min-h-[44px] max-lg:min-w-[44px] md:inline-flex transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#94A3B8] hover:border-[#F59E0B]/50 hover:text-[#F8FAFC]"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300"
@@ -1224,7 +1224,7 @@ export function AppShell({
                   <path strokeLinecap="round" d="m20 20-3.5-3.5" />
                 </svg>
                 <span className="hidden min-[1440px]:inline">Search</span>
-                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] sm:inline">
+                <kbd className="hidden rounded border border-[#475569] bg-[#0F172A] px-1 font-mono text-[10px] text-[#CBD5E1] lg:inline-flex">
                   ⌘K
                 </kbd>
               </button>
@@ -1236,7 +1236,7 @@ export function AppShell({
                 onClick={() => setAgentDrawerOpen(true)}
                 title="Open AI Agent Coach (Open Agentic Web / BYOK)"
                 aria-label="Open AI Agent Coach"
-                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-1 text-[11.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 2xl:text-xs ${
+                className={`hidden min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-1 text-[11.5px] font-semibold max-lg:min-h-[44px] md:inline-flex transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:px-2.5 2xl:text-xs ${
                   isDark
                     ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24] hover:bg-[#F59E0B]/20"
                     : "border-indigo-300 bg-indigo-50 text-[#4338CA] hover:bg-indigo-100"
@@ -1328,7 +1328,7 @@ export function AppShell({
                                 syncData?.username ?? lichessHandle,
                               )
                     }
-                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1 pl-2 pr-1.5 2xl:py-1.5 2xl:pl-3 2xl:pr-2"
+                    className="flex items-center gap-1.5 whitespace-nowrap rounded-l-full py-1 pl-2 pr-1.5 max-lg:min-h-[44px] max-md:min-w-[44px] max-md:justify-center 2xl:py-1.5 2xl:pl-3 2xl:pr-2"
                   >
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1344,7 +1344,7 @@ export function AppShell({
                       }`}
                     />
                     <svg
-                      className={`h-3.5 w-3.5 shrink-0 ${
+                      className={`hidden h-3.5 w-3.5 shrink-0 md:block ${
                         isDark ? "text-[#CBD5E1]" : "text-slate-600"
                       }`}
                       viewBox="0 0 24 24"
@@ -1355,7 +1355,7 @@ export function AppShell({
                     </svg>
                     <span className="sr-only">Lichess account</span>
                     <span
-                      className={`max-w-[5.75rem] shrink-0 truncate whitespace-nowrap font-semibold sm:max-w-[6rem] 2xl:max-w-[10rem] ${
+                      className={`hidden max-w-[6rem] shrink-0 truncate whitespace-nowrap font-semibold md:inline 2xl:max-w-[10rem] ${
                         isDark ? "text-[#F8FAFC]" : "text-slate-800"
                       }`}
                     >
@@ -1394,7 +1394,7 @@ export function AppShell({
                     onClick={handleManualSync}
                     title="Sync Games"
                     aria-label="Sync Games"
-                    className={`mr-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors disabled:opacity-60 2xl:h-7 2xl:w-7 ${
+                    className={`mr-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors disabled:opacity-60 max-lg:min-h-[44px] max-lg:min-w-[44px] 2xl:h-7 2xl:w-7 ${
                       isDark
                         ? "text-[#94A3B8] hover:bg-[#334155] hover:text-[#FBBF24]"
                         : "text-slate-500 hover:bg-indigo-50 hover:text-[#4338CA]"
@@ -1452,10 +1452,9 @@ export function AppShell({
                 id="import-scan-cta-btn"
                 type="button"
                 onClick={() => setImportModalOpen(true)}
-                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
+                className="hidden min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl bg-[#F59E0B] max-lg:min-h-[44px] md:inline-flex px-2.5 py-1.5 text-[11.5px] font-bold text-[#0F172A] shadow-xs transition-colors hover:bg-[#D97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F172A] 2xl:min-h-[36px] 2xl:px-3.5 2xl:py-2 2xl:text-xs"
               >
-                <span className="sm:hidden">+ Scan</span>
-                <span className="hidden sm:inline 2xl:hidden">+ Import OTB</span>
+                <span className="2xl:hidden">+ Import OTB</span>
                 <span className="hidden 2xl:inline">+ Import / Scan OTB</span>
               </button>
 
@@ -1633,7 +1632,7 @@ export function AppShell({
                   setMobileDrawerOpen((v) => !v);
                 }}
                 aria-label="More sections"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border md:hidden ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border md:hidden max-lg:h-11 max-lg:w-11 ${
                   isDark
                     ? "border-[#334155] bg-[#1E293B] text-[#F8FAFC]"
                     : "border-slate-200 bg-white text-slate-600"
@@ -1709,53 +1708,6 @@ export function AppShell({
               )}
             </div>
           </div>
-
-          {/* Mobile Quick Hub Strip — 1-tap access to ALL 7 hubs (including Games Ledger, Prep, Studies) */}
-          <nav
-            aria-label="Mobile hub switcher"
-            className={`no-scrollbar flex items-center gap-1 overflow-x-auto border-t px-3 py-1.5 md:hidden ${
-              isDark
-                ? "border-[#1E293B] bg-[#0B1222]/85"
-                : "border-slate-200 bg-slate-50/90"
-            }`}
-          >
-            {navItems.map((item) => {
-              const active = section === item.id;
-              const locked = isGuestMode && !isGuestAllowedHref(item.href);
-              return (
-                <Link
-                  key={`mstrip-${item.id}`}
-                  href={item.href}
-                  prefetch={locked ? false : undefined}
-                  onClick={(e) => {
-                    if (locked) {
-                      e.preventDefault();
-                      setGuestGateFeature(item.label);
-                    }
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    active
-                      ? "bg-[#F59E0B] text-[#0F172A]"
-                      : locked
-                        ? "text-[#64748B] hover:bg-[#1E293B]/60 hover:text-[#CBD5E1]"
-                        : isDark
-                          ? "text-[#94A3B8] hover:bg-[#1E293B] hover:text-[#F8FAFC]"
-                          : "text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  <span>{item.shortLabel}</span>
-                  {locked ? (
-                    <svg className="h-2.5 w-2.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
-                      <rect x="4" y="11" width="16" height="10" rx="2" />
-                      <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
-                    </svg>
-                  ) : item.badge !== undefined ? (
-                    ` (${item.badge})`
-                  ) : null}
-                </Link>
-              );
-            })}
-          </nav>
 
           {/* Desktop breadcrumb row (>=1280px) — navigation context only */}
           <nav
@@ -1833,7 +1785,7 @@ export function AppShell({
                   setGuestGateFeature(item.label);
                 }
               }}
-              className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
                 active ? "text-[#F59E0B]" : locked ? "text-[#64748B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
@@ -1882,7 +1834,7 @@ export function AppShell({
                   setGuestGateFeature(item.label);
                 }
               }}
-              className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+              className={`relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
                 active ? "text-[#F59E0B]" : locked ? "text-[#64748B]" : "text-[#94A3B8] hover:text-[#F8FAFC]"
               }`}
             >
@@ -1925,10 +1877,60 @@ export function AppShell({
                 type="button"
                 aria-label="Close navigation drawer"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[#CBD5E1] hover:text-[#F8FAFC]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[#CBD5E1] hover:text-[#F8FAFC] max-lg:h-11 max-lg:w-11"
               >
                 ✕
               </button>
+            </div>
+
+            {/* Phone quick actions — Search, Agent & full sync details moved here from the header */}
+            <div data-testid="drawer-quick-actions" className="mb-2 space-y-2 border-b border-[#1E293B] pb-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setCmdkOpen(true);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-[#334155] bg-[#1E293B] px-3 text-xs font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]"
+                >
+                  Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setAgentDrawerOpen(true);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-semibold text-[#FBBF24] hover:bg-[#F59E0B]/20"
+                >
+                  Agent
+                </button>
+              </div>
+              {lichessHandle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandleDraft(lichessHandle);
+                    setMobileDrawerOpen(false);
+                    setHandleEditorOpen(true);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-3 text-left text-xs"
+                >
+                  <span className="truncate font-semibold text-[#F8FAFC]">
+                    @{syncData?.username ?? lichessHandle}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-[#94A3B8]">
+                    {syncing
+                      ? "Syncing…"
+                      : syncError && syncData?.synced_at
+                        ? `Cached · ${formatShortSyncAge(syncData.synced_at)}`
+                        : syncError
+                          ? "Error"
+                          : formatShortSyncAge(syncData?.synced_at)}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="flex-1 space-y-1">

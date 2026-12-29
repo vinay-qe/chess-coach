@@ -1034,7 +1034,7 @@ export default function SettingsPage() {
 
                 <form
                   onSubmit={handleAddCoach}
-                  className="grid gap-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3.5 sm:grid-cols-4"
+                  className="grid gap-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3.5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4"
                 >
                   <input
                     type="text"

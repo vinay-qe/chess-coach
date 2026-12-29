@@ -870,7 +870,7 @@ export default function OpponentPrepPage() {
           className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)_268px] xl:grid-cols-[296px_minmax(0,1fr)_308px]"
         >
           {/* Left Rail: Compact Search + Pinned Offline Watchlist */}
-          <div data-testid="prep-left-rail" className="min-w-0 space-y-3">
+          <div data-testid="prep-left-rail" className={`min-w-0 space-y-3 ${report ? "max-lg:order-2" : ""}`}>
             {/* Compact Multi-Mode Scout Card */}
             <VyuhamCard data-testid="prep-search-card" className="min-w-0 space-y-2.5 p-3">
               <div className="flex items-center justify-between gap-2">
@@ -886,7 +886,7 @@ export default function OpponentPrepPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-0.5 rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10.5px] font-semibold">
+              <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10.5px] font-semibold lg:grid-cols-4">
                 {(
                   [
                     { id: "directory", label: "Name/ID" },
@@ -1092,7 +1092,7 @@ export default function OpponentPrepPage() {
             </VyuhamCard>
 
             {/* Pinned Offline Watchlist Card */}
-            <VyuhamCard data-testid="prep-watchlist-card" className="min-w-0 p-3">
+            <VyuhamCard data-testid="prep-watchlist-card" className={`min-w-0 p-3 ${watchlist.length > 0 ? "max-lg:hidden" : ""}`}>
               <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#334155] pb-2">
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-[#F8FAFC]">
@@ -1207,7 +1207,7 @@ export default function OpponentPrepPage() {
           </div>
 
           {/* Center Column: Opponent Dossier + Merged Fallback + White/Black Repertoire */}
-          <div data-testid="prep-center-dossier" className="min-w-0">
+          <div data-testid="prep-center-dossier" className={`min-w-0 ${report ? "max-lg:order-1" : ""}`}>
             {!report ? (
               <VyuhamCard className="px-5 py-10 text-center">
                 <p className="text-base font-bold text-[#F8FAFC]">
@@ -1586,7 +1586,7 @@ export default function OpponentPrepPage() {
           </div>
 
           {/* Right Rail: Warm-Up / Sparring + Export + Hall Notes + Public Lookup Links */}
-          <aside data-testid="prep-right-rail" className="min-w-0 space-y-3">
+          <aside data-testid="prep-right-rail" className="min-w-0 space-y-3 max-lg:order-3">
             {!report ? (
               <VyuhamCard className="p-3.5">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">

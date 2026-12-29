@@ -2090,7 +2090,7 @@ function MistakeQueueContent() {
                   </p>
                 </div>
 
-                <div className="grid gap-3 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {/* 1) Review Flagged / Low-Confidence Solved */}
                   <button
                     type="button"
@@ -2878,7 +2878,7 @@ function MistakeQueueContent() {
 
               {/* Drill Mode Switcher: rendered only in Queue layout */}
               {activeLayout === "queue" && (
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 p-1 text-[11px] font-semibold lg:grid-cols-4">
                 <button
                   type="button"
                   data-testid="mode-quick-solve-btn"

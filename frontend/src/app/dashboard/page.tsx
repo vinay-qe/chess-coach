@@ -911,7 +911,7 @@ export default function DashboardPage() {
               />
             </div>
 
-            <form onSubmit={saveOtbInline} className="mt-4 grid gap-3 sm:grid-cols-5">
+            <form onSubmit={saveOtbInline} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
               <div>
                 <label
                   htmlFor="otb-country-select"
