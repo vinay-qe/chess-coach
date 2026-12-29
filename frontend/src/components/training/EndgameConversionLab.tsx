@@ -15,6 +15,7 @@ import {
   computeMaterialBalanceCp,
   createEmptyEndgameLabProgress,
   evaluateEndgameConversionStatus,
+  evaluateGuidedEndgameMove,
   loadEndgameLabProgress,
   pickDeterministicEndgameReply,
   recordEndgameModuleComplete,
@@ -217,35 +218,28 @@ export function EndgameConversionLab() {
     if (activeModule.mode === "guided") {
       const step = activeModule.steps[stepIdx];
       if (!step) return;
-      const chess = new Chess(currentFen);
-      let moved = null;
-      try {
-        moved = chess.move({ from: orig, to: dest, promotion: "q" });
-      } catch {
-        setSyncToken((n) => n + 1);
-        return;
-      }
-      if (!moved) return;
-
-      if (moved.san !== step.playerSan) {
-        setCoachMsg(`Try again—${moved.san} isn't the precise technique move. ${step.playerHint}`);
+      const result = evaluateGuidedEndgameMove(step, currentFen, orig, dest);
+      if (!result.legal || !result.playedSan) {
         setSyncToken((n) => n + 1);
         return;
       }
 
-      const newLog = [...moveLog, moved.san];
+      if (!result.accepted) {
+        setCoachMsg(`Try again—${result.playedSan} isn't the precise technique move. ${step.playerHint}`);
+        setSyncToken((n) => n + 1);
+        return;
+      }
+
+      const newLog = [...moveLog, result.playedSan];
+      if (result.opponentReplySan) {
+        newLog.push(result.opponentReplySan);
+      }
       setShowHint(false);
-      setLastMove([moved.from as Key, moved.to as Key]);
-
-      if (step.opponentReplySan) {
-        const oppMove = chess.move(step.opponentReplySan);
-        if (oppMove) {
-          newLog.push(oppMove.san);
-          setLastMove([oppMove.from as Key, oppMove.to as Key]);
-        }
+      if (result.lastMove) {
+        setLastMove([result.lastMove[0] as Key, result.lastMove[1] as Key]);
       }
 
-      setFenOverride(chess.fen());
+      setFenOverride(result.nextFen);
       setMoveLog(newLog);
       setCoachMsg(step.commentary);
       playerMovesRef.current += 1;

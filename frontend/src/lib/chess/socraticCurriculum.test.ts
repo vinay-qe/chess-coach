@@ -20,7 +20,15 @@ test("socraticCurriculum source contains zero hardcoded FEN literals", () => {
   assert.equal(fenRegex.test(src), false, "Must not contain hardcoded FEN literals");
 });
 
-test("all 5 Gate 0 lessons construct legal positions with legal solution moves", () => {
+test("socraticCurriculum source contains no dead draft variables", () => {
+  const filePath = fileURLToPath(new URL("./socraticCurriculum.ts", import.meta.url));
+  const src = readFileSync(filePath, "utf8");
+  for (const deadToken of ["l2Pos", "l2Clean", "l2Loose", "l3Pos", "void l2", "void l3"]) {
+    assert.equal(src.includes(deadToken), false, `Unexpected dead token remaining: ${deadToken}`);
+  }
+});
+
+test("all 5 Gate 0 lessons construct legal positions with legal solution moves and acceptedUcis", () => {
   const lessons = buildGate0Lessons();
   assert.equal(lessons.length, 5);
 
@@ -33,7 +41,39 @@ test("all 5 Gate 0 lessons construct legal positions with legal solution moves",
     assert.ok(moved, `${lesson.id} solution ${lesson.solutionSan} must be legal`);
     const uci = `${moved.from}${moved.to}${moved.promotion ?? ""}`;
     assert.equal(uci, lesson.solutionUci);
+    assert.ok(lesson.acceptedUcis.includes(lesson.solutionUci), `${lesson.id} acceptedUcis must include solutionUci`);
+
+    for (const altUci of lesson.acceptedUcis) {
+      const altChess = new Chess(lesson.fen);
+      const altMove = altChess.move({
+        from: altUci.slice(0, 2),
+        to: altUci.slice(2, 4),
+        promotion: altUci.slice(4, 5) || undefined,
+      });
+      assert.ok(altMove, `${lesson.id} acceptedUci ${altUci} must be legal`);
+    }
   }
+});
+
+test("Lesson 4 accepts both Re1 and Qe2 in Step 3 and Step 5 while rejecting Rxd8+", () => {
+  const pinLesson = buildGate0Lessons().find((l) => l.id === "gate0-absolute-pin");
+  assert.ok(pinLesson);
+  assert.deepEqual(pinLesson.acceptedUcis, ["d1e1", "c2e2"]);
+
+  assert.equal(validateSocraticStepAnswer(pinLesson, 3, "a").correct, true);
+  assert.equal(validateSocraticStepAnswer(pinLesson, 3, "c").correct, true);
+  assert.equal(validateSocraticStepAnswer(pinLesson, 3, "b").correct, false);
+
+  const re1 = validateSocraticMoveExecution(pinLesson, "d1", "e1");
+  assert.equal(re1.correct, true);
+  assert.equal(re1.playedSan, "Re1");
+
+  const qe2 = validateSocraticMoveExecution(pinLesson, "c2", "e2");
+  assert.equal(qe2.correct, true);
+  assert.equal(qe2.playedSan, "Qe2");
+
+  const rxd8 = validateSocraticMoveExecution(pinLesson, "d1", "d8");
+  assert.equal(rxd8.correct, false);
 });
 
 test("Lesson 3 Royal Fork uses explicit Nc7+ SAN notation", () => {

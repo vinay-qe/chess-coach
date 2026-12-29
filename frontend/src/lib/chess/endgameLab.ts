@@ -11,8 +11,10 @@ export type EndgameModuleId =
 
 export interface GuidedEndgameStep {
   playerSan: string;
+  acceptedSans?: string[];
   playerHint: string;
   opponentReplySan?: string;
+  opponentReplyBySan?: Record<string, string>;
   commentary: string;
 }
 
@@ -23,6 +25,7 @@ export interface EndgameModule {
   category: "Rook Ending" | "Pawn Ending" | "Play-Out Gate";
   mode: "guided" | "playout";
   orientation: "white" | "black";
+  theoreticalOutcome: "win" | "draw";
   goalSummary: string;
   keyRule: string;
   fen: string;
@@ -69,43 +72,109 @@ export function buildCustomEndgameFen(
   return verify.fen();
 }
 
+export interface GuidedEndgameMoveResult {
+  legal: boolean;
+  accepted: boolean;
+  playedSan: string | null;
+  opponentReplySan?: string;
+  nextFen: string;
+  lastMove?: [Square, Square];
+}
+
+/**
+ * Validates a guided endgame move accepting valid transpositions defined on `step.acceptedSans`
+ * and applies the corresponding opponent reply (`opponentReplyBySan[san] ?? opponentReplySan`).
+ */
+export function evaluateGuidedEndgameMove(
+  step: GuidedEndgameStep,
+  fen: string,
+  orig: string,
+  dest: string,
+): GuidedEndgameMoveResult {
+  const chess = new Chess(fen);
+  let moved = null;
+  try {
+    moved = chess.move({ from: orig, to: dest, promotion: "q" });
+  } catch {
+    return { legal: false, accepted: false, playedSan: null, nextFen: fen };
+  }
+  if (!moved) {
+    return { legal: false, accepted: false, playedSan: null, nextFen: fen };
+  }
+
+  const acceptedList =
+    step.acceptedSans && step.acceptedSans.length > 0
+      ? step.acceptedSans
+      : [step.playerSan];
+  if (!acceptedList.includes(moved.san)) {
+    return {
+      legal: true,
+      accepted: false,
+      playedSan: moved.san,
+      nextFen: fen,
+    };
+  }
+
+  let lastMove: [Square, Square] = [moved.from, moved.to];
+  let opponentReplySan: string | undefined;
+  const replySan = step.opponentReplyBySan?.[moved.san] ?? step.opponentReplySan;
+  if (replySan) {
+    const oppMove = chess.move(replySan);
+    if (oppMove) {
+      opponentReplySan = oppMove.san;
+      lastMove = [oppMove.from, oppMove.to];
+    }
+  }
+
+  return {
+    legal: true,
+    accepted: true,
+    playedSan: moved.san,
+    opponentReplySan,
+    nextFen: chess.fen(),
+    lastMove,
+  };
+}
+
 let cachedModules: EndgameModule[] | null = null;
 
 export function buildEndgameModules(): EndgameModule[] {
   if (cachedModules) return cachedModules;
 
-  // 1. Lucena Position (Bridge Building) — White to move & promote e7 pawn
-  // Black's king on b7 is cut off far from e7/e8; White builds the 4th-rank bridge!
+  // 1. Lucena Position (Bridge Building) — White to move & win
+  // Black's king on b7 is cut off by two files from the e-pawn.
+  // White lifts Rc4, marches to the 5th rank via Kd7/Kf7 -> Ke6 -> Kd6/Kf6 -> Ke5, and shields with Re4!
   const lucenaFen = buildCustomEndgameFen(
     [
       { square: "e8", type: "k", color: "w" },
       { square: "e7", type: "p", color: "w" },
-      { square: "f1", type: "r", color: "w" },
+      { square: "c1", type: "r", color: "w" },
       { square: "b7", type: "k", color: "b" },
-      { square: "a2", type: "r", color: "b" },
+      { square: "d2", type: "r", color: "b" },
     ],
     "w",
   );
 
   // 2. Philidor Defense (3rd-Rank Blockade) — Black to move & hold the draw
-  // Black rook holds the 6th rank (3rd from Black's side) until pawn advances, then checks from behind.
+  // White's rook sits on h2 so Black's swing to the 1st rank (Rb1/Rc1/Rg1) safely delivers endless rear checks.
   const philidorFen = buildCustomEndgameFen(
     [
       { square: "d5", type: "k", color: "w" },
       { square: "e4", type: "p", color: "w" },
-      { square: "h1", type: "r", color: "w" },
+      { square: "h2", type: "r", color: "w" },
       { square: "e8", type: "k", color: "b" },
       { square: "a7", type: "r", color: "b" },
     ],
     "b",
   );
 
-  // 3. King & Pawn Key Squares / Direct Opposition — White to move & win
+  // 3. King & Pawn Key Squares / Spare Pawn Tempo — White to move & force the win
+  // With White Ke5, Pe3 vs Black Ke7, 1. e4! spends the spare tempo to hand the move to Black in direct opposition.
   const oppositionFen = buildCustomEndgameFen(
     [
-      { square: "e4", type: "k", color: "w" },
+      { square: "e5", type: "k", color: "w" },
       { square: "e3", type: "p", color: "w" },
-      { square: "e6", type: "k", color: "b" },
+      { square: "e7", type: "k", color: "b" },
     ],
     "w",
   );
@@ -136,32 +205,55 @@ export function buildEndgameModules(): EndgameModule[] {
       category: "Rook Ending",
       mode: "guided",
       orientation: "white",
-      goalSummary: "Lift your rook to the 4th rank, free the e8 square, and shield checks with the bridge.",
-      keyRule: "Lift to the 4th rank FIRST (Rf4), then march Kd7 → Ke6 → Re4 to block back checks.",
+      theoreticalOutcome: "win",
+      goalSummary: "Lift your rook to the 4th rank, march your king to e5, and complete the bridge with Re4.",
+      keyRule: "Lift Rc4 FIRST, then march Kd7/Kf7 → Ke6 → Kd6/Kf6 → Ke5 and block the final vertical check with Re4!",
       fen: lucenaFen,
       steps: [
         {
-          playerSan: "Rf4",
-          playerHint: "Lift your rook to the 4th rank (f1 → f4) to prepare the bridge.",
-          opponentReplySan: "Ra8+",
-          commentary: "Bridge set on the 4th rank! Now Black checks from behind on a8.",
+          playerSan: "Rc4",
+          playerHint: "Lift your rook to the 4th rank (c1 → c4) to prepare the bridge while cutting off Black's king.",
+          opponentReplySan: "Re2",
+          commentary: "Bridge set on the 4th rank! Black drops to e2 behind the pawn—now step off e8.",
         },
         {
           playerSan: "Kd7",
-          playerHint: "Step out of the pawn's path (e8 → d7) to threaten e8=Q.",
-          opponentReplySan: "Ra7+",
-          commentary: "Good—now keep moving up toward the 4th rank so you can interpose your rook.",
+          acceptedSans: ["Kd7", "Kf7"],
+          playerHint: "Step off e8 (Kd7 or Kf7) to threaten e8=Q.",
+          opponentReplySan: "Rd2+",
+          opponentReplyBySan: {
+            Kd7: "Rd2+",
+            Kf7: "Rf2+",
+          },
+          commentary: "Good—Black starts checking vertically. Zig-zag toward the 4th rank keeping e7 guarded.",
+        },
+        {
+          playerSan: "Ke6",
+          playerHint: "Step to e6, keeping the e7 pawn protected.",
+          opponentReplySan: "Re2+",
+          commentary: "Keep climbing toward your bridge! Step off the e-file on the 6th rank (Kd6 or Kf6).",
         },
         {
           playerSan: "Kd6",
-          playerHint: "Advance toward your bridge (d7 → d6), keeping the e7 pawn guarded.",
-          opponentReplySan: "Ra6+",
-          commentary: "One more step closer! After Kd5 and Ke4, your rook swings to e4 to stop all checks.",
+          acceptedSans: ["Kd6", "Kf6"],
+          playerHint: "Step sideways off the e-file (Kd6 or Kf6) to draw the rook check and reach e5.",
+          opponentReplySan: "Rd2+",
+          opponentReplyBySan: {
+            Kd6: "Rd2+",
+            Kf6: "Rf2+",
+          },
+          commentary: "Almost there! Step to e5 now so your rook can shield the next check.",
         },
         {
           playerSan: "Ke5",
-          playerHint: "Step to e5 to dominate the board and prepare Re4 shielding.",
-          commentary: "Lucena technique mastered! White threatens e8=Q and blocks any vertical check with Re4.",
+          playerHint: "Advance to e5 right above your 4th-rank bridge.",
+          opponentReplySan: "Re2+",
+          commentary: "Finish the bridge! Interpose your rook on e4 to stop checks forever.",
+        },
+        {
+          playerSan: "Re4",
+          playerHint: "Swing the rook across the 4th rank (c4 → e4) to block the check.",
+          commentary: "Lucena bridge complete! If Black plays ...Rxe4+ Kxe4, the e-pawn promotes unopposed.",
         },
       ],
     },
@@ -172,26 +264,29 @@ export function buildEndgameModules(): EndgameModule[] {
       category: "Rook Ending",
       mode: "guided",
       orientation: "black",
+      theoreticalOutcome: "draw",
       goalSummary: "Hold the 6th rank (your 3rd rank) to freeze White's king, then switch to back-rank checks.",
-      keyRule: "Keep the rook on the 6th rank until the pawn pushes to e6—then swing immediately to the back rank (Ra1!).",
+      keyRule: "Keep the rook on the 6th rank until the pawn pushes to e6—then swing immediately behind the pawn (Rb1/Rc1/Rg1).",
       fen: philidorFen,
       steps: [
         {
           playerSan: "Ra6",
-          playerHint: "Place your rook on the 6th rank (a7 → a6) to block the White king.",
+          playerHint: "Place your rook on the 6th rank (a7 → a6) to block White's king.",
           opponentReplySan: "e5",
-          commentary: "White's king cannot cross the 6th rank! White pushes e5—keep holding calmly along the 6th.",
+          commentary: "White's king cannot cross the 6th rank! White pushes e5—wait calmly on any safe 6th-rank square.",
         },
         {
           playerSan: "Rb6",
-          playerHint: "Wait along the 6th rank (a6 → b6) to maintain the barrier.",
+          acceptedSans: ["Rb6", "Rc6", "Rg6"],
+          playerHint: "Keep waiting along the 6th rank (Rb6, Rc6, or Rg6).",
           opponentReplySan: "e6",
-          commentary: "Trigger moment! The pawn just stepped onto e6—now abandon the 6th rank and swing behind.",
+          commentary: "Trigger moment! The pawn just stepped onto e6—abandon the 6th rank and swing behind.",
         },
         {
           playerSan: "Rb1",
-          playerHint: "Swing to the back rank (b6 → b1) to deliver endless checks from behind.",
-          commentary: "Textbook Philidor Defense! With the rook behind the pawn and the king stuck in front, White cannot escape perpetual checks.",
+          acceptedSans: ["Rb1", "Rc1", "Rg1"],
+          playerHint: "Swing to the 1st rank (Rb1, Rc1, or Rg1) to deliver endless checks from behind.",
+          commentary: "Textbook Philidor Defense! With the rook behind the pawn, White cannot escape perpetual checks.",
         },
       ],
     },
@@ -202,26 +297,28 @@ export function buildEndgameModules(): EndgameModule[] {
       category: "Pawn Ending",
       mode: "guided",
       orientation: "white",
-      goalSummary: "Keep your king in front of your pawn and seize the critical opposition squares.",
-      keyRule: "Never push the pawn blindly ahead of your king—use opposition to outflank and reach key squares.",
+      theoreticalOutcome: "win",
+      goalSummary: "Use your spare pawn tempo to seize direct opposition, then outflank to the 6th-rank key squares.",
+      keyRule: "When kings face off on e5 vs e7, push 1. e4! (spare tempo) to hand the move to Black—then outflank onto f6/d6.",
       fen: oppositionFen,
       steps: [
         {
-          playerSan: "Kf4",
-          playerHint: "Step forward to f4 to seize diagonal pressure without losing control.",
-          opponentReplySan: "Kd5",
-          commentary: "Wait—Black stepped sideways to d5! Re-claim space and push toward the key squares.",
-        },
-        {
-          playerSan: "Kf5",
-          playerHint: "Advance your king to f5, threatening to outflank toward e6/g6.",
-          opponentReplySan: "Kd6",
-          commentary: "You've gained ground! Now centralize your king directly opposite Black's king.",
+          playerSan: "e4",
+          playerHint: "Spend your spare pawn tempo (e3 → e4) to keep direct opposition and put Black in zugzwang.",
+          opponentReplySan: "Kd7",
+          commentary: "Direct opposition seized! Black must give way—now outflank onto the 6th-rank key square f6.",
         },
         {
           playerSan: "Kf6",
-          playerHint: "Seize direct opposition on the 6th rank (f5 → f6) ahead of the pawn.",
-          commentary: "Textbook king centralization! White controls the key squares and promotes the e-pawn smoothly.",
+          playerHint: "Outflank to f6, stepping onto the winning key square.",
+          opponentReplySan: "Ke8",
+          commentary: "Black retreats to e8. Step straight to e6 (or push e5) to lock down promotion.",
+        },
+        {
+          playerSan: "Ke6",
+          acceptedSans: ["Ke6", "e5"],
+          playerHint: "Take the central key square e6 (or advance e5) to force promotion.",
+          commentary: "Forced win secured! White controls the key squares and converts the e-pawn against best defense.",
         },
       ],
     },
@@ -232,6 +329,7 @@ export function buildEndgameModules(): EndgameModule[] {
       category: "Play-Out Gate",
       mode: "playout",
       orientation: "white",
+      theoreticalOutcome: "win",
       goalSummary: "Convert your extra connected passed pawns against Stockfish 19 WASM until mate, promotion, or +5.0.",
       keyRule: "Activate your king, push the connected passed pawns (d5 + e5) together, and avoid giving counter-checks.",
       fen: playoutFen,

@@ -16,6 +16,7 @@ interface DesktopNavMenuProps {
   mistakeCount: number;
   onCrossRouteNavigate?: (targetHref: string) => void;
   isGuestMode?: boolean;
+  showGate0Nav?: boolean;
   onLockedNavigate?: (label: string, href: string) => void;
 }
 
@@ -47,6 +48,7 @@ export function DesktopNavMenu({
   mistakeCount,
   onCrossRouteNavigate,
   isGuestMode = false,
+  showGate0Nav = false,
   onLockedNavigate,
 }: DesktopNavMenuProps) {
   const router = useRouter();
@@ -62,6 +64,12 @@ export function DesktopNavMenu({
   const navRef = useRef<HTMLElement | null>(null);
   const chevronRefs = useRef<Partial<Record<NavSection, HTMLButtonElement | null>>>({});
   const menuRefs = useRef<Partial<Record<NavSection, HTMLDivElement | null>>>({});
+
+  const getVisibleChildren = useCallback(
+    (item: NavItem) =>
+      (item.children ?? []).filter((sub) => showGate0Nav || sub.id !== "learn-gate0"),
+    [showGate0Nav],
+  );
 
   const cancelOpenTimer = () => {
     if (openTimerRef.current) {
@@ -87,7 +95,7 @@ export function DesktopNavMenu({
   const prefetchGroup = useCallback(
     (item: NavItem) => {
       prefetchHref(item.href);
-      for (const sub of item.children ?? []) {
+      for (const sub of getVisibleChildren(item)) {
         const subBase = basePath(sub.href);
         if (subBase !== pathname) {
           prefetchHref(subBase);
@@ -95,7 +103,7 @@ export function DesktopNavMenu({
         prefetchHref(sub.href);
       }
     },
-    [pathname, prefetchHref],
+    [getVisibleChildren, pathname, prefetchHref],
   );
 
   // Eagerly warm every top-level & submenu route chunk during browser idle time
@@ -106,7 +114,7 @@ export function DesktopNavMenu({
       if (itemBase !== pathname && (!isGuestMode || isGuestAllowedHref(itemBase))) {
         paths.add(itemBase);
       }
-      for (const sub of item.children ?? []) {
+      for (const sub of getVisibleChildren(item)) {
         const subBase = basePath(sub.href);
         if (subBase !== pathname && (!isGuestMode || isGuestAllowedHref(subBase))) {
           paths.add(subBase);
@@ -126,7 +134,7 @@ export function DesktopNavMenu({
     }
     const timer = window.setTimeout(run, 250);
     return () => window.clearTimeout(timer);
-  }, [isGuestMode, pathname, prefetchHref]);
+  }, [getVisibleChildren, isGuestMode, pathname, prefetchHref]);
 
   const handleNavLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -310,7 +318,8 @@ export function DesktopNavMenu({
     >
       {VYUHAM_NAV.map((item) => {
         const active = section === item.id;
-        const hasChildren = Boolean(item.children && item.children.length > 0);
+        const visibleChildren = getVisibleChildren(item);
+        const hasChildren = visibleChildren.length > 0;
         const isOpen = openMenuId === item.id;
         const itemLocked = isGuestMode && !isGuestAllowedHref(item.href);
 
@@ -437,7 +446,7 @@ export function DesktopNavMenu({
                 onKeyDown={(e) => handleMenuKeyDown(e, item.id)}
                 className="absolute left-0 top-full z-50 mt-0 min-w-[235px] rounded-lg border border-slate-700/80 bg-[#1E293B] py-1.5 shadow-xl"
               >
-                {item.children?.map((sub) => {
+                {visibleChildren.map((sub) => {
                   const subActive = isSubItemActive(sub.href, pathname, searchQuery);
                   const subLocked = isGuestMode && !isGuestAllowedHref(sub.href);
                   return (

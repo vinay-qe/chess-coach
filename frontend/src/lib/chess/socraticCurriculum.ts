@@ -18,6 +18,7 @@ export interface SocraticQuestionStep {
   prompt: string;
   options: SocraticStepOption[];
   correctOptionId: string;
+  acceptedOptionIds?: string[];
 }
 
 export interface SocraticLesson {
@@ -33,6 +34,7 @@ export interface SocraticLesson {
   opponentLastMoveSan: string;
   solutionSan: string;
   solutionUci: string;
+  acceptedUcis: string[];
   hintArrows: Array<{ orig: Square; dest: Square; brush: "green" | "yellow" | "red" }>;
   steps: [
     SocraticQuestionStep,
@@ -141,89 +143,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
   const l1Sol = "d4";
   const l1Uci = resolveSolutionUci(l1Pos.fen, l1Sol);
 
-  // Lesson 2: Spot the Undefended Piece (Black pushes ...b6? leaving Nc6? No, ...Bd7? Better: Black moves queen away leaving knight on c6? Actually ...Nb4? No, undefended Bishop on c5)
-  const l2Pos = applyOneLastMove(
-    [
-      { square: "e1", type: "k", color: "w" },
-      { square: "d1", type: "q", color: "w" },
-      { square: "a1", type: "r", color: "w" },
-      { square: "h1", type: "r", color: "w" },
-      { square: "c4", type: "b", color: "w" },
-      { square: "f3", type: "n", color: "w" },
-      { square: "e4", type: "p", color: "w" },
-      { square: "d2", type: "p", color: "w" },
-      { square: "f2", type: "p", color: "w" },
-      { square: "g2", type: "p", color: "w" },
-      { square: "h2", type: "p", color: "w" },
-      { square: "e8", type: "k", color: "b" },
-      { square: "d8", type: "q", color: "b" },
-      { square: "a8", type: "r", color: "b" },
-      { square: "h8", type: "r", color: "b" },
-      { square: "f8", type: "b", color: "b" },
-      { square: "f6", type: "n", color: "b" },
-      { square: "c6", type: "n", color: "b" },
-      { square: "e5", type: "p", color: "b" },
-      { square: "d7", type: "p", color: "b" },
-      { square: "f7", type: "p", color: "b" },
-      { square: "g7", type: "p", color: "b" },
-      { square: "h7", type: "p", color: "b" },
-    ],
-    "b",
-    "Ng4",
-  );
-  // After ...Ng4, wait e5 is undefended or g4? d1 queen doesn't hit g4; try ...Nh5? No, f3 knight can take e5. Even cleaner: White bishop/queen attacks the loose piece directly.
-  // Re-build Lesson 2 with unmistakable loose piece: Black plays ...Bc5 leaving b5? No, Black plays ...Qd7->...Qa4? No, Black plays ...Nb4?? Wait: Black plays ...Nf6-h5->...e5?
-  // Let's use a super clean tactical capture: Black plays ...Nd4?? -> no, ...Bd6 -> e5 pawn. Better: Queen captures undefended bishop on h5 or knight on e4!
-  const l2Clean = applyOneLastMove(
-    [
-      { square: "g1", type: "k", color: "w" },
-      { square: "d2", type: "q", color: "w" },
-      { square: "f1", type: "r", color: "w" },
-      { square: "c4", type: "b", color: "w" },
-      { square: "f3", type: "n", color: "w" },
-      { square: "c3", type: "n", color: "w" },
-      { square: "f2", type: "p", color: "w" },
-      { square: "g2", type: "p", color: "w" },
-      { square: "h2", type: "p", color: "w" },
-      { square: "e4", type: "p", color: "w" },
-      { square: "g8", type: "k", color: "b" },
-      { square: "d8", type: "q", color: "b" },
-      { square: "f8", type: "r", color: "b" },
-      { square: "g4", type: "b", color: "b" },
-      { square: "c6", type: "n", color: "b" },
-      { square: "f7", type: "p", color: "b" },
-      { square: "g7", type: "p", color: "b" },
-      { square: "h7", type: "p", color: "b" },
-      { square: "d6", type: "p", color: "b" },
-      { square: "e5", type: "p", color: "b" },
-    ],
-    "b",
-    "Bxf3",
-  );
-  // Better yet: a pure loose piece with zero defenders! Black plays ...Bd7->...Be6? No, ...c6?
-  void l2Pos;
-  void l2Clean;
-  const l2Loose = applyOneLastMove(
-    [
-      { square: "g1", type: "k", color: "w" },
-      { square: "e2", type: "q", color: "w" },
-      { square: "d1", type: "r", color: "w" },
-      { square: "f2", type: "p", color: "w" },
-      { square: "g2", type: "p", color: "w" },
-      { square: "h2", type: "p", color: "w" },
-      { square: "d4", type: "p", color: "w" },
-      { square: "g8", type: "k", color: "b" },
-      { square: "b6", type: "q", color: "b" },
-      { square: "d8", type: "r", color: "b" },
-      { square: "e4", type: "n", color: "b" },
-      { square: "f7", type: "p", color: "b" },
-      { square: "g7", type: "p", color: "b" },
-      { square: "h7", type: "p", color: "b" },
-    ],
-    "b",
-    "Qe6",
-  );
-  // Wait: Qe6 defends e4! Move Queen to b4 -> doesn't defend e4, White plays Qxe4!
+  // Lesson 2: Spot the Undefended Piece (Black abandons the e4 knight with ...Qa5)
   const l2Actual = applyOneLastMove(
     [
       { square: "g1", type: "k", color: "w" },
@@ -249,26 +169,6 @@ export function buildGate0Lessons(): SocraticLesson[] {
   const l2Uci = resolveSolutionUci(l2Actual.fen, l2Sol);
 
   // Lesson 3: Royal Fork & Double Attack (Knight forks King & Queen on c7!)
-  const l3Pos = applyOneLastMove(
-    [
-      { square: "g1", type: "k", color: "w" },
-      { square: "d1", type: "r", color: "w" },
-      { square: "b5", type: "n", color: "w" },
-      { square: "f2", type: "p", color: "w" },
-      { square: "g2", type: "p", color: "w" },
-      { square: "h2", type: "p", color: "w" },
-      { square: "e8", type: "k", color: "b" },
-      { square: "e6", type: "q", color: "b" },
-      { square: "a8", type: "r", color: "b" },
-      { square: "f7", type: "p", color: "b" },
-      { square: "g7", type: "p", color: "b" },
-      { square: "h7", type: "p", color: "b" },
-    ],
-    "b",
-    "Qd5",
-  );
-  // Wait: from c7 a knight hits e8 (king) and a8 (rook). Better: fork King on e8 and Queen on d6 -> Nf5? No, f5 hits e7, d6, g7. Fork King on e8 and Queen on e6 -> Nc7+ hits e8, e6, a8!
-  void l3Pos;
   const l3Fork = applyOneLastMove(
     [
       { square: "g1", type: "k", color: "w" },
@@ -290,7 +190,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
   const l3Sol = "Nc7+";
   const l3Uci = resolveSolutionUci(l3Fork.fen, l3Sol);
 
-  // Lesson 4: Absolute Pin along the e-file (Re1 pins Black Knight on e6 to King on e8)
+  // Lesson 4: Absolute Pin along the e-file (both Re1 and Qe2 pin the Black Knight on e6 to King on e8)
   const l4Pos = applyOneLastMove(
     [
       { square: "g1", type: "k", color: "w" },
@@ -311,9 +211,10 @@ export function buildGate0Lessons(): SocraticLesson[] {
     "b",
     "Rd8",
   );
-  // After ...Rd8, White plays Re1! pinning the undefended knight on e6 to the king on e8!
+  // After ...Rd8, both Re1 and Qe2 establish a winning absolute pin against the knight on e6.
   const l4Sol = "Re1";
   const l4Uci = resolveSolutionUci(l4Pos.fen, l4Sol);
+  const l4AltUci = resolveSolutionUci(l4Pos.fen, "Qe2");
 
   // Lesson 5: Back-Rank Mate & King Safety Check
   const l5Pos = applyOneLastMove(
@@ -337,9 +238,6 @@ export function buildGate0Lessons(): SocraticLesson[] {
   const l5Sol = "Rd8#";
   const l5Uci = resolveSolutionUci(l5Pos.fen, l5Sol);
 
-  // Silence unused warning for intermediate draft variable
-  void l2Loose;
-
   cachedLessons = [
     {
       id: "gate0-center-tempo",
@@ -354,6 +252,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
       opponentLastMoveSan: l1Pos.lastMoveSan,
       solutionSan: l1Sol,
       solutionUci: l1Uci,
+      acceptedUcis: [l1Uci],
       hintArrows: [
         { orig: "d2", dest: "d4", brush: "green" },
         { orig: "c4", dest: "f7", brush: "yellow" },
@@ -472,6 +371,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
       opponentLastMoveSan: l2Actual.lastMoveSan,
       solutionSan: l2Sol,
       solutionUci: l2Uci,
+      acceptedUcis: [l2Uci],
       hintArrows: [
         { orig: "e2", dest: "e4", brush: "green" },
         { orig: "d5", dest: "a5", brush: "red" },
@@ -590,6 +490,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
       opponentLastMoveSan: l3Fork.lastMoveSan,
       solutionSan: l3Sol,
       solutionUci: l3Uci,
+      acceptedUcis: [l3Uci],
       hintArrows: [
         { orig: "b5", dest: "c7", brush: "green" },
         { orig: "c7", dest: "e8", brush: "yellow" },
@@ -709,6 +610,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
       opponentLastMoveSan: l4Pos.lastMoveSan,
       solutionSan: l4Sol,
       solutionUci: l4Uci,
+      acceptedUcis: [l4Uci, l4AltUci],
       hintArrows: [
         { orig: "d1", dest: "e1", brush: "green" },
         { orig: "e1", dest: "e8", brush: "yellow" },
@@ -766,7 +668,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
           step: 3,
           title: "Candidate Moves",
           shortLabel: "3. Candidates",
-          prompt: "Pick the move that establishes the absolute pin immediately.",
+          prompt: "Pick a move that establishes the absolute pin immediately.",
           options: [
             {
               id: "a",
@@ -781,16 +683,17 @@ export function buildGate0Lessons(): SocraticLesson[] {
             {
               id: "c",
               label: "Qe2",
-              feedback: "Qe2 also pins, though check if putting the rook on e1 keeps the queen free to defend or double—Re1 is cleanest here.",
+              feedback: "Qe2 also establishes the winning absolute pin along the e-file! Both Re1 and Qe2 win the knight.",
             },
           ],
           correctOptionId: "a",
+          acceptedOptionIds: ["a", "c"],
         },
         {
           step: 4,
           title: "Calculation Validation",
           shortLabel: "4. Validate",
-          prompt: "After Re1, what is Black's critical defensive problem?",
+          prompt: "After Re1 (or Qe2), what is Black's critical defensive problem?",
           options: [
             {
               id: "a",
@@ -799,19 +702,19 @@ export function buildGate0Lessons(): SocraticLesson[] {
             },
             {
               id: "b",
-              label: "Black's knight is frozen, so Black must spend time defending e6—allowing White to add attackers (like Qe2 or f4-f5).",
+              label: "Black's knight is frozen, so Black must spend time defending e6—allowing White to add attackers (like Qe2 or Re1).",
               feedback: "Correct! With e6 immobilized, White can calmly double on the e-file or push pawns against the pinned piece.",
             },
             {
               id: "c",
-              label: "Black can capture White's rook with ...Kxe1.",
+              label: "Black can capture White's pinning piece with ...Kxe1.",
               feedback: "The king only moves one square at a time.",
             },
           ],
           correctOptionId: "b",
         },
       ],
-      step5Instruction: "Board unlocked! Pin the e6 knight to the king (d1 to e1).",
+      step5Instruction: "Board unlocked! Pin the e6 knight to the king along the e-file (Re1 or Qe2).",
       completionTakeaway: "An absolute pin strips a piece of mobility—keep piling pressure onto the pinned piece.",
     },
     {
@@ -827,6 +730,7 @@ export function buildGate0Lessons(): SocraticLesson[] {
       opponentLastMoveSan: l5Pos.lastMoveSan,
       solutionSan: l5Sol,
       solutionUci: l5Uci,
+      acceptedUcis: [l5Uci],
       hintArrows: [
         { orig: "d1", dest: "d8", brush: "green" },
       ],
@@ -949,8 +853,9 @@ export function validateSocraticStepAnswer(
   if (!picked) {
     return { correct: false, feedback: "Choose one of the listed options." };
   }
+  const acceptedOptions = stepDef.acceptedOptionIds ?? [stepDef.correctOptionId];
   return {
-    correct: selectedOptionId === stepDef.correctOptionId,
+    correct: acceptedOptions.includes(selectedOptionId),
     feedback: picked.feedback,
   };
 }
@@ -986,13 +891,15 @@ export function validateSocraticMoveExecution(
     };
   }
   const playedUci = `${moved.from}${moved.to}${moved.promotion ?? ""}`;
-  const isMatch = moved.san === lesson.solutionSan || playedUci === lesson.solutionUci;
+  const accepted =
+    lesson.acceptedUcis.length > 0 ? lesson.acceptedUcis : [lesson.solutionUci];
+  const isMatch = accepted.includes(playedUci) || moved.san === lesson.solutionSan;
   if (!isMatch) {
     return {
       correct: false,
       playedSan: moved.san,
       nextFen: lesson.fen,
-      feedback: `${moved.san} doesn't match the move you validated in Step 3 (${lesson.solutionSan}). Try again!`,
+      feedback: `${moved.san} doesn't match the validated candidate move (${lesson.solutionSan}). Try again!`,
     };
   }
   return {

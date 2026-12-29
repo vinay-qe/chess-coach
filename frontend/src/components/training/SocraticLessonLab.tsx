@@ -430,7 +430,11 @@ export function SocraticLessonLab() {
                   <div className="mt-2.5 space-y-1.5">
                     {activeQuestionStep.options.map((opt) => {
                       const picked = selectedOption === opt.id;
-                      const isCorrect = opt.id === activeQuestionStep.correctOptionId;
+                      const isCorrect = (
+                        activeQuestionStep.acceptedOptionIds ?? [
+                          activeQuestionStep.correctOptionId,
+                        ]
+                      ).includes(opt.id);
                       const styleClass = picked
                         ? isCorrect
                           ? "border-emerald-400 bg-emerald-500/15 text-[#F8FAFC]"

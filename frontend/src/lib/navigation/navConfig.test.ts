@@ -36,6 +36,8 @@ test("VYUHAM_NAV preserves canonical deep-link URL contracts", () => {
     "/openings?mode=drill",
     "/openings?mode=spar",
     "/learn?tab=endgame",
+    "/learn?tab=calc",
+    "/learn?tab=gate0",
     "/learn/vision",
     "/studies?mode=drill",
     "/openings?tab=pinned",
@@ -73,6 +75,9 @@ test("isSubItemActive distinguishes base routes from parameterized submenu route
   assert.equal(isSubItemActive("/learn", "/learn", ""), true);
   assert.equal(isSubItemActive("/learn", "/learn", "tab=endgame"), false);
   assert.equal(isSubItemActive("/learn?tab=endgame", "/learn", "tab=endgame"), true);
+  assert.equal(isSubItemActive("/learn?tab=calc", "/learn", "tab=calc"), true);
+  assert.equal(isSubItemActive("/learn?tab=gate0", "/learn", "tab=gate0"), true);
+  assert.equal(isSubItemActive("/learn?tab=calc", "/learn", "tab=endgame"), false);
   assert.equal(isSubItemActive("/learn/vision", "/learn/vision", ""), true);
 });
 

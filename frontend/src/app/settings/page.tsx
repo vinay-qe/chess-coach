@@ -678,6 +678,55 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-[#334155] bg-[#0F172A]/70 p-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#E2E8F0]">
+                        Show Foundation (Gate 0)
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#94A3B8]">
+                        Gate 0 Socratic Track is shown automatically for players rated under 1200. Enable this toggle to show it in Learn &amp; Labs and primary navigation for 1200+ or Guest Mode.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={accountState.showGate0Foundation}
+                      aria-label="Show Foundation (Gate 0)"
+                      data-testid="settings-toggle-gate0"
+                      onClick={() => {
+                        const nextVal = !accountState.showGate0Foundation;
+                        const nextState: AccountSettingsState = {
+                          ...accountState,
+                          showGate0Foundation: nextVal,
+                        };
+                        setAccountState(nextState);
+                        saveAccountSettings(nextState);
+                        emitProfileUpdated();
+                        setNotice({
+                          tone: "ok",
+                          text: nextVal
+                            ? "Gate 0 Socratic Track enabled in Learn & Labs and primary navigation."
+                            : "Gate 0 Socratic Track hidden for 1200+ and Guest Mode.",
+                        });
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                        accountState.showGate0Foundation
+                          ? "border-[#F59E0B] bg-[#F59E0B]"
+                          : "border-[#475569] bg-[#1E293B]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-[#0F172A] shadow transition-transform ${
+                          accountState.showGate0Foundation
+                            ? "translate-x-6"
+                            : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex justify-end border-t border-[#334155]/70 pt-3">
                   <button
                     type="submit"

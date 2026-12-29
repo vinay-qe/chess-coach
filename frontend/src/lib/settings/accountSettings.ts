@@ -18,6 +18,7 @@ export interface AccountSettingsState {
   role: UserAccountRole;
   primaryPlatform: PrimaryChessPlatform;
   coaches: CoachConsentRecord[];
+  showGate0Foundation: boolean;
 }
 
 export const ACCOUNT_SETTINGS_STORAGE_KEY = "vyuham.accountSettings.v1";
@@ -28,6 +29,7 @@ export function getDefaultAccountSettings(): AccountSettingsState {
     role: "player",
     primaryPlatform: "lichess",
     coaches: [],
+    showGate0Foundation: false,
   };
 }
 
@@ -65,7 +67,8 @@ export function loadAccountSettings(): AccountSettingsState {
                 : new Date().toISOString(),
           }))
       : [];
-    return { role, primaryPlatform, coaches };
+    const showGate0Foundation = parsed.showGate0Foundation === true;
+    return { role, primaryPlatform, coaches, showGate0Foundation };
   } catch {
     return fallback;
   }

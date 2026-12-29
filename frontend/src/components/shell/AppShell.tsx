@@ -27,6 +27,7 @@ import {
   getLichessCooldownRemainingSec,
   getMistakeQueue,
   loadCachedLichessSync,
+  loadOtbConfig,
   restoreUserLocalState,
   runLiveLichessSync,
   saveSyncHealth,
@@ -48,7 +49,14 @@ import {
   resetCloudSyncCooldown,
   syncUserCloudState,
 } from "@/lib/training/cloudSync";
-import { PROFILE_UPDATED_EVENT } from "@/lib/settings/accountSettings";
+import {
+  PROFILE_UPDATED_EVENT,
+  loadAccountSettings,
+} from "@/lib/settings/accountSettings";
+import {
+  resolvePlayerEstimatedRating,
+  shouldShowGate0Track,
+} from "@/lib/training/learnGating";
 import { deleteOtbPhotoBlob } from "@/lib/storage/offlineDb";
 import {
   SYNC_QUEUE_EVENT,
@@ -783,6 +791,19 @@ export function AppShell({
     ),
   };
 
+  const showGate0Nav = useMemo(() => {
+    void localTick;
+    if (!isClient) return false;
+    const settings = loadAccountSettings();
+    const otb = loadOtbConfig();
+    const estimatedRating = resolvePlayerEstimatedRating(syncData, otb);
+    return shouldShowGate0Track({
+      estimatedRating,
+      isGuestMode,
+      showGate0Foundation: settings.showGate0Foundation,
+    });
+  }, [isClient, isGuestMode, localTick, syncData]);
+
   const navItems: {
     id: NavSection;
     href: string;
@@ -794,6 +815,7 @@ export function AppShell({
     icon: ReactNode;
   }[] = VYUHAM_NAV.map((item) => ({
     ...item,
+    children: item.children?.filter((sub) => showGate0Nav || sub.id !== "learn-gate0"),
     badge:
       item.badgeKey === "mistakesDue" && mistakeCount > 0
         ? mistakeCount
@@ -1080,6 +1102,7 @@ export function AppShell({
                   section={section}
                   mistakeCount={mistakeCount}
                   isGuestMode={isGuestMode}
+                  showGate0Nav={showGate0Nav}
                   onLockedNavigate={(label) => setGuestGateFeature(label)}
                   onCrossRouteNavigate={(href) => setNavPendingPath(href.split("?")[0] || "/")}
                 />

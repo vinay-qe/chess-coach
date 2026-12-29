@@ -113,22 +113,28 @@ export const VYUHAM_NAV: readonly NavItem[] = [
     href: "/learn",
     children: [
       {
-        id: "learn-gate0",
-        label: "Gate 0 Socratic Track",
-        href: "/learn",
-        description: "5-step interactive foundation lessons",
-      },
-      {
         id: "learn-endgame",
         label: "Endgame Conversion Lab",
         href: "/learn?tab=endgame",
         description: "Lucena, Philidor, Opposition & SF19 gate",
       },
       {
+        id: "learn-calc",
+        label: "Calculation & Prophylaxis Lab",
+        href: "/learn?tab=calc",
+        description: "Candidate moves & prophylaxis from your games & studies",
+      },
+      {
         id: "learn-vision",
         label: "Board-Vision Lab",
         href: "/learn/vision",
         description: "Loose-piece sweep & 30s coordinate sprint",
+      },
+      {
+        id: "learn-gate0",
+        label: "Gate 0 Socratic Track",
+        href: "/learn?tab=gate0",
+        description: "5-step interactive foundation lessons (< 1200)",
       },
     ],
   },
