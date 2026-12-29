@@ -27,6 +27,7 @@ import {
   saveAccountSettings,
   type UserAccountRole,
 } from "@/lib/settings/accountSettings";
+import { sanitizeNextPath } from "@/lib/auth/pkce";
 
 type Mode = "signin" | "signup" | "forgot";
 type Banner = { kind: "error" | "success" | "info"; text: string } | null;
@@ -81,6 +82,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("signin");
   const [signupRole, setSignupRole] = useState<UserAccountRole>("player");
+  const [nextPath, setNextPath] = useState<string>("");
   const [coachAcademy, setCoachAcademy] = useState("");
   const [coachTitle, setCoachTitle] = useState<string>("None");
   const [displayName, setDisplayName] = useState("");
@@ -137,6 +139,7 @@ export default function LoginPage() {
     const oauthError = params.get("error");
     const requestedMode = params.get("mode");
     const requestedRole = params.get("role");
+    const safeNext = sanitizeNextPath(params.get("next"), "");
 
     let nextBanner: Banner = null;
     if (lichessError) {
@@ -148,8 +151,14 @@ export default function LoginPage() {
         kind: "info",
         text: `Lichess authorized @${lichessLinked}. To enable 1-click Lichess sign-in, configure your server-side auth secret in Vercel—or sign in with email first, then link Lichess from the top bar.`,
       };
+    } else if (safeNext.includes("tab=coach") && safeNext.includes("inviteCoach=")) {
+      nextBanner = {
+        kind: "info",
+        text: "Sign in to your Player account to review and approve your coach's access request.",
+      };
     }
     const id = window.setTimeout(() => {
+      if (safeNext) setNextPath(safeNext);
       if (requestedRole === "coach") {
         setSignupRole("coach");
         setMode("signup");
@@ -179,10 +188,15 @@ export default function LoginPage() {
   async function signInWithGoogle() {
     setBanner(null);
     disableGuestDemoCookie();
-    const redirectTo =
-      isSignUp && signupRole === "coach"
-        ? `${window.location.origin}/auth/callback?next=/coach&role=coach`
-        : `${window.location.origin}/auth/callback`;
+    const callbackParams = new URLSearchParams();
+    if (nextPath) {
+      callbackParams.set("next", nextPath);
+    } else if (isSignUp && signupRole === "coach") {
+      callbackParams.set("next", "/coach");
+      callbackParams.set("role", "coach");
+    }
+    const qs = callbackParams.toString();
+    const redirectTo = `${window.location.origin}/auth/callback${qs ? `?${qs}` : ""}`;
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo },
@@ -313,7 +327,7 @@ export default function LoginPage() {
         : "player";
     if (data.session) {
       disableGuestDemoCookie();
-      router.replace(resolvedRole === "coach" ? "/coach" : "/dashboard");
+      router.replace(nextPath || (resolvedRole === "coach" ? "/coach" : "/dashboard"));
       router.refresh();
     } else {
       setBanner({

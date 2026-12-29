@@ -71,7 +71,12 @@ export async function updateSession(request: NextRequest) {
 
   if (!isAuthenticated && !isPublic) {
     const url = request.nextUrl.clone();
+    const intended = `${path}${request.nextUrl.search}`;
     url.pathname = "/login";
+    url.search = "";
+    if (path !== "/" && !path.startsWith("/login")) {
+      url.searchParams.set("next", intended);
+    }
     return NextResponse.redirect(url);
   }
   if (isAuthenticated && isPublic) {

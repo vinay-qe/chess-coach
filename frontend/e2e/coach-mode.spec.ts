@@ -250,3 +250,72 @@ test("Coach roster enforces consent gating, cleans heatmap rows, dispatches dril
     expect(overflow, `Horizontal overflow at ${vp.width}x${vp.height}`).toBe(true);
   }
 });
+
+test("Settings Coach tab shows Student Consent & Invites for Coach accounts", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "vyuham.accountSettings.v1",
+      JSON.stringify({
+        role: "coach",
+        primaryPlatform: "lichess",
+        coaches: [],
+        showGate0Foundation: false,
+      }),
+    );
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${BASE_URL}/settings?tab=coach&demo=1`, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle").catch(() => {});
+
+  await expect(page.locator('[data-testid="settings-panel-coach-invites"]')).toBeVisible();
+  await expect(page.locator('[data-testid="settings-copy-consent-link-btn"]')).toBeVisible();
+  await expect(page.locator('[data-testid="settings-send-consent-email-link"]')).toBeVisible();
+  await expect(page.locator('[data-testid="settings-panel-coach"]')).toHaveCount(0);
+});
+
+test("Settings Coach tab shows unclipped Coach Access & Consent for Players with invite prefill", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "vyuham.accountSettings.v1",
+      JSON.stringify({
+        role: "player",
+        primaryPlatform: "lichess",
+        coaches: [],
+        showGate0Foundation: false,
+      }),
+    );
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(
+    `${BASE_URL}/settings?tab=coach&inviteCoach=GM+Rao&inviteEmail=rao%40example.com&coachId=123e4567-e89b-12d3-a456-426614174000&demo=1`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await page.waitForLoadState("networkidle").catch(() => {});
+
+  await expect(page.locator('[data-testid="settings-panel-coach"]')).toBeVisible();
+  await expect(page.locator('[data-testid="settings-coach-name-input"]')).toHaveValue("GM Rao");
+  await expect(page.locator('[data-testid="settings-coach-email-input"]')).toHaveValue("rao@example.com");
+
+  for (const vp of [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+  ]) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(100);
+    const fits = await page.evaluate(() => {
+      const btn = document.querySelector('[data-testid="settings-add-coach-btn"]');
+      const panel = document.querySelector('[data-testid="settings-panel-coach"]');
+      if (!btn || !panel) return false;
+      const btnRect = btn.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      return (
+        document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+        btnRect.right <= panelRect.right + 1
+      );
+    });
+    expect(fits, `Grant Access clipped or horizontal overflow at ${vp.width}x${vp.height}`).toBe(true);
+  }
+});
+

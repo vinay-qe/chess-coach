@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildCoachConsentInviteUrl,
+  buildCoachConsentMailtoUrl,
   buildCohortHeatmapRows,
   buildPreLessonSummaryMarkdown,
   canAssignDrillsToStudent,
@@ -230,4 +231,24 @@ test("buildCoachConsentInviteUrl builds player settings deep-link", () => {
     url,
     "https://vyuham.app/settings?tab=coach&inviteCoach=GM+Rao&inviteEmail=rao%40vyuham.app",
   );
+
+  const withId = buildCoachConsentInviteUrl({
+    origin: "https://vyuham.app",
+    coachName: "GM Rao",
+    coachEmail: "rao@vyuham.app",
+    coachId: "123e4567-e89b-12d3-a456-426614174000",
+  });
+  assert.equal(
+    withId,
+    "https://vyuham.app/settings?tab=coach&inviteCoach=GM+Rao&inviteEmail=rao%40vyuham.app&coachId=123e4567-e89b-12d3-a456-426614174000",
+  );
+
+  const mailto = buildCoachConsentMailtoUrl({
+    studentEmail: "student@example.com",
+    coachName: "GM Rao",
+    inviteUrl: withId,
+  });
+  assert.ok(mailto.startsWith("mailto:student%40example.com?subject="));
+  assert.match(decodeURIComponent(mailto), /Grant Access/);
+  assert.match(decodeURIComponent(mailto), /coachId=123e4567-e89b-12d3-a456-426614174000/);
 });

@@ -7,6 +7,7 @@ export type CoachConsentStatus = "approved" | "pending" | "revoked";
 
 export interface CoachConsentRecord {
   id: string;
+  coachUserId?: string | null;
   name: string;
   email: string;
   scope: CoachAccessScope;

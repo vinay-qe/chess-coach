@@ -448,6 +448,7 @@ export function buildCoachConsentInviteUrl(params: {
   origin: string;
   coachName: string;
   coachEmail: string;
+  coachId?: string | null;
 }): string {
   const base = params.origin.replace(/\/+$/, "");
   const query = new URLSearchParams({
@@ -455,7 +456,27 @@ export function buildCoachConsentInviteUrl(params: {
     inviteCoach: params.coachName.trim() || "Coach",
     inviteEmail: params.coachEmail.trim(),
   });
+  const cleanCoachId = params.coachId?.trim();
+  if (cleanCoachId) {
+    query.set("coachId", cleanCoachId);
+  }
   return `${base}/settings?${query.toString()}`;
+}
+
+export function buildCoachConsentMailtoUrl(params: {
+  studentEmail?: string | null;
+  coachName: string;
+  inviteUrl: string;
+}): string {
+  const recipient = (params.studentEmail ?? "").trim();
+  const safeCoach = params.coachName.trim() || "Your Coach";
+  const subject = encodeURIComponent(
+    `${safeCoach} requested access on Vyuham Chess`,
+  );
+  const body = encodeURIComponent(
+    `Hi,\n\nI'd like to connect with you on Vyuham Chess so we can review your games and training progress together.\n\n1. Open this consent link:\n${params.inviteUrl}\n\n2. Sign in to your Player account.\n3. Choose Full (Games, Mistakes & DNA) or Games Only, then click Grant Access.\n\nYou own your data and can revoke access anytime.\n\n— ${safeCoach}`,
+  );
+  return `mailto:${encodeURIComponent(recipient)}?subject=${subject}&body=${body}`;
 }
 
 export function loadCoachRoster(): CoachRosterStudent[] {

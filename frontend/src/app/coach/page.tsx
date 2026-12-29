@@ -12,6 +12,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { useIsClient } from "@/lib/clientHydration";
+import { createClient } from "@/lib/supabase/client";
+import { isGuestDemoCookieEnabled } from "@/lib/aow/byokStorage";
 import type { CoachNavSection } from "@/lib/navigation/navConfig";
 import {
   PROFILE_UPDATED_EVENT,
@@ -25,6 +27,7 @@ import {
   DRILL_TARGET_MOTIFS,
   DRILL_VOLUME_OPTIONS,
   buildCoachConsentInviteUrl,
+  buildCoachConsentMailtoUrl,
   buildCohortHeatmapRows,
   buildPreLessonSummaryMarkdown,
   canAssignDrillsToStudent,
@@ -45,6 +48,10 @@ import {
   type DrillFocusScope,
   type SanitizedCoachStudent,
 } from "@/lib/coach/coachWorkspace";
+import {
+  fetchCoachRosterFromCloud,
+  insertCoachDrillAssignmentInCloud,
+} from "@/lib/coach/coachConsentCloud";
 
 type CoachTab =
   | "dashboard"
@@ -216,6 +223,12 @@ export default function CoachPage() {
   const [notifyStudent, setNotifyStudent] = useState<boolean>(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  const [authCoach, setAuthCoach] = useState<{
+    id: string;
+    name: string;
+    email: string;
+  } | null>(null);
+
   useEffect(() => {
     const onProfileUpdated = () => setProfileTick((t) => t + 1);
     window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
@@ -223,6 +236,54 @@ export default function CoachPage() {
       window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isClient) return;
+    const isDemo =
+      isGuestDemoCookieEnabled() ||
+      new URLSearchParams(window.location.search).get("demo") === "1";
+    if (isDemo) return;
+
+    let active = true;
+    (async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!active || !user) return;
+        const md = user.user_metadata ?? {};
+        const name =
+          (typeof md.display_name === "string" && md.display_name.trim()) ||
+          (user.email ? user.email.split("@")[0] : "Coach");
+        setAuthCoach({
+          id: user.id,
+          name,
+          email: user.email ?? "",
+        });
+        const cloudStudents = await fetchCoachRosterFromCloud(
+          user.id,
+          user.email ?? null,
+        );
+        if (!active || !cloudStudents) return;
+        setRosterOverride((prev) => {
+          const base = prev ?? loadCoachRoster();
+          const cloudIds = new Set(cloudStudents.map((s) => s.id));
+          const merged = [
+            ...cloudStudents,
+            ...base.filter((b) => !cloudIds.has(b.id)),
+          ];
+          return merged;
+        });
+      } catch {
+        // Offline or unconfigured Supabase — keep local roster
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isClient, profileTick]);
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message);
@@ -233,9 +294,11 @@ export default function CoachPage() {
 
   const coachIdentity = useMemo(() => {
     void profileTick;
-    if (!isClient) return { name: "Coach", email: "coach@vyuham.app" };
-    return loadShellCoachIdentity();
-  }, [isClient, profileTick]);
+    if (authCoach) return authCoach;
+    if (!isClient) return { id: "", name: "Coach", email: "coach@vyuham.app" };
+    const local = loadShellCoachIdentity();
+    return { id: "", name: local.name, email: local.email };
+  }, [authCoach, isClient, profileTick]);
 
   const rawRoster = useMemo(() => {
     void profileTick;
@@ -314,8 +377,19 @@ export default function CoachPage() {
       origin,
       coachName: coachIdentity.name,
       coachEmail: coachIdentity.email,
+      coachId: coachIdentity.id || undefined,
     });
-  }, [coachIdentity.email, coachIdentity.name]);
+  }, [coachIdentity.email, coachIdentity.id, coachIdentity.name]);
+
+  const inviteMailtoUrl = useMemo(
+    () =>
+      buildCoachConsentMailtoUrl({
+        studentEmail: newStudentEmail,
+        coachName: coachIdentity.name,
+        inviteUrl,
+      }),
+    [coachIdentity.name, inviteUrl, newStudentEmail],
+  );
 
   const cohortComplianceAverages = useMemo(() => {
     const fullActive = activeConsentedStudents.filter(
@@ -435,6 +509,12 @@ export default function CoachPage() {
     const next = [created, ...assignments];
     setAssignmentsOverride(next);
     saveCoachAssignments(next);
+    if (authCoach?.id) {
+      void insertCoachDrillAssignmentInCloud({
+        coachUserId: authCoach.id,
+        assignment: created,
+      });
+    }
     showToast(formatAssignmentConfirmation(created));
   }
 
@@ -923,18 +1003,26 @@ export default function CoachPage() {
       {inviteOpen && (
         <div
           data-testid="coach-invite-link-box"
-          className="rounded-xl border border-[#F59E0B]/40 bg-[#0F172A] p-3 text-xs"
+          className="space-y-2 rounded-xl border border-[#F59E0B]/40 bg-[#0F172A] p-3 text-xs"
         >
-          <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
-            Student Consent Invite Link
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
+              Student Consent Invite Link
+            </span>
+            <a
+              href={inviteMailtoUrl}
+              className="inline-flex items-center rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+            >
+              Send via Email
+            </a>
+          </div>
           <input
             type="text"
             readOnly
             value={inviteUrl}
             aria-label="Student consent invite URL"
             onFocus={(e) => e.currentTarget.select()}
-            className="mt-1.5 w-full rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-[11px] text-[#F8FAFC]"
+            className="w-full rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-[11px] text-[#F8FAFC]"
           />
         </div>
       )}
@@ -1201,9 +1289,17 @@ export default function CoachPage() {
             </div>
 
             {inviteOpen && (
-              <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0F172A] p-3 text-xs">
-                <span className="font-semibold text-[#FBBF24]">Invite URL: </span>
-                <span className="break-all font-mono text-[#CBD5E1]">{inviteUrl}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#0F172A] p-3 text-xs">
+                <div className="min-w-0 flex-1">
+                  <span className="font-semibold text-[#FBBF24]">Invite URL: </span>
+                  <span className="break-all font-mono text-[#CBD5E1]">{inviteUrl}</span>
+                </div>
+                <a
+                  href={inviteMailtoUrl}
+                  className="inline-flex shrink-0 items-center rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                >
+                  Send via Email
+                </a>
               </div>
             )}
 

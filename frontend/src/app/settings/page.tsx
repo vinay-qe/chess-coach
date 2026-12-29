@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import {
@@ -13,6 +14,15 @@ import {
   type ByokSettings,
 } from "@/lib/aow/byokStorage";
 import { useIsClient } from "@/lib/clientHydration";
+import {
+  buildCoachConsentInviteUrl,
+  buildCoachConsentMailtoUrl,
+} from "@/lib/coach/coachWorkspace";
+import {
+  deletePlayerCoachConsentInCloud,
+  fetchPlayerCoachConsentsFromCloud,
+  upsertPlayerCoachConsentInCloud,
+} from "@/lib/coach/coachConsentCloud";
 import {
   emitProfileUpdated,
   getDefaultAccountSettings,
@@ -95,20 +105,25 @@ function SettingsTabSync({
   onInviteCoach,
 }: {
   onTabChange: (tab: SettingsTabId) => void;
-  onInviteCoach?: (invite: { name: string; email: string }) => void;
+  onInviteCoach?: (invite: { name: string; email: string; coachId?: string }) => void;
 }) {
   const sp = useSearchParams();
   const tab = parseTabParam(sp.get("tab"));
   const inviteCoach = sp.get("inviteCoach")?.trim() ?? "";
   const inviteEmail = sp.get("inviteEmail")?.trim() ?? "";
+  const coachId = sp.get("coachId")?.trim() ?? "";
   useEffect(() => {
     onTabChange(tab);
   }, [onTabChange, tab]);
   useEffect(() => {
     if (onInviteCoach && (inviteCoach || inviteEmail)) {
-      onInviteCoach({ name: inviteCoach, email: inviteEmail });
+      onInviteCoach({
+        name: inviteCoach,
+        email: inviteEmail,
+        coachId: coachId || undefined,
+      });
     }
-  }, [inviteCoach, inviteEmail, onInviteCoach]);
+  }, [coachId, inviteCoach, inviteEmail, onInviteCoach]);
   return null;
 }
 
@@ -211,6 +226,8 @@ export default function SettingsPage() {
   // Coach form state
   const [coachName, setCoachName] = useState("");
   const [coachEmail, setCoachEmail] = useState("");
+  const [invitedCoachId, setInvitedCoachId] = useState<string | null>(null);
+  const [inviteStudentEmail, setInviteStudentEmail] = useState("");
   const [coachScope, setCoachScope] = useState<CoachAccessScope>("full");
 
   // Notices & busy flags
@@ -240,6 +257,8 @@ export default function SettingsPage() {
         setUserId(user.id);
         setEmail(user.email ?? "");
         const md = user.user_metadata ?? {};
+        const metadataRole: UserAccountRole =
+          md.account_role === "coach" ? "coach" : "player";
         let nextDisplay =
           (typeof md.display_name === "string" && md.display_name.trim()) ||
           (user.email ? user.email.split("@")[0] : "");
@@ -275,6 +294,24 @@ export default function SettingsPage() {
         if (nextDisplay) setDisplayName(nextDisplay);
         if (nextLichess) setLichessHandle(nextLichess);
         if (nextChesscom) setChesscomHandle(nextChesscom);
+
+        const cloudConsents = await fetchPlayerCoachConsentsFromCloud(user.id);
+        if (!active) return;
+        setAccountState((prev) => {
+          const nextRole =
+            metadataRole === "coach" ? "coach" : prev.role;
+          const nextCoaches =
+            cloudConsents !== null
+              ? cloudConsents
+              : prev.coaches;
+          const merged: AccountSettingsState = {
+            ...prev,
+            role: nextRole,
+            coaches: nextCoaches,
+          };
+          saveAccountSettings(merged);
+          return merged;
+        });
       } catch {
         // Offline or unconfigured Supabase — keep local values
       }
@@ -283,7 +320,7 @@ export default function SettingsPage() {
     return () => {
       active = false;
     };
-  }, [isClient]);
+  }, [isClient, setAccountState]);
 
   const selectTab = useCallback((tab: SettingsTabId) => {
     setActiveTab(tab);
@@ -446,7 +483,7 @@ export default function SettingsPage() {
     });
   }
 
-  function handleAddCoach(e: React.FormEvent) {
+  async function handleAddCoach(e: React.FormEvent) {
     e.preventDefault();
     const cleanName = coachName.trim();
     const cleanEmail = coachEmail.trim();
@@ -459,31 +496,72 @@ export default function SettingsPage() {
     }
     const newCoach: CoachConsentRecord = {
       id: `coach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      coachUserId: invitedCoachId,
       name: cleanName,
-      email: cleanEmail,
+      email: cleanEmail.toLowerCase(),
       scope: coachScope,
       status: "approved",
       updatedAt: new Date().toISOString(),
     };
     const next: AccountSettingsState = {
       ...accountState,
-      coaches: [newCoach, ...accountState.coaches],
+      coaches: [
+        newCoach,
+        ...accountState.coaches.filter(
+          (c) => c.email.trim().toLowerCase() !== cleanEmail.toLowerCase(),
+        ),
+      ],
     };
     setAccountState(next);
     saveAccountSettings(next);
     emitProfileUpdated();
     setCoachName("");
     setCoachEmail("");
-    setNotice({
-      tone: "ok",
-      text: `Granted ${coachScope === "full" ? "Full" : "Games Only"} access to ${cleanName}.`,
-    });
+    setInvitedCoachId(null);
+
+    if (userId) {
+      const res = await upsertPlayerCoachConsentInCloud({
+        studentUserId: userId,
+        studentDisplayName: displayName || email || "Player",
+        coachUserId: newCoach.coachUserId,
+        coachName: newCoach.name,
+        coachEmail: newCoach.email,
+        scope: newCoach.scope,
+        status: "approved",
+      });
+      if (res.ok && res.record) {
+        setAccountState((prev) => {
+          const synced: AccountSettingsState = {
+            ...prev,
+            coaches: prev.coaches.map((c) =>
+              c.email.trim().toLowerCase() === res.record!.email.trim().toLowerCase()
+                ? res.record!
+                : c,
+            ),
+          };
+          saveAccountSettings(synced);
+          return synced;
+        });
+      }
+      setNotice({
+        tone: res.ok ? "ok" : "warn",
+        text: res.ok
+          ? `Granted ${coachScope === "full" ? "Full" : "Games Only"} access to ${cleanName}.`
+          : `Saved locally; cloud consent sync failed (${res.error ?? "retry later"}).`,
+      });
+    } else {
+      setNotice({
+        tone: "ok",
+        text: `Granted ${coachScope === "full" ? "Full" : "Games Only"} access to ${cleanName} (saved locally).`,
+      });
+    }
   }
 
-  function handleUpdateCoachStatus(
+  async function handleUpdateCoachStatus(
     id: string,
     status: CoachConsentRecord["status"],
   ) {
+    const target = accountState.coaches.find((c) => c.id === id);
     const next: AccountSettingsState = {
       ...accountState,
       coaches: accountState.coaches.map((c) =>
@@ -495,9 +573,30 @@ export default function SettingsPage() {
     setAccountState(next);
     saveAccountSettings(next);
     emitProfileUpdated();
+
+    if (userId && target) {
+      const res = await upsertPlayerCoachConsentInCloud({
+        studentUserId: userId,
+        studentDisplayName: displayName || email || "Player",
+        coachUserId: target.coachUserId,
+        coachName: target.name,
+        coachEmail: target.email,
+        scope: target.scope,
+        status,
+      });
+      setNotice({
+        tone: res.ok ? "ok" : "warn",
+        text: res.ok
+          ? status === "revoked"
+            ? `Revoked access for ${target.name}.`
+            : `Approved access for ${target.name}.`
+          : `Updated locally; cloud sync failed (${res.error ?? "retry later"}).`,
+      });
+    }
   }
 
-  function handleRemoveCoach(id: string) {
+  async function handleRemoveCoach(id: string) {
+    const target = accountState.coaches.find((c) => c.id === id);
     const next: AccountSettingsState = {
       ...accountState,
       coaches: accountState.coaches.filter((c) => c.id !== id),
@@ -505,12 +604,16 @@ export default function SettingsPage() {
     setAccountState(next);
     saveAccountSettings(next);
     emitProfileUpdated();
+    if (userId && target) {
+      await deletePlayerCoachConsentInCloud(userId, target.email);
+    }
   }
 
   const handleInviteCoach = useCallback(
-    (invite: { name: string; email: string }) => {
+    (invite: { name: string; email: string; coachId?: string }) => {
       if (invite.name) setCoachName(invite.name);
       if (invite.email) setCoachEmail(invite.email);
+      if (invite.coachId) setInvitedCoachId(invite.coachId);
       setActiveTab("coach");
       setNotice({
         tone: "ok",
@@ -520,9 +623,46 @@ export default function SettingsPage() {
     [],
   );
 
+  const isCoachRole = accountState.role === "coach";
+  const roleAwareTabs = useMemo(
+    () =>
+      SETTINGS_TABS.map((t) =>
+        t.id === "coach" && isCoachRole
+          ? {
+              ...t,
+              label: "Student Consent & Invites",
+              shortLabel: "Invites",
+              description: "Share consent link & view student access",
+            }
+          : t,
+      ),
+    [isCoachRole],
+  );
+
+  const coachInviteUrl = useMemo(() => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://vyuham.app";
+    return buildCoachConsentInviteUrl({
+      origin,
+      coachName: displayName || "Coach",
+      coachEmail: email || "",
+      coachId: userId,
+    });
+  }, [displayName, email, userId]);
+
+  const coachInviteMailto = useMemo(
+    () =>
+      buildCoachConsentMailtoUrl({
+        studentEmail: inviteStudentEmail,
+        coachName: displayName || "Your Coach",
+        inviteUrl: coachInviteUrl,
+      }),
+    [coachInviteUrl, displayName, inviteStudentEmail],
+  );
+
   const activeTabMeta = useMemo(
-    () => SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0],
-    [activeTab],
+    () => roleAwareTabs.find((t) => t.id === activeTab) ?? roleAwareTabs[0],
+    [activeTab, roleAwareTabs],
   );
 
   return (
@@ -541,19 +681,21 @@ export default function SettingsPage() {
         />
       </Suspense>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+      <main className="mx-auto min-w-0 max-w-5xl space-y-5 overflow-x-clip px-4 py-6 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Account &amp; Settings
             </h1>
             <p className="mt-1 text-sm text-[#94A3B8]">
-              Manage your role, linked chess handles, BYOK agent keys, and coach access.
+              {isCoachRole
+                ? "Manage your coach role, student consent link, linked handles, and BYOK keys."
+                : "Manage your role, linked chess handles, BYOK agent keys, and coach access."}
             </p>
           </div>
           <span
             data-testid="settings-open-beta-badge"
-            className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]"
+            className="shrink-0 whitespace-nowrap rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]"
           >
             Open Beta · Unlimited
           </span>
@@ -565,7 +707,7 @@ export default function SettingsPage() {
             aria-label="Settings sections"
             className="flex flex-row gap-1.5 overflow-x-auto rounded-2xl border border-[#334155] bg-[#1E293B] p-2 lg:flex-col lg:overflow-visible"
           >
-            {SETTINGS_TABS.map((t) => {
+            {roleAwareTabs.map((t) => {
               const active = activeTab === t.id;
               return (
                 <button
@@ -1049,7 +1191,114 @@ export default function SettingsPage() {
               </form>
             )}
 
-            {activeTab === "coach" && (
+            {activeTab === "coach" && isCoachRole && (
+              <div data-testid="settings-panel-coach-invites" className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#F8FAFC]">
+                    Student Consent &amp; Invites
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#94A3B8]">
+                    Share your personal consent link with students. Players approve or revoke access from their own{" "}
+                    <strong className="text-[#E2E8F0]">Settings → Coach Access &amp; Consent</strong> page.
+                  </p>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-[#F59E0B]/35 bg-[#0F172A]/80 p-4">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="coach-invite-url-readonly"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]"
+                    >
+                      Your Consent Invite Link
+                    </label>
+                    <input
+                      id="coach-invite-url-readonly"
+                      type="text"
+                      readOnly
+                      value={coachInviteUrl}
+                      aria-label="Personal coach consent invite URL"
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full min-w-0 rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 font-mono text-[11px] text-[#F8FAFC]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="coach-invite-student-email"
+                      className="block text-xs font-medium text-[#CBD5E1]"
+                    >
+                      Student email <span className="text-[#94A3B8]">(optional, for email button)</span>
+                    </label>
+                    <input
+                      id="coach-invite-student-email"
+                      type="email"
+                      value={inviteStudentEmail}
+                      onChange={(e) => setInviteStudentEmail(e.target.value)}
+                      placeholder="student@example.com"
+                      className="w-full min-w-0 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="settings-copy-consent-link-btn"
+                      onClick={() => {
+                        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                          void navigator.clipboard
+                            .writeText(coachInviteUrl)
+                            .then(() =>
+                              setNotice({
+                                tone: "ok",
+                                text: "Consent invite link copied to clipboard.",
+                              }),
+                            )
+                            .catch(() =>
+                              setNotice({
+                                tone: "info",
+                                text: "Select and copy the consent link above to share.",
+                              }),
+                            );
+                        } else {
+                          setNotice({
+                            tone: "info",
+                            text: "Select and copy the consent link above to share.",
+                          });
+                        }
+                      }}
+                      className="min-h-[38px] rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                    >
+                      Copy Consent Link
+                    </button>
+                    <a
+                      href={coachInviteMailto}
+                      data-testid="settings-send-consent-email-link"
+                      className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      Send via Email
+                    </a>
+                    <Link
+                      href="/coach?tab=roster"
+                      className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+                    >
+                      Open Coach Roster →
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#334155] bg-[#0F172A]/60 p-3.5 text-xs leading-relaxed text-[#CBD5E1]">
+                  <p className="font-semibold text-[#F8FAFC]">How players grant access:</p>
+                  <ol className="mt-1.5 list-inside list-decimal space-y-1 text-[#94A3B8]">
+                    <li>Player opens your consent link and signs in to their Player account.</li>
+                    <li>Your name, email, and ID are pre-filled under <strong className="text-[#E2E8F0]">Coach Access &amp; Consent</strong>.</li>
+                    <li>They choose <strong className="text-[#E2E8F0]">Full</strong> or <strong className="text-[#E2E8F0]">Games Only</strong> and click <strong className="text-[#E2E8F0]">Grant Access</strong>.</li>
+                    <li>Players can click <strong className="text-[#E2E8F0]">Revoke</strong> anytime to immediately hide their data.</li>
+                  </ol>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "coach" && !isCoachRole && (
               <div data-testid="settings-panel-coach" className="space-y-4">
                 <div>
                   <h2 className="text-base font-bold text-[#F8FAFC]">
@@ -1062,7 +1311,7 @@ export default function SettingsPage() {
 
                 <form
                   onSubmit={handleAddCoach}
-                  className="grid gap-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3.5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4"
+                  className="grid min-w-0 grid-cols-1 gap-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3.5 sm:grid-cols-2"
                 >
                   <input
                     type="text"
@@ -1070,7 +1319,7 @@ export default function SettingsPage() {
                     value={coachName}
                     onChange={(e) => setCoachName(e.target.value)}
                     placeholder="Coach name"
-                    className="rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full min-w-0 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
                   />
                   <input
                     type="email"
@@ -1078,7 +1327,7 @@ export default function SettingsPage() {
                     value={coachEmail}
                     onChange={(e) => setCoachEmail(e.target.value)}
                     placeholder="coach@example.com"
-                    className="rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full min-w-0 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
                   />
                   <select
                     value={coachScope}
@@ -1086,7 +1335,7 @@ export default function SettingsPage() {
                       setCoachScope(e.target.value as CoachAccessScope)
                     }
                     aria-label="Coach access scope"
-                    className="rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                    className="w-full min-w-0 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                   >
                     <option value="full">Full (Games, Mistakes &amp; DNA)</option>
                     <option value="games_only">Games Only</option>
@@ -1094,7 +1343,7 @@ export default function SettingsPage() {
                   <button
                     type="submit"
                     data-testid="settings-add-coach-btn"
-                    className="rounded-xl bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
+                    className="w-full min-w-0 rounded-xl bg-[#F59E0B] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-[#D97706]"
                   >
                     Grant Access
                   </button>
