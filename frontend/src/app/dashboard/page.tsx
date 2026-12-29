@@ -877,8 +877,15 @@ export default function DashboardPage() {
           }}
         />
 
-        {/* Deterministic ReAct Coach: 1 Primary Focus + up to 3 Prioritized Tasks */}
-        {isClient && <RecommendedNextStepCard result={reactCoachResult} />}
+        {/* Deterministic ReAct Coach: compact single-line pill so Today's 3 Focus Actions is the sole 3-task list */}
+        {isClient && (
+          <RecommendedNextStepCard
+            result={reactCoachResult}
+            summaryPill
+            topWeaknessLabel={blunderDna.topFamilies[0]?.label ?? null}
+            weakestPhaseLabel={weakestPhase}
+          />
+        )}
 
         {/* Inline OTB Federation Lookup Drawer */}
         {editingOtb && (
