@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
+import { BoardContainer, BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
@@ -1441,8 +1442,8 @@ function MistakeQueueContent() {
       <main
         data-testid="mistakes-workspace"
         data-layout={activeLayout}
-        className={`mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2 ${
-          activeLayout === "queue" ? "xl:max-w-[1760px]" : "xl:max-w-[1480px]"
+        className={`mx-auto max-w-7xl space-y-4 px-2 py-2 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2 ${
+          activeLayout === "queue" ? "xl:max-w-[1760px]" : "xl:max-w-[1560px]"
         }`}
       >
         {!isOnline && (
@@ -1478,7 +1479,7 @@ function MistakeQueueContent() {
         ) : activeLayout === "endurance" ? (
           <div
             data-testid="endurance-shell"
-            className="mx-auto max-w-[1060px] space-y-3 pb-6"
+            className="mx-auto max-w-[1320px] space-y-2.5 pb-4 xl:flex xl:h-[calc(100dvh-116px)] xl:flex-col xl:overflow-hidden xl:pb-0"
           >
             {!activeEndurancePuzzle ? (
               <VyuhamCard className="p-6 text-center">
@@ -1493,7 +1494,7 @@ function MistakeQueueContent() {
             <>
             <div
               data-testid="endurance-top-bar"
-              className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2.5"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
@@ -1564,29 +1565,32 @@ function MistakeQueueContent() {
               </div>
             </div>
 
-            <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(380px,460px)]">
-              <VyuhamCard className="p-3 sm:p-3.5">
-                <div
-                  data-testid="mistakes-board-wrap"
-                  className="mx-auto aspect-square w-full max-w-[min(540px,calc(100dvh-206px))]"
-                >
-                  <ChessgroundBoard
-                    key={`endurance:${activeEndurancePuzzle.id}`}
-                    fen={enduranceBoardFen}
-                    orientation={activeEndurancePuzzle.orientation}
-                    turnColor={derived.turnColor}
-                    dests={derived.dests}
-                    lastMove={enduranceLastMove}
-                    inCheck={derived.inCheck}
-                    theme={theme}
-                    autoShapes={autoShapes}
-                    syncToken={syncToken}
-                    onMove={handleMove}
-                  />
-                </div>
+            <div className="grid min-h-0 flex-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(360px,430px)] xl:items-stretch">
+              <VyuhamCard className="flex min-h-0 min-w-0 flex-col p-1.5 sm:p-2.5">
+                <BoardStage breakpoint="xl">
+                  <BoardContainer
+                    chromeOffset="14.5rem"
+                    fitBreakpoint="xl"
+                    testId="mistakes-board-wrap"
+                  >
+                    <ChessgroundBoard
+                      key={`endurance:${activeEndurancePuzzle.id}`}
+                      fen={enduranceBoardFen}
+                      orientation={activeEndurancePuzzle.orientation}
+                      turnColor={derived.turnColor}
+                      dests={derived.dests}
+                      lastMove={enduranceLastMove}
+                      inCheck={derived.inCheck}
+                      theme={theme}
+                      autoShapes={autoShapes}
+                      syncToken={syncToken}
+                      onMove={handleMove}
+                    />
+                  </BoardContainer>
+                </BoardStage>
               </VyuhamCard>
 
-              <div className="min-w-0 overflow-visible">
+              <div className="min-w-0 overflow-visible xl:overflow-y-auto">
                 <DeepCalculationEnduranceCard
                   puzzle={activeEndurancePuzzle}
                   puzzleIndex={enduranceIdx % endurancePuzzles.length}
@@ -1865,11 +1869,11 @@ function MistakeQueueContent() {
             <div
               className={
                 activeLayout === "focus" || activeLayout === "adaptive"
-                  ? "grid items-start gap-5 pb-6 lg:grid-cols-12 xl:grid-cols-[minmax(440px,1.02fr)_minmax(440px,1fr)]"
-                  : `grid items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(360px,1.05fr)_minmax(320px,1fr)_360px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
+                  ? "grid min-h-0 items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-164px)] xl:grid-cols-[minmax(480px,1.15fr)_minmax(380px,1fr)] xl:items-stretch xl:overflow-hidden"
+                  : `grid min-h-0 items-start gap-4 lg:grid-cols-12 xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,0.95fr)_336px] xl:items-stretch xl:gap-4 xl:overflow-hidden ${
                       !isOnline
-                        ? "xl:h-[calc(100dvh-188px)]"
-                        : "xl:h-[calc(100dvh-124px)]"
+                        ? "xl:h-[calc(100dvh-180px)]"
+                        : "xl:h-[calc(100dvh-116px)]"
                     }`
               }
             >
@@ -1877,48 +1881,45 @@ function MistakeQueueContent() {
               <div
                 className={
                   activeLayout === "focus" || activeLayout === "adaptive"
-                    ? "min-w-0 lg:col-span-6 xl:col-span-1 xl:sticky xl:top-24"
+                    ? "min-w-0 lg:col-span-6 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
                     : "min-w-0 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-hidden"
                 }
               >
-                <VyuhamCard className={activeLayout === "focus" || activeLayout === "adaptive" ? "p-2.5 sm:p-3" : "p-3 sm:p-3.5"}>
-                  <div
-                    data-testid="mistakes-board-wrap"
-                    className={
-                      activeLayout === "focus" || activeLayout === "adaptive"
-                        ? "mx-auto aspect-square w-full max-w-[476px] xl:max-h-[calc(100dvh-256px)] xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
-                        : "mx-auto w-full max-w-[500px] xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
-                    }
-                  >
-                    <div className="relative">
-                      <ChessgroundBoard
-                        fen={boardFen ?? (activeBoardItem ?? current)!.fen}
-                        orientation={(activeBoardItem ?? current)!.sideToMove}
-                        turnColor={derived.turnColor}
-                        dests={derived.dests}
-                        lastMove={solutionLastMove}
-                        inCheck={derived.inCheck}
-                        theme={theme}
-                        autoShapes={autoShapes}
-                        syncToken={syncToken}
-                        onMove={handleMove}
-                      />
-                      {avdOverlayOn && boardVision && current && (
-                        <AttackersDefendersOverlay
-                          vision={boardVision}
-                          orientation={(activeBoardItem ?? current).sideToMove}
+                <VyuhamCard className="flex h-full min-h-0 flex-col p-1.5 sm:p-2.5">
+                  <BoardStage breakpoint="xl">
+                    <BoardContainer
+                      chromeOffset="14.5rem"
+                      fitBreakpoint="xl"
+                      testId="mistakes-board-wrap"
+                    >
+                      <div className="relative h-full w-full">
+                        <ChessgroundBoard
+                          fen={boardFen ?? (activeBoardItem ?? current)!.fen}
+                          orientation={(activeBoardItem ?? current)!.sideToMove}
+                          turnColor={derived.turnColor}
+                          dests={derived.dests}
+                          lastMove={solutionLastMove}
+                          inCheck={derived.inCheck}
+                          theme={theme}
+                          autoShapes={autoShapes}
+                          syncToken={syncToken}
+                          onMove={handleMove}
                         />
-                      )}
-                    </div>
-                  </div>
+                        {avdOverlayOn && boardVision && current && (
+                          <AttackersDefendersOverlay
+                            vision={boardVision}
+                            orientation={(activeBoardItem ?? current).sideToMove}
+                          />
+                        )}
+                      </div>
+                    </BoardContainer>
+                  </BoardStage>
 
                 {/* Attackers vs. Defenders Board Vision Toggle + Vision Lab Link */}
-                <div
-                  className={
-                    activeLayout === "focus" || activeLayout === "adaptive"
-                      ? "mx-auto mt-2 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(280px,calc(100dvh-256px),476px)]"
-                      : "mx-auto mt-2 flex w-full max-w-[500px] flex-wrap items-center justify-between gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]"
-                  }
+                <BoardContainer
+                  asTrack
+                  chromeOffset="14.5rem"
+                  className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-1.5">
                     <button
@@ -1951,11 +1952,15 @@ function MistakeQueueContent() {
                       <span className="rounded bg-indigo-600 px-1 py-px text-white">OVL</span>
                     </div>
                   )}
-                </div>
+                </BoardContainer>
 
                 {/* Board Action Buttons */}
                 {status === "solved" ? (
-                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                  <BoardContainer
+                    asTrack
+                    chromeOffset="14.5rem"
+                    className="mt-1.5 grid shrink-0 grid-cols-2 gap-2"
+                  >
                     <GoldButton
                       data-testid="board-next-unsolved-btn"
                       onClick={jumpToNextUnsolved}
@@ -1981,9 +1986,13 @@ function MistakeQueueContent() {
                     >
                       Retry Position
                     </SlateButton>
-                  </div>
+                  </BoardContainer>
                 ) : (
-                  <div className="mx-auto mt-2.5 grid w-full max-w-[500px] grid-cols-2 gap-2 sm:grid-cols-3 xl:max-w-[clamp(320px,calc(100dvh-268px),460px)]">
+                  <BoardContainer
+                    asTrack
+                    chromeOffset="14.5rem"
+                    className="mt-1.5 grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3"
+                  >
                     <GoldButton onClick={revealSolution}>
                       Show Solution
                     </GoldButton>
@@ -2013,7 +2022,7 @@ function MistakeQueueContent() {
                     >
                       Retry Position
                     </SlateButton>
-                  </div>
+                  </BoardContainer>
                 )}
               </VyuhamCard>
             </div>
@@ -2023,7 +2032,7 @@ function MistakeQueueContent() {
               data-testid="mistakes-center-rail"
               className={
                 activeLayout === "focus" || activeLayout === "adaptive"
-                  ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1"
+                  ? "min-w-0 space-y-3 lg:col-span-6 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
                   : "min-w-0 space-y-2.5 lg:col-span-4 xl:col-span-1 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-0.5"
               }
             >

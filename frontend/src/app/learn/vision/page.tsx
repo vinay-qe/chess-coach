@@ -6,6 +6,7 @@ import { Chess } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Key } from "@lichess-org/chessground/types";
 import { AppShell } from "@/components/shell/AppShell";
+import { BoardContainer, BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { loadStoredStudies } from "@/lib/chess/studies";
@@ -433,7 +434,7 @@ export default function VisionLabPage() {
         { label: "Board-Vision Lab" },
       ]}
     >
-      <div className="space-y-3">
+      <div className="space-y-2 px-2 py-1.5 sm:px-4 lg:px-6">
         {/* Top Mode Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Board-Vision Lab modes">
@@ -475,10 +476,14 @@ export default function VisionLabPage() {
         </div>
 
         {/* Main 2-Column Workspace */}
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:h-[calc(100dvh-168px)] lg:overflow-hidden">
+        <div className="grid min-w-0 items-start gap-3 lg:h-[calc(100dvh-170px)] lg:grid-cols-[minmax(0,1fr)_350px] lg:items-stretch lg:overflow-hidden">
           {/* Board Column */}
-          <section className="flex min-h-0 flex-col items-center justify-center rounded-2xl border border-[#334155] bg-[#1E293B] p-3">
-            <div className="mb-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] items-center justify-between gap-2">
+          <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 sm:p-2.5">
+            <BoardContainer
+              asTrack
+              chromeOffset="13.5rem"
+              className="mb-1.5 flex shrink-0 items-center justify-between gap-2"
+            >
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-[#F8FAFC]">
                   {mode === "sweep"
@@ -515,107 +520,116 @@ export default function VisionLabPage() {
                   {boardOrientation} view
                 </span>
               )}
-            </div>
+            </BoardContainer>
 
-            <div
-              className={`relative w-full max-w-[min(100%,calc(100dvh-295px))] aspect-square ${
-                mode === "coordinate-sprint" && hideCoords
-                  ? "[&_coords]:opacity-0"
-                  : ""
-              }`}
-            >
-              <ChessgroundBoard
-                fen={boardFen}
-                orientation={boardOrientation}
-                turnColor="white"
-                dests={EMPTY_DESTS}
-                lastMove={boardLastMove}
-                inCheck={false}
-                theme={theme}
-                autoShapes={autoShapes}
-                onMove={() => undefined}
-              />
+            <BoardStage breakpoint="lg">
+              <BoardContainer
+                chromeOffset="13.5rem"
+                fitBreakpoint="lg"
+                testId="vision-board-wrap"
+                className={`relative ${
+                  mode === "coordinate-sprint" && hideCoords
+                    ? "[&_coords]:opacity-0"
+                    : ""
+                }`}
+              >
+                <ChessgroundBoard
+                  fen={boardFen}
+                  orientation={boardOrientation}
+                  turnColor="white"
+                  dests={EMPTY_DESTS}
+                  lastMove={boardLastMove}
+                  inCheck={false}
+                  theme={theme}
+                  autoShapes={autoShapes}
+                  onMove={() => undefined}
+                />
 
-              {/* Interactive Square Overlay for Sweep & Coordinate Sprint */}
-              {(mode === "sweep" || mode === "coordinate-sprint") && (
-                <div
-                  className="pointer-events-auto absolute inset-[6px] z-10 grid grid-cols-8 grid-rows-8"
-                  aria-label="Interactive square selector"
-                >
-                  {orderedSquares.map((sq) => {
-                    const isFound = mode === "sweep" && foundLoose.includes(sq);
-                    const isWrongSweep = mode === "sweep" && wrongFlashSq === sq;
-                    const isMissedReveal =
-                      mode === "sweep" &&
-                      raysRevealed &&
-                      activeSweep.looseSquares.includes(
-                        sq as typeof activeSweep.looseSquares[number],
-                      ) &&
-                      !foundLoose.includes(sq);
-                    const isSprintHit =
-                      mode === "coordinate-sprint" &&
-                      sprintFlash?.sq === sq &&
-                      sprintFlash.ok;
-                    const isSprintMiss =
-                      mode === "coordinate-sprint" &&
-                      sprintFlash?.sq === sq &&
-                      !sprintFlash.ok;
-
-                    return (
-                      <button
-                        key={sq}
-                        type="button"
-                        data-square={sq}
-                        aria-label={`Square ${sq}`}
-                        onClick={() =>
-                          mode === "sweep"
-                            ? handleSweepClick(sq)
-                            : handleSprintSquareClick(sq)
-                        }
-                        className={`h-full w-full transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
-                          isFound || isSprintHit
-                            ? "bg-emerald-400/35 ring-2 ring-inset ring-emerald-400"
-                            : isMissedReveal
-                              ? "bg-amber-400/35 ring-2 ring-inset ring-amber-400"
-                              : isWrongSweep || isSprintMiss
-                                ? "bg-rose-500/40 ring-2 ring-inset ring-rose-400"
-                                : "hover:bg-white/10"
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Target Square Banner Overlay during Coordinate Sprint */}
-              {mode === "coordinate-sprint" && sprintActive && currentSprintTarget && (
-                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                  <span
-                    data-testid="sprint-target-square"
-                    className="rounded-2xl border border-[#F59E0B]/60 bg-[#0F172A]/82 px-5 py-2 font-mono text-4xl font-black tracking-wider text-[#FBBF24] shadow-xl backdrop-blur-xs"
+                {/* Interactive Square Overlay for Sweep & Coordinate Sprint */}
+                {(mode === "sweep" || mode === "coordinate-sprint") && (
+                  <div
+                    className="pointer-events-auto absolute inset-[6px] z-10 grid grid-cols-8 grid-rows-8"
+                    aria-label="Interactive square selector"
                   >
-                    {currentSprintTarget.square}
-                  </span>
-                </div>
-              )}
+                    {orderedSquares.map((sq) => {
+                      const isFound = mode === "sweep" && foundLoose.includes(sq);
+                      const isWrongSweep = mode === "sweep" && wrongFlashSq === sq;
+                      const isMissedReveal =
+                        mode === "sweep" &&
+                        raysRevealed &&
+                        activeSweep.looseSquares.includes(
+                          sq as typeof activeSweep.looseSquares[number],
+                        ) &&
+                        !foundLoose.includes(sq);
+                      const isSprintHit =
+                        mode === "coordinate-sprint" &&
+                        sprintFlash?.sq === sq &&
+                        sprintFlash.ok;
+                      const isSprintMiss =
+                        mode === "coordinate-sprint" &&
+                        sprintFlash?.sq === sq &&
+                        !sprintFlash.ok;
 
-              {/* Cover-and-Move Veil */}
-              {mode === "cover-move" && covPhase === "covered" && (
-                <div
-                  data-testid="cover-move-veil"
-                  className="absolute inset-[6px] z-20 flex flex-col items-center justify-center rounded-lg bg-[#0F172A]/95 p-6 text-center backdrop-blur-sm"
-                >
-                  <span className="rounded-full bg-[#F59E0B]/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                    Board Covered
-                  </span>
-                  <p className="mt-3 max-w-xs text-sm font-semibold text-[#F8FAFC]">
-                    Visualize the position from memory and answer the question on the right.
-                  </p>
-                </div>
-              )}
-            </div>
+                      return (
+                        <button
+                          key={sq}
+                          type="button"
+                          data-square={sq}
+                          aria-label={`Square ${sq}`}
+                          onClick={() =>
+                            mode === "sweep"
+                              ? handleSweepClick(sq)
+                              : handleSprintSquareClick(sq)
+                          }
+                          className={`h-full w-full transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                            isFound || isSprintHit
+                              ? "bg-emerald-400/35 ring-2 ring-inset ring-emerald-400"
+                              : isMissedReveal
+                                ? "bg-amber-400/35 ring-2 ring-inset ring-amber-400"
+                                : isWrongSweep || isSprintMiss
+                                  ? "bg-rose-500/40 ring-2 ring-inset ring-rose-400"
+                                  : "hover:bg-white/10"
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
 
-            <div className="mt-2 flex w-full max-w-[min(100%,calc(100dvh-275px))] flex-wrap items-center justify-between gap-2">
+                {/* Target Square Banner Overlay during Coordinate Sprint */}
+                {mode === "coordinate-sprint" && sprintActive && currentSprintTarget && (
+                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                    <span
+                      data-testid="sprint-target-square"
+                      className="rounded-2xl border border-[#F59E0B]/60 bg-[#0F172A]/82 px-5 py-2 font-mono text-4xl font-black tracking-wider text-[#FBBF24] shadow-xl backdrop-blur-xs"
+                    >
+                      {currentSprintTarget.square}
+                    </span>
+                  </div>
+                )}
+
+                {/* Cover-and-Move Veil */}
+                {mode === "cover-move" && covPhase === "covered" && (
+                  <div
+                    data-testid="cover-move-veil"
+                    className="absolute inset-[6px] z-20 flex flex-col items-center justify-center rounded-lg bg-[#0F172A]/95 p-6 text-center backdrop-blur-sm"
+                  >
+                    <span className="rounded-full bg-[#F59E0B]/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                      Board Covered
+                    </span>
+                    <p className="mt-3 max-w-xs text-sm font-semibold text-[#F8FAFC]">
+                      Visualize the position from memory and answer the question on the right.
+                    </p>
+                  </div>
+                )}
+              </BoardContainer>
+            </BoardStage>
+
+            <BoardContainer
+              asTrack
+              chromeOffset="13.5rem"
+              className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2"
+            >
               {mode === "sweep" && (
                 <>
                   <button
@@ -691,7 +705,7 @@ export default function VisionLabPage() {
                   </button>
                 </>
               )}
-            </div>
+            </BoardContainer>
           </section>
 
           {/* Right Control & Stats Rail */}

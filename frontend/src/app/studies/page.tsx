@@ -8,6 +8,7 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
+import { BoardContainer, BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
@@ -1248,7 +1249,7 @@ export default function StudiesPage() {
       <main
         data-testid="studies-mode-indicator"
         data-mode={mode}
-        className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2"
+        className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 sm:px-6 lg:px-8 xl:py-2"
       >
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
@@ -2065,23 +2066,23 @@ export default function StudiesPage() {
               data-testid="studies-workspace-grid"
               className={`grid items-start gap-4 lg:grid-cols-12 lg:items-stretch lg:overflow-hidden ${
                 postImportNotice
-                  ? "lg:h-[calc(100dvh-252px)]"
-                  : "lg:h-[calc(100dvh-180px)]"
+                  ? "lg:h-[calc(100dvh-246px)]"
+                  : "lg:h-[calc(100dvh-178px)]"
               }`}
             >
               {/* Left: Board Stage */}
               <section
                 data-testid="studies-board-section"
-                className="flex min-h-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs sm:p-3 lg:col-span-7 lg:h-full lg:overflow-hidden"
+                className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-2.5 lg:col-span-7 lg:h-full lg:overflow-hidden"
               >
-                <div className="flex flex-1 flex-col justify-center">
-                  <div
-                    data-testid="studies-board-column"
-                    className={`mx-auto flex w-full max-w-[560px] flex-col ${
-                      mode === "drill"
-                        ? "lg:max-w-[clamp(264px,calc(100dvh-328px),490px)]"
-                        : "lg:max-w-[clamp(264px,calc(100dvh-294px),520px)]"
-                    }`}
+                <div
+                  data-testid="studies-board-column"
+                  className="flex min-h-0 w-full flex-1 flex-col"
+                >
+                  <BoardContainer
+                    asTrack
+                    chromeOffset="13rem"
+                    className="shrink-0"
                   >
                     {/* Top Mode & Sides Bar */}
                     <div className="mb-1.5 flex w-full flex-nowrap items-center justify-between gap-2">
@@ -2168,7 +2169,7 @@ export default function StudiesPage() {
 
                     {/* Visual Drill Progress Meter */}
                     {mode === "drill" && (
-                      <div className="mb-2 w-full">
+                      <div className="mb-1.5 w-full">
                         <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#94A3B8]">
                           <span>
                             Move {drillStep} of {Math.max(0, drillLineIds.length - 1)}
@@ -2183,11 +2184,15 @@ export default function StudiesPage() {
                         </div>
                       </div>
                     )}
+                  </BoardContainer>
 
+                  <BoardStage breakpoint="lg">
                     {/* Framed 8x8 Chessground */}
-                    <div
-                      data-testid="studies-board-wrap"
-                      className="relative aspect-square w-full"
+                    <BoardContainer
+                      chromeOffset="13rem"
+                      fitBreakpoint="lg"
+                      testId="studies-board-wrap"
+                      className="relative"
                     >
                       <ChessgroundBoard
                         fen={activeFen}
@@ -2245,10 +2250,15 @@ export default function StudiesPage() {
                           </div>
                         </div>
                       )}
-                    </div>
+                    </BoardContainer>
+                  </BoardStage>
 
-                    {/* Bottom Controls: Geometric Dock in Learn Mode / Coaching Drill Actions in Drill Mode */}
-                    <div className="w-full">
+                  {/* Bottom Controls: Geometric Dock in Learn Mode / Coaching Drill Actions in Drill Mode */}
+                  <BoardContainer
+                    asTrack
+                    chromeOffset="13rem"
+                    className="mt-1 shrink-0"
+                  >
                       {mode === "learn" ? (
                         <BoardDock
                           canBack={Boolean(currentNode?.parent_id)}
@@ -2331,8 +2341,7 @@ export default function StudiesPage() {
                           </div>
                         </div>
                       )}
-                    </div>
-                  </div>
+                  </BoardContainer>
                 </div>
               </section>
 

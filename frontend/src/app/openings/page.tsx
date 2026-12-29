@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
+import { BoardContainer, BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { useIsClient } from "@/lib/clientHydration";
@@ -1786,10 +1787,10 @@ export default function OpeningTreePage() {
       <main
         data-testid="openings-workspace"
         data-layout={openingsViewMode}
-        className={`mx-auto max-w-7xl xl:max-w-[1760px] px-4 sm:px-6 lg:px-8 ${
+        className={`mx-auto max-w-7xl xl:max-w-[1760px] px-2 sm:px-6 lg:px-8 ${
           openingsViewMode === "spar"
             ? "space-y-2 py-2 xl:space-y-1.5 xl:py-1.5"
-            : "space-y-4 py-5 xl:space-y-2 xl:py-2"
+            : "space-y-4 py-3 xl:space-y-2 xl:py-2"
         }`}
       >
         {openingsViewMode === "drill" && (
@@ -2346,20 +2347,20 @@ export default function OpeningTreePage() {
           </section>
         ) : (
           <div
-            className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-4 ${
+            className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-3.5 ${
               openingsViewMode === "spar"
-                ? "xl:grid-cols-[minmax(0,1fr)_340px]"
+                ? "xl:grid-cols-[minmax(0,1fr)_328px]"
                 : isFocusedTwoCol
-                  ? "xl:grid-cols-[minmax(440px,1.08fr)_minmax(340px,420px)]"
-                  : "xl:grid-cols-[344px_minmax(0,1fr)_336px]"
+                  ? "xl:grid-cols-[minmax(480px,1.18fr)_minmax(340px,410px)]"
+                  : "xl:grid-cols-[312px_minmax(0,1fr)_316px]"
             } ${
               warmupSpec || warmupError
-                ? "xl:h-[calc(100dvh-204px)]"
+                ? "xl:h-[calc(100dvh-196px)]"
                 : openingsViewMode === "spar"
-                  ? "xl:h-[calc(100dvh-152px)]"
+                  ? "xl:h-[calc(100dvh-160px)]"
                   : isFocusedTwoCol || openingsViewMode === "pinned"
-                    ? "xl:h-[calc(100dvh-172px)]"
-                    : "xl:h-[calc(100dvh-124px)]"
+                    ? "xl:h-[calc(100dvh-164px)]"
+                    : "xl:h-[calc(100dvh-116px)]"
             }`}
           >
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
@@ -2763,10 +2764,10 @@ export default function OpeningTreePage() {
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
             <section
               data-testid="openings-center-column"
-              className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] shadow-2xs lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto ${
+              className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] shadow-2xs lg:order-2 xl:col-span-1 xl:h-full xl:overflow-hidden ${
                 openingsViewMode === "spar"
-                  ? "p-2.5 sm:p-3 xl:p-1.5"
-                  : "p-3.5 sm:p-5 xl:p-2.5"
+                  ? "p-1.5 sm:p-2.5 xl:p-2"
+                  : "p-1.5 sm:p-3 xl:p-2.5"
               } ${
                 isFocusedTwoCol ? "lg:col-span-12" : "lg:col-span-7"
               }`}
@@ -2776,7 +2777,7 @@ export default function OpeningTreePage() {
                 (openingsViewMode === "drill"
                   ? dueDrillNodes.length > 1
                   : nodes.filter((n) => !n.locked).length > 1) && (
-                <div className="mx-auto mb-3 w-full max-w-[540px] shrink-0 lg:hidden">
+                <div className="mx-auto mb-2 w-full shrink-0 lg:hidden">
                   <label htmlFor="mobile-opening-select" className="sr-only">
                     Select opening line
                   </label>
@@ -2817,16 +2818,16 @@ export default function OpeningTreePage() {
                 }
                 className={
                   sparringActive && sparringDerived
-                    ? openingsViewMode === "spar"
-                      ? "mx-auto flex w-full min-w-0 max-w-[540px] flex-col md:max-w-[clamp(460px,calc(100vh-280px),560px)]"
-                      : "mx-auto flex w-full min-w-0 max-w-[540px] flex-col xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
-                    : "contents"
+                    ? "flex min-h-0 flex-1 w-full min-w-0 flex-col"
+                    : "flex min-h-0 flex-1 w-full min-w-0 flex-col"
                 }
               >
               {sparringActive && sparringDerived ? (
-                <div
-                  data-testid="openings-maia-header"
-                  className="mb-1 w-full shrink-0"
+                <BoardContainer
+                  asTrack
+                  chromeOffset="14rem"
+                  testId="openings-maia-header"
+                  className="mb-1 shrink-0"
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
@@ -2852,11 +2853,13 @@ export default function OpeningTreePage() {
                         : activeMiddlegamePlan.structureName}
                     </span>
                   </div>
-                </div>
+                </BoardContainer>
               ) : activeTrap && activeTrapDerived ? (
-                <div
-                  data-testid="trap-drill-header"
-                  className="mx-auto mb-2 w-full max-w-[540px] shrink-0 xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                <BoardContainer
+                  asTrack
+                  chromeOffset="14rem"
+                  testId="trap-drill-header"
+                  className="mb-1.5 shrink-0"
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
@@ -2875,14 +2878,12 @@ export default function OpeningTreePage() {
                       Red arrow = avoid {activeTrap.playedSan}
                     </span>
                   </div>
-                </div>
+                </BoardContainer>
               ) : (
-                <div
-                  className={`mx-auto mb-2 w-full max-w-[540px] shrink-0 ${
-                    warmupSpec || warmupError
-                      ? "xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
-                      : "xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
-                  }`}
+                <BoardContainer
+                  asTrack
+                  chromeOffset="14rem"
+                  className="mb-1.5 shrink-0"
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#E2E8F0]">
@@ -2896,7 +2897,7 @@ export default function OpeningTreePage() {
                     const ds = deriveGateState(activeTarget);
                     return (
                       <>
-                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                        <div className="mb-1 flex flex-wrap items-center gap-1.5">
                           {ds.tabs.map((tab) => {
                             const unlocked = tab.status !== "locked";
                             const isCurrent = (activeTarget.gate ?? 1) === tab.gate;
@@ -2934,7 +2935,7 @@ export default function OpeningTreePage() {
                           )}
                         </div>
                         {ds.nextLockReason && (
-                          <p className="mb-1.5 truncate text-[11px] text-[#94A3B8]" title={ds.nextLockReason} data-testid="gate-lock-reason">
+                          <p className="mb-1 truncate text-[11px] text-[#94A3B8]" title={ds.nextLockReason} data-testid="gate-lock-reason">
                             🔒 {ds.nextLockReason}
                           </p>
                         )}
@@ -2947,85 +2948,74 @@ export default function OpeningTreePage() {
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
-                </div>
+                </BoardContainer>
               )}
 
-              <div
-                data-testid="openings-board-wrap"
-                className={
-                  sparringActive && sparringDerived
-                    ? "aspect-square w-full shrink-0"
-                    : `mx-auto aspect-square shrink-0 w-full max-w-[540px] ${
-                        warmupSpec || warmupError
-                          ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
-                          : openingsViewMode !== "tree"
-                            ? "xl:max-h-[calc(100dvh-368px)] xl:max-w-[clamp(220px,calc(100dvh-368px),460px)]"
-                            : "xl:max-h-[calc(100dvh-340px)] xl:max-w-[clamp(240px,calc(100dvh-340px),460px)]"
-                      }`
-                }
-              >
-                <ChessgroundBoard
-                  key={
-                    sparringActive
-                      ? `spar:${activeTarget.id}:${maiaElo}`
-                      : activeTrap
-                        ? `trap:${activeTrap.trapKey}`
-                        : `${activeTarget.id}:g${activeTarget.gate ?? 1}`
-                  }
-                  fen={
-                    sparringActive
-                      ? sparringFen
-                      : activeTrap && activeTrapDerived
-                        ? activeTrapDerived.fen
-                        : currentFen
-                  }
-                  orientation={activeTrap ? activeTrap.sideToMove : activeTarget.color}
-                  turnColor={
-                    sparringActive && sparringDerived
-                      ? sparringDerived.turnColor
-                      : activeTrap && activeTrapDerived
-                        ? activeTrapDerived.turnColor
-                        : derived.turnColor
-                  }
-                  dests={
-                    sparringActive && sparringDerived
-                      ? sparringDerived.dests
-                      : activeTrap && activeTrapDerived
-                        ? activeTrapDerived.dests
-                        : derived.dests
-                  }
-                  lastMove={
-                    sparringActive
-                      ? sparringLastMove
-                      : activeTrap
-                        ? undefined
-                        : lastMove
-                  }
-                  inCheck={
-                    sparringActive && sparringDerived
-                      ? sparringDerived.inCheck
-                      : activeTrap && activeTrapDerived
-                        ? activeTrapDerived.inCheck
-                        : derived.inCheck
-                  }
-                  theme={boardTheme}
-                  autoShapes={autoShapes}
-                  syncToken={syncToken}
-                  onMove={handleMove}
-                />
-              </div>
+              <BoardStage breakpoint="xl">
+                <BoardContainer
+                  chromeOffset="14rem"
+                  fitBreakpoint="xl"
+                  testId="openings-board-wrap"
+                >
+                  <ChessgroundBoard
+                    key={
+                      sparringActive
+                        ? `spar:${activeTarget.id}:${maiaElo}`
+                        : activeTrap
+                          ? `trap:${activeTrap.trapKey}`
+                          : `${activeTarget.id}:g${activeTarget.gate ?? 1}`
+                    }
+                    fen={
+                      sparringActive
+                        ? sparringFen
+                        : activeTrap && activeTrapDerived
+                          ? activeTrapDerived.fen
+                          : currentFen
+                    }
+                    orientation={activeTrap ? activeTrap.sideToMove : activeTarget.color}
+                    turnColor={
+                      sparringActive && sparringDerived
+                        ? sparringDerived.turnColor
+                        : activeTrap && activeTrapDerived
+                          ? activeTrapDerived.turnColor
+                          : derived.turnColor
+                    }
+                    dests={
+                      sparringActive && sparringDerived
+                        ? sparringDerived.dests
+                        : activeTrap && activeTrapDerived
+                          ? activeTrapDerived.dests
+                          : derived.dests
+                    }
+                    lastMove={
+                      sparringActive
+                        ? sparringLastMove
+                        : activeTrap
+                          ? undefined
+                          : lastMove
+                    }
+                    inCheck={
+                      sparringActive && sparringDerived
+                        ? sparringDerived.inCheck
+                        : activeTrap && activeTrapDerived
+                          ? activeTrapDerived.inCheck
+                          : derived.inCheck
+                    }
+                    theme={boardTheme}
+                    autoShapes={autoShapes}
+                    syncToken={syncToken}
+                    onMove={handleMove}
+                  />
+                </BoardContainer>
+              </BoardStage>
 
-              <div
+              <BoardContainer
+                asTrack
+                chromeOffset="14rem"
                 className={
                   sparringActive && sparringDerived
-                    ? "mt-1 w-full shrink-0"
-                    : `mx-auto w-full max-w-[540px] shrink-0 ${
-                        warmupSpec || warmupError
-                          ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
-                          : openingsViewMode !== "tree"
-                            ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-368px),520px)]"
-                            : "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-340px),520px)]"
-                      }`
+                    ? "mt-1.5 shrink-0"
+                    : "mt-1.5 shrink-0 space-y-1.5"
                 }
               >
                 {sparringActive ? (
@@ -3372,7 +3362,7 @@ export default function OpeningTreePage() {
                     )}
                   </>
                 )}
-              </div>
+              </BoardContainer>
               </div>
             </section>
 

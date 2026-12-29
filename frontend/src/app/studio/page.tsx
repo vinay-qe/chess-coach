@@ -1,6 +1,14 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
@@ -8,6 +16,7 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
 import { useIsClient } from "@/lib/clientHydration";
+import { BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
 import { computeMoveAccuracy } from "@/lib/chess/gameAccuracy";
@@ -2227,7 +2236,7 @@ function StudioContent({
       breadcrumb="Analysis Studio"
       subBreadcrumb={meta.title !== "Analysis Scratchpad" ? meta.title : undefined}
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-4 py-5 sm:px-6 lg:px-8 xl:py-2">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 sm:px-6 lg:px-8 xl:py-2">
         <div
           data-testid="studio-standalone-toolbar"
           className="mb-5 flex flex-wrap items-center justify-between gap-3 xl:hidden"
@@ -2557,12 +2566,12 @@ function StudioContent({
 
         <div
           data-testid="studio-workspace-grid"
-          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-120px)] xl:grid-cols-[minmax(440px,1.25fr)_minmax(300px,1fr)_316px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
+          className="grid items-start gap-4 lg:grid-cols-12 xl:h-[calc(100dvh-116px)] xl:grid-cols-[minmax(480px,1.35fr)_minmax(290px,0.95fr)_308px] xl:items-stretch xl:gap-3.5 xl:overflow-hidden"
         >
           {/* Column 1: Interactive Chessground Stage */}
           <section
             data-testid="studio-board-section"
-            className="flex min-h-0 min-w-0 flex-col justify-between rounded-2xl border border-[#334155] bg-[#1E293B] p-3 shadow-2xs sm:p-4 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-3"
+            className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 lg:col-span-6 xl:col-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
           >
             {/* Mobile Compact Engine Header Strip */}
             <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
@@ -2695,10 +2704,11 @@ function StudioContent({
               </div>
             </div>
 
-            <div className="flex flex-1 flex-col justify-center">
+            <BoardStage breakpoint="xl">
               <div
                 data-testid="studio-board-grid"
-                className="mx-auto grid w-full max-w-[min(100%,46vh)] grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 sm:max-w-[568px] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 xl:max-w-[clamp(380px,calc(100dvh-196px),586px)]"
+                style={{ "--board-chrome": "13rem" } as CSSProperties}
+                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 md:max-w-[min(100%,calc(100dvh-var(--board-chrome,13rem)+2.375rem))] xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
               >
                 <EvalBar
                   score={activeEval}
@@ -2755,27 +2765,34 @@ function StudioContent({
                     </div>
                   )}
                 </div>
-                <div aria-hidden="true" />
-                <div className="min-w-0 w-full">
-                  <BoardDock
-                    canBack={currentPly > 0}
-                    canForward={currentPly < timeline.length - 1}
-                    onFirst={() => setCurrentPly(0)}
-                    onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
-                    onNext={() =>
-                      setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
-                    }
-                    onLast={() => setCurrentPly(timeline.length - 1)}
-                    onFlip={() =>
-                      setOrientation((o) => (o === "white" ? "black" : "white"))
-                    }
-                    onClearArrows={() => setClearShapesToken((t) => t + 1)}
-                    onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
-                    theme={boardTheme}
-                    onSelectTheme={setBoardTheme}
-                  />
-                </div>
               </div>
+            </BoardStage>
+
+            <div
+              style={{ "--board-chrome": "13rem" } as CSSProperties}
+              className="mx-auto mt-1.5 grid w-full shrink-0 max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 md:max-w-[min(100%,calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
+            >
+              <div aria-hidden="true" />
+              <div className="min-w-0 w-full">
+                <BoardDock
+                  canBack={currentPly > 0}
+                  canForward={currentPly < timeline.length - 1}
+                  onFirst={() => setCurrentPly(0)}
+                  onPrev={() => setCurrentPly((p) => Math.max(0, p - 1))}
+                  onNext={() =>
+                    setCurrentPly((p) => Math.min(timeline.length - 1, p + 1))
+                  }
+                  onLast={() => setCurrentPly(timeline.length - 1)}
+                  onFlip={() =>
+                    setOrientation((o) => (o === "white" ? "black" : "white"))
+                  }
+                  onClearArrows={() => setClearShapesToken((t) => t + 1)}
+                  onCopyFen={() => copyToClipboard(currentSnap.fen, "FEN")}
+                  theme={boardTheme}
+                  onSelectTheme={setBoardTheme}
+                />
+              </div>
+            </div>
 
               {/* Mobile Horizontal Scrollable Move Strip */}
               {enrichedTimeline.length > 1 && (
@@ -2812,7 +2829,6 @@ function StudioContent({
                   })}
                 </div>
               )}
-            </div>
 
             {/* Mobile Direct Load FEN/PGN Toggle */}
             <div className="mt-3 border-t border-[#334155] pt-3 lg:hidden">
