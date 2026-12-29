@@ -60,9 +60,9 @@ export const VYUHAM_NAV: readonly NavItem[] = [
       },
       {
         id: "openings-spar",
-        label: "Sparring Lab — Maia",
+        label: "Practice vs. Bot",
         href: "/openings?mode=spar",
-        description: "Dedicated 1100–2200 Elo Maia sparring board",
+        description: "Practice openings against 1100–2200 Elo bot personas",
       },
     ],
   },
@@ -187,7 +187,7 @@ export const VYUHAM_NAV: readonly NavItem[] = [
         id: "studio-board",
         label: "Analysis Studio",
         href: "/studio",
-        description: "Stockfish 19, Top Lines & Maia sparring",
+        description: "Stockfish 19, Top Lines & Practice vs. Bot",
       },
       {
         id: "studio-import",

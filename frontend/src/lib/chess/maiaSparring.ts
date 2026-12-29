@@ -318,34 +318,34 @@ export function getMaiaEngineDisplayMeta(
 ): MaiaEngineDisplayMeta {
   if (status === "ready" && mode === "onnx") {
     return {
-      badgeLabel: "Maia ONNX",
-      statusLabel: "ONNX Ready",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Neural Engine Ready",
       isFallback: false,
     };
   }
   if (status === "loading") {
     return {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "Checking ONNX…",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Starting Bot Engine…",
       isFallback: true,
     };
   }
   if (status === "unavailable") {
     return {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "ONNX Unavailable · Heuristic",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Local Bot Engine",
       isFallback: true,
     };
   }
   if (status === "ready") {
     return {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "Heuristic Ready",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Local Bot Engine",
       isFallback: true,
     };
   }
   return {
-    badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+    badgeLabel: "Local Bot Engine · Ready",
     statusLabel: "Idle · Click to Spar",
     isFallback: true,
   };

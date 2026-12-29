@@ -7,7 +7,6 @@ import { AppShell } from "@/components/shell/AppShell";
 import { SocraticLessonLab } from "@/components/training/SocraticLessonLab";
 import { EndgameConversionLab } from "@/components/training/EndgameConversionLab";
 import { CalculationProphylaxisLab } from "@/components/training/CalculationProphylaxisLab";
-import { RecommendedNextStepCard } from "@/components/training/RecommendedNextStepCard";
 import { useIsClient } from "@/lib/clientHydration";
 import { isGuestDemoCookieEnabled } from "@/lib/aow/byokStorage";
 import {
@@ -126,10 +125,6 @@ function LearnHubContent() {
       breadcrumbSegments={breadcrumbSegments}
     >
       <div className="space-y-3">
-        {learnContext.coachResult && (
-          <RecommendedNextStepCard result={learnContext.coachResult} compact />
-        )}
-
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Learning labs">
             <button
@@ -178,13 +173,26 @@ function LearnHubContent() {
             )}
           </div>
 
-          <Link
-            href="/learn/vision"
-            data-testid="learn-vision-lab-link"
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1.5 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
-          >
-            Board-Vision Lab →
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {learnContext.coachResult && (
+              <Link
+                href={learnContext.coachResult.plan.primaryFocus.ctaHref}
+                data-testid="learn-focus-pill"
+                title={learnContext.coachResult.plan.primaryFocus.title}
+                className="inline-flex max-w-[220px] shrink-0 items-center gap-1.5 truncate rounded-full border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">Focus</span>
+                <span className="truncate">{learnContext.coachResult.plan.primaryFocus.motifLabel}</span>
+              </Link>
+            )}
+            <Link
+              href="/learn/vision"
+              data-testid="learn-vision-lab-link"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-1.5 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B]/20"
+            >
+              Board-Vision Lab →
+            </Link>
+          </div>
         </div>
 
         {activeTab === "gate0" ? (

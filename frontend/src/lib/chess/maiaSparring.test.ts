@@ -131,31 +131,31 @@ describe("Task 4.2 — Browser Maia Chess ONNX Sparring Bot", () => {
     client.dispose();
   });
 
-  it("reports honest engine badge and status metadata for ONNX vs fallback states", async () => {
+  it("reports consistent Local Bot Engine badge and status metadata across states", async () => {
     const { getMaiaEngineDisplayMeta } = await import("./maiaSparring.ts");
     assert.deepEqual(getMaiaEngineDisplayMeta("ready", "onnx"), {
-      badgeLabel: "Maia ONNX",
-      statusLabel: "ONNX Ready",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Neural Engine Ready",
       isFallback: false,
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("idle", "fallback"), {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      badgeLabel: "Local Bot Engine · Ready",
       statusLabel: "Idle · Click to Spar",
       isFallback: true,
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("loading", "fallback"), {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "Checking ONNX…",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Starting Bot Engine…",
       isFallback: true,
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("unavailable", "fallback"), {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "ONNX Unavailable · Heuristic",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Local Bot Engine",
       isFallback: true,
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("ready", "fallback"), {
-      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
-      statusLabel: "Heuristic Ready",
+      badgeLabel: "Local Bot Engine · Ready",
+      statusLabel: "Local Bot Engine",
       isFallback: true,
     });
   });

@@ -1668,11 +1668,11 @@ export default function OpeningTreePage() {
         setMaiaEngineMode(res.mode);
         if (res.status === "ready" && res.mode === "onnx") {
           setSparringStatusText(
-            `${persona.label} (ONNX) ready from ${customSparStart?.title || activeTarget?.eco || "opening"}.`,
+            `${persona.label} ready from ${customSparStart?.title || activeTarget?.eco || "opening"}.`,
           );
         } else {
           setSparringStatusText(
-            `${persona.label} ready (Calibrated Heuristic — ONNX pending).`,
+            `${persona.label} ready (Local Bot Engine).`,
           );
         }
       })
@@ -1681,7 +1681,7 @@ export default function OpeningTreePage() {
         setMaiaStatus("unavailable");
         setMaiaEngineMode("fallback");
         setSparringStatusText(
-          `${persona.label} ready (Calibrated Heuristic — ONNX pending).`,
+          `${persona.label} ready (Local Bot Engine).`,
         );
       });
   }, [activeTarget?.eco, customSparStart, maiaElo, steps]);
@@ -2044,7 +2044,7 @@ export default function OpeningTreePage() {
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                Sparring Lab · Maia
+                Practice vs. Bot
               </span>
               {nodes.filter((n) => !n.locked).length > 0 && (
                 <select
@@ -2451,7 +2451,7 @@ export default function OpeningTreePage() {
                 }}
                 className="inline-flex min-h-[40px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
               >
-                Spar in Maia Lab →
+                Practice vs. Bot →
               </Link>
             </div>
           </section>
@@ -2496,7 +2496,7 @@ export default function OpeningTreePage() {
           <div
             className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-3.5 ${
               openingsViewMode === "spar"
-                ? "xl:grid-cols-[minmax(0,1fr)_328px]"
+                ? "xl:grid-cols-[minmax(0,calc(100dvh-168px))_minmax(320px,368px)] xl:justify-center"
                 : isFocusedTwoCol
                   ? "xl:grid-cols-[minmax(480px,1.18fr)_minmax(340px,410px)]"
                   : "xl:grid-cols-[312px_minmax(0,1fr)_316px]"
@@ -2504,7 +2504,7 @@ export default function OpeningTreePage() {
               warmupSpec || warmupError
                 ? "xl:h-[calc(100dvh-196px)]"
                 : openingsViewMode === "spar"
-                  ? "xl:h-[calc(100dvh-160px)]"
+                  ? "xl:h-[calc(100dvh-168px)]"
                   : isFocusedTwoCol || openingsViewMode === "pinned"
                     ? "xl:h-[calc(100dvh-164px)]"
                     : "xl:h-[calc(100dvh-116px)]"
@@ -2972,13 +2972,13 @@ export default function OpeningTreePage() {
               {sparringActive && sparringDerived ? (
                 <BoardContainer
                   asTrack
-                  chromeOffset="14rem"
+                  chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
                   testId="openings-maia-header"
                   className="mb-1 shrink-0"
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
-                      Spar vs. Maia {maiaElo} · {activeTarget.eco}
+                      Spar vs. {getMaiaBotPersona(maiaElo).label} · {activeTarget.eco}
                     </span>
                     <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#FBBF24]">
                       {sparringMovesPlayed} moves
@@ -2989,10 +2989,10 @@ export default function OpeningTreePage() {
                       {sparringDerived.isGameOver
                         ? "Game over"
                         : sparringThinking
-                          ? `Maia (${maiaElo}) thinking…`
+                          ? `${getMaiaBotPersona(maiaElo).name} (${maiaElo}) thinking…`
                           : sparringDerived.isUsersTurn
                             ? `Your turn (${userColor})`
-                            : `Maia (${maiaElo}) to move`}
+                            : `${getMaiaBotPersona(maiaElo).name} (${maiaElo}) to move`}
                     </span>
                     <span className="truncate font-mono text-[#CBD5E1]">
                       {sparringLastMoveInfo
@@ -3004,7 +3004,7 @@ export default function OpeningTreePage() {
               ) : activeTrap && activeTrapDerived ? (
                 <BoardContainer
                   asTrack
-                  chromeOffset="14rem"
+                  chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
                   testId="trap-drill-header"
                   className="mb-1.5 shrink-0"
                 >
@@ -3029,7 +3029,7 @@ export default function OpeningTreePage() {
               ) : (
                 <BoardContainer
                   asTrack
-                  chromeOffset="14rem"
+                  chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
                   className="mb-1.5 shrink-0"
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
@@ -3100,7 +3100,7 @@ export default function OpeningTreePage() {
 
               <BoardStage breakpoint="xl">
                 <BoardContainer
-                  chromeOffset="14rem"
+                  chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
                   fitBreakpoint="xl"
                   testId="openings-board-wrap"
                 >
@@ -3156,9 +3156,10 @@ export default function OpeningTreePage() {
                 </BoardContainer>
               </BoardStage>
 
+              {(sparringActive || openingsViewMode !== "spar" || activeTrap) && (
               <BoardContainer
                 asTrack
-                chromeOffset="14rem"
+                chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
                 className={
                   sparringActive && sparringDerived
                     ? "mt-1.5 shrink-0"
@@ -3221,27 +3222,6 @@ export default function OpeningTreePage() {
                         Exit Spar
                       </button>
                     </div>
-                  </div>
-                ) : openingsViewMode === "spar" && !activeTrap ? (
-                  <div
-                    data-testid="openings-spar-idle-cta"
-                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/90 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[#F8FAFC]">
-                        Ready to spar {activeTarget.eco} · {maiaElo} Elo
-                      </p>
-                      <p className="truncate text-[10px] text-[#94A3B8]">
-                        {maiaDisplay.badgeLabel} · Click to initialize engine
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleStartMaiaSparring}
-                      className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
-                    >
-                      Start Sparring ({getMaiaBotPersona(maiaElo).label})
-                    </button>
                   </div>
                 ) : activeTrap ? (
                   <div
@@ -3520,6 +3500,7 @@ export default function OpeningTreePage() {
                   </>
                 )}
               </BoardContainer>
+              )}
               </div>
             </section>
 
@@ -3630,9 +3611,9 @@ export default function OpeningTreePage() {
                     <span
                       data-testid="openings-maia-badge"
                       className={`rounded px-1.5 py-px font-mono text-[9px] font-bold ${
-                        maiaDisplay.isFallback
-                          ? "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
-                          : "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
+                        maiaDisplay.badgeLabel === "Local Bot Engine · Ready" || !maiaDisplay.isFallback
+                          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
+                          : "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
                       }`}
                     >
                       {maiaDisplay.badgeLabel}
@@ -4033,7 +4014,7 @@ export default function OpeningTreePage() {
                   setSparringLastMove(undefined);
                   setSparringLastMoveInfo(null);
                   setSparringMovesPlayed(0);
-                  setSparringStatusText(`Sparring "${title}" vs. Maia (${maiaElo}).`);
+                  setSparringStatusText(`Sparring "${title}" vs. ${getMaiaBotPersona(maiaElo).label}.`);
                   setSparringActive(true);
                   setSyncToken((t) => t + 1);
                 }}
