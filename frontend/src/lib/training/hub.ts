@@ -1599,9 +1599,14 @@ export function loadOpeningMastery(options?: {
     const isConfiguredFocus = activeKeySet.has(familyKey);
 
     const baseSm2 = normalizeSm2State(progressMap[id]);
-    const g1Sm2 = progressMap[`${id}::g1`]
+    const rawG1 = progressMap[`${id}::g1`]
       ? normalizeSm2State(progressMap[`${id}::g1`])
-      : baseSm2;
+      : null;
+    const baseHasProgress = baseSm2.drilledCount > 0 || baseSm2.bestPct > 0;
+    const g1HasProgress =
+      rawG1 !== null && (rawG1.drilledCount > 0 || rawG1.bestPct > 0);
+    const g1Sm2 =
+      rawG1 && (g1HasProgress || !baseHasProgress) ? rawG1 : baseSm2;
     const g2Sm2 = normalizeSm2State(progressMap[`${id}::g2`]);
     const g3Sm2 = normalizeSm2State(progressMap[`${id}::g3`]);
     const totalPlies = item.movesSan.length;

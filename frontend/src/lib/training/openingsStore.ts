@@ -26,7 +26,9 @@ import {
   saveWarmupLineLocal,
   writeOpeningProgressMap,
   type OpeningMasteryNode,
+  type StoredOpeningProgress,
 } from "@/lib/training/hub";
+import { computeProgressiveGateState } from "@/lib/training/repertoireGate";
 import {
   computeSm2Review,
   isNodeDue,
@@ -89,13 +91,31 @@ function nodeToSm2State(node: OpeningMasteryNode): Sm2State {
   };
 }
 
+function buildGateSm2Snapshot(
+  nodeId: string,
+  progressMap?: Record<string, StoredOpeningProgress>,
+): Partial<Record<"g1" | "g2" | "g3", Sm2State>> | undefined {
+  if (!progressMap) return undefined;
+  const g1 = progressMap[`${nodeId}::g1`];
+  const g2 = progressMap[`${nodeId}::g2`];
+  const g3 = progressMap[`${nodeId}::g3`];
+  if (!g1 && !g2 && !g3) return undefined;
+  return {
+    ...(g1 ? { g1: normalizeSm2State(g1) } : {}),
+    ...(g2 ? { g2: normalizeSm2State(g2) } : {}),
+    ...(g3 ? { g3: normalizeSm2State(g3) } : {}),
+  };
+}
+
 function nodeToCachedRecord(
   node: OpeningMasteryNode,
   nowIso: string,
+  progressMap?: Record<string, StoredOpeningProgress>,
 ): CachedOpeningRecord {
   const canonicalSource: CanonicalRepertoireSource =
     node.canonicalSource ??
     (node.isWarmupSaved ? "warmup" : node.studyId ? "study" : "master_mainline");
+  const gateSm2 = buildGateSm2Snapshot(node.id, progressMap);
   return {
     id: node.id,
     eco: node.eco,
@@ -114,6 +134,7 @@ function nodeToCachedRecord(
     stepNags: node.stepNags,
     deviationWarnings: node.deviationWarnings,
     sm2: nodeToSm2State(node),
+    ...(gateSm2 ? { gateSm2 } : {}),
     cachedAt: nowIso,
   };
 }
@@ -330,16 +351,21 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       continue;
     }
     cachedRecords.push(rec);
-    const merged = mergeSm2StateLww(progressMap[rec.id], rec.sm2);
-    if (merged) {
-      progressMap[rec.id] = merged;
-      progressChanged = true;
+    const recHasProgress = rec.sm2.drilledCount > 0 || rec.sm2.bestPct > 0;
+    if (progressMap[rec.id] || recHasProgress) {
+      const merged = mergeSm2StateLww(progressMap[rec.id], rec.sm2);
+      if (merged) {
+        progressMap[rec.id] = merged;
+        progressChanged = true;
+      }
     }
     // Restore per-gate mastery so unlocked gates are never recomputed as Gate 1 from missing keys
     for (const g of ["g1", "g2", "g3"] as const) {
       const gateRec = rec.gateSm2?.[g];
       if (!gateRec) continue;
+      const gateHasProgress = gateRec.drilledCount > 0 || gateRec.bestPct > 0;
       const key = `${rec.id}::${g}`;
+      if (!progressMap[key] && !gateHasProgress) continue;
       const mergedGate = mergeSm2StateLww(progressMap[key], gateRec);
       if (mergedGate) {
         progressMap[key] = mergedGate;
@@ -450,6 +476,28 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
   for (const rec of cachedRecords) {
     if (activeById.has(rec.id) || !rec.keyLinePgn) continue;
     const sm2 = normalizeSm2State(progressMap[rec.id] ?? rec.sm2);
+    const rawG1 = progressMap[`${rec.id}::g1`]
+      ? normalizeSm2State(progressMap[`${rec.id}::g1`])
+      : rec.gateSm2?.g1
+        ? normalizeSm2State(rec.gateSm2.g1)
+        : null;
+    const baseHasProgress = sm2.drilledCount > 0 || sm2.bestPct > 0;
+    const g1HasProgress =
+      rawG1 !== null && (rawG1.drilledCount > 0 || rawG1.bestPct > 0);
+    const g1Sm2 =
+      rawG1 && (g1HasProgress || !baseHasProgress) ? rawG1 : sm2;
+    const g2Sm2 = normalizeSm2State(
+      progressMap[`${rec.id}::g2`] ?? rec.gateSm2?.g2,
+    );
+    const g3Sm2 = normalizeSm2State(
+      progressMap[`${rec.id}::g3`] ?? rec.gateSm2?.g3,
+    );
+    const totalPlies = extractLineMetadata(rec.keyLinePgn).ply;
+    const gateProgress = computeProgressiveGateState(totalPlies, {
+      gate1Pct: g1Sm2.bestPct,
+      gate2Pct: g2Sm2.bestPct,
+      gate3Pct: g3Sm2.bestPct,
+    });
     const verifiedCount = rec.verifiedCleanGames ?? 0;
     const canonicalSource: CanonicalRepertoireSource =
       rec.canonicalSource ??
@@ -459,7 +507,7 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       eco: rec.eco,
       name: rec.name,
       color: rec.color,
-      gate: rec.gate,
+      gate: gateProgress.activeGate,
       gateTitle: rec.isWarmupSaved
         ? "Saved Warm-Up · Cached Offline"
         : `Verified in ${verifiedCount} OTB/Online ${verifiedCount === 1 ? "game" : "games"}`,
@@ -477,7 +525,10 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
       isDue: isNodeDue(sm2, nowMs),
       sourceGames: rec.sourceGames,
       locked: false,
+      unlockRequirement: gateProgress.nextUnlockRequirement,
       keyLinePgn: rec.keyLinePgn,
+      totalPlies,
+      gateProgress,
       studyId: rec.studyId,
       isWarmupSaved: rec.isWarmupSaved,
       sourceKind: canonicalSource,
@@ -496,7 +547,7 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
 
   // Step 4: Persist full canonical repertoire snapshot into IndexedDB for offline hall use
   await putOpeningRecords(
-    activeNodes.map((n) => nodeToCachedRecord(n, nowIso)),
+    activeNodes.map((n) => nodeToCachedRecord(n, nowIso, progressMap)),
   );
 
   const summary = await getOfflineCacheSummary();
@@ -544,11 +595,14 @@ export async function recordOpeningDrillReview(params: {
   map[node.id] = outcome.next;
   writeOpeningProgressMap(map);
 
+  const nodes = loadOpeningMastery();
+  const refreshedNode = nodes.find((n) => n.id === node.id);
   const nowIso = outcome.next.updatedAt;
   const meta = extractLineMetadata(node.keyLinePgn);
   const canonicalSource: CanonicalRepertoireSource =
     node.canonicalSource ??
     (node.isWarmupSaved ? "warmup" : node.studyId ? "study" : "master_mainline");
+  const gateSm2 = buildGateSm2Snapshot(node.id, map);
 
   // Cache updated node in IndexedDB
   await putOpeningRecords([
@@ -557,22 +611,19 @@ export async function recordOpeningDrillReview(params: {
       eco: node.eco,
       name: node.name,
       color: node.color,
-      gate: node.gate ?? 1,
+      gate: refreshedNode?.gate ?? node.gate ?? 1,
       sourceGames: node.sourceGames ?? 1,
-      keyLinePgn: node.keyLinePgn,
+      keyLinePgn: refreshedNode?.fullLinePgn ?? node.keyLinePgn,
       studyId: node.studyId,
       isWarmupSaved: node.isWarmupSaved,
       canonicalSource,
-      verifiedCleanGames: node.verifiedCleanGames ?? 0,
+      verifiedCleanGames:
+        refreshedNode?.verifiedCleanGames ?? node.verifiedCleanGames ?? 0,
       stepComments: node.stepComments,
       stepNags: node.stepNags,
       deviationWarnings: node.deviationWarnings,
       sm2: outcome.next,
-      gateSm2: {
-        ...(map[`${node.id}::g1`] ? { g1: map[`${node.id}::g1`] } : {}),
-        ...(map[`${node.id}::g2`] ? { g2: map[`${node.id}::g2`] } : {}),
-        ...(map[`${node.id}::g3`] ? { g3: map[`${node.id}::g3`] } : {}),
-      },
+      ...(gateSm2 ? { gateSm2 } : {}),
       cachedAt: nowIso,
     },
   ]);
@@ -615,7 +666,6 @@ export async function recordOpeningDrillReview(params: {
     }
   }
 
-  const nodes = loadOpeningMastery();
   const summary = await getOfflineCacheSummary();
 
   return {

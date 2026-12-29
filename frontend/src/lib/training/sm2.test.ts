@@ -136,4 +136,32 @@ describe("SM-2 Spaced Repetition Scheduler", () => {
     assert.equal(merged.lastAccuracyPct, 75);
     assert.equal(merged.bestPct, 95);
   });
+
+  it("never lets a newer unstarted default state overwrite drilled SM-2 interval, EF, repetitions, or dueAt", () => {
+    const first = computeSm2Review(null, 100, { nowMs: T0 }).next;
+    const second = computeSm2Review(first, 90, {
+      nowMs: T0 + 1 * MS_PER_DAY,
+    }).next;
+    const newerUnstarted = createDefaultSm2State(
+      new Date(T0 + 5 * MS_PER_DAY).toISOString(),
+    );
+
+    const mergedLocalWins = mergeSm2StateLww(second, newerUnstarted);
+    assert.ok(mergedLocalWins);
+    assert.equal(mergedLocalWins.intervalDays, second.intervalDays);
+    assert.equal(mergedLocalWins.easeFactor, second.easeFactor);
+    assert.equal(mergedLocalWins.repetitions, second.repetitions);
+    assert.equal(mergedLocalWins.dueAt, second.dueAt);
+    assert.equal(mergedLocalWins.lastDrilledAt, second.lastDrilledAt);
+    assert.equal(mergedLocalWins.bestPct, second.bestPct);
+
+    const mergedRemoteWins = mergeSm2StateLww(newerUnstarted, second);
+    assert.ok(mergedRemoteWins);
+    assert.equal(mergedRemoteWins.intervalDays, second.intervalDays);
+    assert.equal(mergedRemoteWins.easeFactor, second.easeFactor);
+    assert.equal(mergedRemoteWins.repetitions, second.repetitions);
+    assert.equal(mergedRemoteWins.dueAt, second.dueAt);
+    assert.equal(mergedRemoteWins.lastDrilledAt, second.lastDrilledAt);
+    assert.equal(mergedRemoteWins.bestPct, second.bestPct);
+  });
 });

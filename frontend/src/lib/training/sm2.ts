@@ -270,11 +270,17 @@ export function mergeSm2StateLww(
 
   const l = normalizeSm2State(local);
   const r = normalizeSm2State(remote);
+  const lProgressed = l.drilledCount > 0 || l.bestPct > 0;
+  const rProgressed = r.drilledCount > 0 || r.bestPct > 0;
   const lTs = Date.parse(l.updatedAt) || 0;
   const rTs = Date.parse(r.updatedAt) || 0;
 
   let winner: Sm2State;
-  if (lTs > rTs) {
+  if (lProgressed && !rProgressed) {
+    winner = l;
+  } else if (rProgressed && !lProgressed) {
+    winner = r;
+  } else if (lTs > rTs) {
     winner = l;
   } else if (rTs > lTs) {
     winner = r;

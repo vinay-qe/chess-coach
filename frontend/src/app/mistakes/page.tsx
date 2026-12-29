@@ -1889,6 +1889,70 @@ function MistakeQueueContent() {
                 />
               )}
 
+              {/* Compact 1-line mistake summary header in Adaptive Drills (replaces duplicate full Active Error + Socratic Diagnosis cards) */}
+              {current && activeLayout === "adaptive" && (() => {
+                const item = activeBoardItem ?? current;
+                const familyOrCause =
+                  activeClassification?.familyLabel ??
+                  item.cognitiveCause ??
+                  (item.tacticalMotif === "opening_deviation"
+                    ? "Opening Deviation"
+                    : item.tacticalMotif);
+                const summaryParts = [
+                  formatFigurineSan(item.playedSan),
+                  ...(item.evalBeforeAfter ? [item.evalBeforeAfter] : []),
+                  ...(familyOrCause ? [familyOrCause] : []),
+                ];
+                return (
+                  <div className="space-y-1.5">
+                    <div
+                      data-testid="adaptive-mistake-summary-header"
+                      className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2 text-xs"
+                    >
+                      <span
+                        title={summaryParts.join(" · ")}
+                        className="min-w-0 truncate font-mono font-semibold text-[#F8FAFC]"
+                      >
+                        {summaryParts.join(" · ")}
+                      </span>
+                      <Link
+                        href="/mistakes?view=dna"
+                        data-testid="mistakes-view-in-dna-link"
+                        className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[#FBBF24] hover:underline"
+                      >
+                        View in DNA →
+                      </Link>
+                    </div>
+                    {(status === "solved" || status === "miss" || hintStep > 0) && (
+                      <p
+                        role="status"
+                        aria-live="polite"
+                        data-testid="adaptive-drill-feedback"
+                        className={`truncate rounded-lg border px-3 py-1.5 text-[11px] font-medium ${
+                          status === "solved"
+                            ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200"
+                            : status === "miss"
+                              ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
+                              : "border-[#F59E0B]/40 bg-amber-950/25 text-[#FBBF24]"
+                        }`}
+                      >
+                        {status === "solved"
+                          ? `✓ Solved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : item.bestSan)}`
+                          : hintStep === 1
+                            ? resolvedBest
+                              ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()}.`
+                              : `Hint 1/2: Look for a stronger move than ${formatFigurineSan(item.playedSan)}.`
+                            : hintStep === 2
+                              ? resolvedBest
+                                ? `Hint 2/2: ${resolvedBest.from} → ${resolvedBest.to} (${formatFigurineSan(resolvedBest.san)})`
+                                : `Hint 2/2: Avoid ${formatFigurineSan(item.playedSan)} and click Show Solution.`
+                              : `Not the strongest reply — avoid ${formatFigurineSan(item.playedSan)} and try again.`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Compact Inspect Source Blunder toggle in Threat Lab Focus mode */}
               {current && activeLayout === "focus" && (
                 <button
@@ -1919,8 +1983,8 @@ function MistakeQueueContent() {
                 </button>
               )}
 
-              {/* Active Error Summary Card (expanded in Queue & Adaptive modes, collapsible in Threat Lab Focus mode) */}
-              {current && (activeLayout === "queue" || activeLayout === "adaptive" || inspectSourceBlunder) && (
+              {/* Active Error Summary Card (Queue mode, or collapsible in Threat Lab Focus mode) */}
+              {current && (activeLayout === "queue" || (activeLayout === "focus" && inspectSourceBlunder)) && (
               <>
               <VyuhamCard className="p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

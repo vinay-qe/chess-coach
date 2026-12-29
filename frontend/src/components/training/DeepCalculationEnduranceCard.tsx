@@ -68,6 +68,7 @@ export function DeepCalculationEnduranceCard({
   const checksComplete = cctEval.missingChecks === 0 && cctEval.wrongChecks === 0;
   const capturesComplete =
     cctEval.missingCaptures === 0 && cctEval.wrongCaptures === 0;
+  const cctItemsPending = !checksComplete || !capturesComplete;
 
   return (
     <section
@@ -158,14 +159,33 @@ export function DeepCalculationEnduranceCard({
             <button
               type="button"
               data-testid="cct-manual-unlock-btn"
+              disabled={cctItemsPending}
               onClick={onManualUnlock}
-              title="Skip CCT lock if you want to play directly on the board"
-              className="shrink-0 whitespace-nowrap rounded-md border border-[#334155] bg-[#1E293B] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
+              aria-describedby={cctItemsPending ? "cct-unlock-helper" : undefined}
+              title={
+                cctItemsPending
+                  ? "Select all forcing checks & captures to unlock"
+                  : "Unlock board to play the forcing sequence directly"
+              }
+              className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                cctItemsPending
+                  ? "cursor-not-allowed border-[#334155] bg-[#1E293B]/60 text-[#64748B]"
+                  : "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#FBBF24] hover:bg-[#F59E0B]/25"
+              }`}
             >
               Unlock board
             </button>
           )}
         </div>
+        {!isUnlocked && status === "running" && cctItemsPending && (
+          <p
+            id="cct-unlock-helper"
+            data-testid="cct-unlock-helper"
+            className="mt-0.5 text-[10px] text-[#94A3B8]"
+          >
+            Select all forcing checks &amp; captures to unlock
+          </p>
+        )}
         <p className="mt-0.5 text-[10px] leading-snug text-[#CBD5E1]">
           {manualUnlocked && !cctEval.unlocked
             ? "Board unlocked manually — play the forcing sequence directly on the board."

@@ -37,7 +37,9 @@ import {
 import {
   buildOpeningSelectionUrl,
   filterDueSm2Nodes,
+  filterEligibleSm2Nodes,
   findNextScheduledDueAt,
+  getOpeningDrillStatus,
   type OpeningsViewMode,
 } from "@/lib/training/openingsDrill";
 import { TrapVaultPanel } from "@/components/training/TrapVaultPanel";
@@ -679,6 +681,10 @@ export default function OpeningTreePage() {
     });
   }, [colorFilter, nodeMatchesSource, sortedNodes, sourceFilter, treeSearch]);
 
+  const eligibleSm2Nodes = useMemo(
+    () => filterEligibleSm2Nodes(sortedNodes),
+    [sortedNodes],
+  );
   const dueDrillNodes = useMemo(
     () => filterDueSm2Nodes(sortedNodes),
     [sortedNodes],
@@ -1052,13 +1058,21 @@ export default function OpeningTreePage() {
         const nextDays = res.outcome.next.intervalDays;
         const dayText =
           nextDays === 1 ? "in 1 day" : `in ${nextDays} days`;
-        showGreenToast(`Line saved — next review ${dayText}`);
+        const cleanGames = target.verifiedCleanGames ?? 0;
+        const needsG1Accuracy = targetGate === 1 && pct < GOLD_MASTERY_THRESHOLD;
+        showGreenToast(
+          needsG1Accuracy
+            ? `Saved (${pct}%) — needs ${GOLD_MASTERY_THRESHOLD}% to clear Gate 1`
+            : `Line saved — next review ${dayText}`,
+        );
         setFeedbackState({
           targetKey: `${target.id}:g${targetGate}`,
           text:
-            pct >= 85
-              ? `★ ${pct}% Tournament Gold — next review ${dayText}.`
-              : `Line complete at ${pct}% accuracy — reach 85% for Tournament Gold. Next review ${dayText}.`,
+            pct >= GOLD_MASTERY_THRESHOLD
+              ? cleanGames < 1
+                ? `★ ${pct}% Gate ${targetGate} passed — play 1 clean game to verify (SM-2 ${dayText}).`
+                : `★ ${pct}% Tournament Gold — next review ${dayText}.`
+              : `Recorded ${pct}% accuracy — needs ${GOLD_MASTERY_THRESHOLD}% to clear G${targetGate} (stays in remediation queue).`,
         });
       });
     },
@@ -1586,10 +1600,7 @@ export default function OpeningTreePage() {
     }
   };
 
-  const dueCount = useMemo(
-    () => nodes.filter((n) => !n.locked && n.isDue).length,
-    [nodes],
-  );
+  const dueCount = dueDrillNodes.length;
   const goldCount = useMemo(
     () => nodes.filter((n) => !n.locked && n.masteryPct >= 85).length,
     [nodes],
@@ -1634,7 +1645,11 @@ export default function OpeningTreePage() {
       <main
         data-testid="openings-workspace"
         data-layout={openingsViewMode}
-        className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-5 sm:px-6 lg:px-8 xl:space-y-2 xl:py-2"
+        className={`mx-auto max-w-7xl xl:max-w-[1760px] px-4 sm:px-6 lg:px-8 ${
+          openingsViewMode === "spar"
+            ? "space-y-2 py-2 xl:space-y-1.5 xl:py-1.5"
+            : "space-y-4 py-5 xl:space-y-2 xl:py-2"
+        }`}
       >
         {openingsViewMode === "drill" && (
           <div
@@ -1666,19 +1681,47 @@ export default function OpeningTreePage() {
                       selectOpeningNode(found, { clearWarmupUrl: true });
                     }
                   }}
-                  className="max-w-[320px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                  className="max-w-[360px] rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
                 >
-                  {dueDrillNodes.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.eco} · {n.name} ({n.color})
-                    </option>
-                  ))}
+                  {dueDrillNodes.map((n) => {
+                    const st = getOpeningDrillStatus(n);
+                    const suffix =
+                      st.status === "remediation_accuracy" ||
+                      st.status === "remediation_clean_game"
+                        ? ` · ${n.masteryPct}% · ${st.shortLabel}`
+                        : "";
+                    return (
+                      <option key={n.id} value={n.id}>
+                        {n.eco} · {n.name} ({n.color}){suffix}
+                      </option>
+                    );
+                  })}
                 </select>
               ) : (
                 <span className="text-[11px] font-medium text-emerald-300">
-                  All caught up · 0 due
+                  {eligibleSm2Nodes.length === 0
+                    ? "No lines cleared for SM-2 yet"
+                    : "All caught up · 0 due"}
                 </span>
               )}
+              {activeTargetSm2Node &&
+                (() => {
+                  const st = getOpeningDrillStatus(activeTargetSm2Node);
+                  if (
+                    st.status !== "remediation_accuracy" &&
+                    st.status !== "remediation_clean_game"
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <span
+                      data-testid="openings-drill-status-badge"
+                      className="rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]"
+                    >
+                      {st.badgeLabel}
+                    </span>
+                  );
+                })()}
               <span className="text-[#CBD5E1]">
                 Distraction-free spaced repetition
               </span>
@@ -1708,7 +1751,7 @@ export default function OpeningTreePage() {
         {openingsViewMode === "spar" && (
           <div
             data-testid="openings-spar-bar"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3.5 py-2 text-xs text-[#E2E8F0]"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#1E293B] px-3.5 py-1.5 text-xs text-[#E2E8F0]"
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
@@ -1789,6 +1832,8 @@ export default function OpeningTreePage() {
             </Link>
           </div>
         )}
+        {openingsViewMode !== "spar" && openingsViewMode !== "drill" && (
+        <>
         {/* Header & Primary Controls (mobile/tablet only — desktop actions live in right rail) */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between xl:hidden">
           <div>
@@ -1913,6 +1958,8 @@ export default function OpeningTreePage() {
             </div>
           </div>
         </div>
+        </>
+        )}
 
         {/* Warm-Up Parse Error Banner */}
         {warmupError && (
@@ -2026,33 +2073,59 @@ export default function OpeningTreePage() {
           nodes.length > 0 ? (
           <section
             data-testid="openings-drill-empty"
-            className="mx-auto max-w-2xl rounded-2xl border border-emerald-500/35 bg-[#1E293B] p-8 text-center shadow-sm"
+            data-empty-reason={
+              eligibleSm2Nodes.length === 0 ? "no-eligible-gates" : "all-caught-up"
+            }
+            className={`mx-auto max-w-2xl rounded-2xl border bg-[#1E293B] p-8 text-center shadow-sm ${
+              eligibleSm2Nodes.length === 0
+                ? "border-[#F59E0B]/40"
+                : "border-emerald-500/35"
+            }`}
           >
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300">
-              ✓ All SM-2 Drills Complete
-            </span>
-            <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
-              0 Lines Due for Review Today
-            </h2>
-            <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
-              Lines not yet due stay scheduled by SM-2 and remain available anytime for free study in{" "}
-              <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong>.
-            </p>
-            {nextReviewDueAt && (
-              <p className="mt-2 font-mono text-xs tabular-nums text-[#FBBF24]">
-                Next scheduled review:{" "}
-                {
-                  formatDueLabel({
-                    dueAt: nextReviewDueAt,
-                    drilledCount: 1,
-                    intervalDays: 1,
-                  }).label
-                }
-              </p>
+            {eligibleSm2Nodes.length === 0 ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-[11px] font-bold text-[#FBBF24]">
+                  Gate 1 Required for SM-2
+                </span>
+                <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
+                  No Openings Ready for SM-2 Yet
+                </h2>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
+                  Unstarted <span className="font-mono text-[#F8FAFC]">0%</span> lines stay in{" "}
+                  <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong> until you complete your first Gate 1 drill.
+                  Pass Gate 1 (≥85%) or begin remediation to enter spaced repetition.
+                </p>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300">
+                  ✓ All SM-2 Drills Complete
+                </span>
+                <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
+                  0 Lines Due for Review Today
+                </h2>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
+                  Lines not yet due stay scheduled by SM-2 and remain available anytime for free study in{" "}
+                  <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong>.
+                </p>
+                {nextReviewDueAt && (
+                  <p className="mt-2 font-mono text-xs tabular-nums text-[#FBBF24]">
+                    Next scheduled review:{" "}
+                    {
+                      formatDueLabel({
+                        dueAt: nextReviewDueAt,
+                        drilledCount: 1,
+                        intervalDays: 1,
+                      }).label
+                    }
+                  </p>
+                )}
+              </>
             )}
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <Link
                 href="/openings"
+                data-testid="openings-drill-empty-tree-cta"
                 onClick={(e) => {
                   if (
                     e.metaKey ||
@@ -2068,7 +2141,9 @@ export default function OpeningTreePage() {
                 }}
                 className="inline-flex min-h-[40px] items-center rounded-xl bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
               >
-                Open Opening Tree &amp; Gates →
+                {eligibleSm2Nodes.length === 0
+                  ? "Go to Opening Tree & Gates →"
+                  : "Open Opening Tree & Gates →"}
               </Link>
               <Link
                 href="/openings?mode=spar"
@@ -2131,15 +2206,19 @@ export default function OpeningTreePage() {
         ) : (
           <div
             className={`grid min-h-0 items-start gap-5 lg:grid-cols-12 lg:gap-6 xl:items-stretch xl:gap-4 ${
-              isFocusedTwoCol
-                ? "xl:grid-cols-[minmax(440px,1.08fr)_minmax(340px,420px)]"
-                : "xl:grid-cols-[344px_minmax(0,1fr)_336px]"
+              openingsViewMode === "spar"
+                ? "xl:grid-cols-[minmax(0,1fr)_340px]"
+                : isFocusedTwoCol
+                  ? "xl:grid-cols-[minmax(440px,1.08fr)_minmax(340px,420px)]"
+                  : "xl:grid-cols-[344px_minmax(0,1fr)_336px]"
             } ${
               warmupSpec || warmupError
                 ? "xl:h-[calc(100dvh-204px)]"
-                : isFocusedTwoCol || openingsViewMode === "pinned"
-                  ? "xl:h-[calc(100dvh-172px)]"
-                  : "xl:h-[calc(100dvh-124px)]"
+                : openingsViewMode === "spar"
+                  ? "xl:h-[calc(100dvh-152px)]"
+                  : isFocusedTwoCol || openingsViewMode === "pinned"
+                    ? "xl:h-[calc(100dvh-172px)]"
+                    : "xl:h-[calc(100dvh-124px)]"
             }`}
           >
             {/* Left on desktop, second on mobile: Gated Repertoire Tree List with SM-2 status */}
@@ -2357,7 +2436,7 @@ export default function OpeningTreePage() {
                         : warmupSpec.matchedNodeId === node.id ||
                           warmupSpec.id === node.id;
                     const isGold = !node.locked && node.masteryPct >= 85;
-                    const dueMeta = formatDueLabel(node);
+                    const dueMeta = getOpeningDrillStatus(node);
                     const isStudySource = nodeMatchesSource(node, "study");
                     const isMasterSource = nodeMatchesSource(node, "master_mainline");
                     const isWarmupSource =
@@ -2411,14 +2490,14 @@ export default function OpeningTreePage() {
                               )}
                               {!node.locked && (
                                 <span
-                                  title={SMART_MEMORY_REVIEW_TOOLTIP}
+                                  title={dueMeta.badgeLabel}
                                   className={`shrink-0 rounded-full px-1.5 py-px font-semibold ${
-                                    dueMeta.isDue
+                                    dueMeta.inDueQueue
                                       ? "bg-[#F59E0B]/20 text-[#FBBF24]"
                                       : "bg-[#0F172A] text-[#94A3B8]"
                                   }`}
                                 >
-                                  {dueMeta.label}
+                                  {dueMeta.shortLabel}
                                 </span>
                               )}
                             </div>
@@ -2543,7 +2622,11 @@ export default function OpeningTreePage() {
             {/* Right on desktop, FIRST on mobile: Interactive Chessground Opening Gate Driller */}
             <section
               data-testid="openings-center-column"
-              className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 shadow-2xs sm:p-5 lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto xl:p-2.5 ${
+              className={`order-1 flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] shadow-2xs lg:order-2 xl:col-span-1 xl:h-full xl:overflow-y-auto ${
+                openingsViewMode === "spar"
+                  ? "p-2.5 sm:p-3 xl:p-1.5"
+                  : "p-3.5 sm:p-5 xl:p-2.5"
+              } ${
                 isFocusedTwoCol ? "lg:col-span-12" : "lg:col-span-7"
               }`}
             >
@@ -2566,22 +2649,45 @@ export default function OpeningTreePage() {
                     }}
                     className="w-full rounded-xl border border-[#334155] bg-[#0F172A]/80 px-3 py-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:bg-[#0F172A] focus:outline-none"
                   >
-                    {(openingsViewMode === "drill" ? dueDrillNodes : sortedNodes).map((n) => (
-                      <option key={n.id} value={n.id} disabled={n.locked}>
-                        {n.locked ? "🔒 " : n.isDue ? "● " : ""}
-                        {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%
-                      </option>
-                    ))}
+                    {(openingsViewMode === "drill" ? dueDrillNodes : sortedNodes).map((n) => {
+                      const st = getOpeningDrillStatus(n);
+                      const suffix =
+                        openingsViewMode === "drill" &&
+                        (st.status === "remediation_accuracy" ||
+                          st.status === "remediation_clean_game")
+                          ? ` · ${st.shortLabel}`
+                          : "";
+                      return (
+                        <option key={n.id} value={n.id} disabled={n.locked}>
+                          {n.locked ? "🔒 " : st.inDueQueue ? "● " : ""}
+                          {n.eco} · {n.name} ({n.color}) — {n.masteryPct}%{suffix}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
 
+              <div
+                data-testid={
+                  sparringActive && sparringDerived
+                    ? "openings-spar-board-shell"
+                    : undefined
+                }
+                className={
+                  sparringActive && sparringDerived
+                    ? openingsViewMode === "spar"
+                      ? "mx-auto flex w-full min-w-0 max-w-[540px] flex-col md:max-w-[clamp(460px,calc(100vh-280px),560px)]"
+                      : "mx-auto flex w-full min-w-0 max-w-[540px] flex-col xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                    : "contents"
+                }
+              >
               {sparringActive && sparringDerived ? (
                 <div
                   data-testid="openings-maia-header"
-                  className="mx-auto mb-2 w-full max-w-[540px] shrink-0 xl:max-w-[clamp(240px,calc(100dvh-318px),460px)]"
+                  className="mb-1 w-full shrink-0"
                 >
-                  <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
+                  <div className="mb-0.5 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
                       Spar vs. Maia {maiaElo} · {activeTarget.eco}
                     </span>
@@ -2599,7 +2705,7 @@ export default function OpeningTreePage() {
                             ? `Your turn (${userColor})`
                             : `Maia (${maiaElo}) to move`}
                     </span>
-                    <span className="font-mono text-[#CBD5E1]">
+                    <span className="truncate font-mono text-[#CBD5E1]">
                       {sparringLastMoveInfo
                         ? `Last: ${sparringLastMoveInfo.san}`
                         : activeMiddlegamePlan.structureName}
@@ -2705,13 +2811,17 @@ export default function OpeningTreePage() {
 
               <div
                 data-testid="openings-board-wrap"
-                className={`mx-auto aspect-square shrink-0 w-full max-w-[540px] ${
-                  warmupSpec || warmupError
-                    ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
-                    : openingsViewMode !== "tree"
-                      ? "xl:max-h-[calc(100dvh-368px)] xl:max-w-[clamp(220px,calc(100dvh-368px),460px)]"
-                      : "xl:max-h-[calc(100dvh-340px)] xl:max-w-[clamp(240px,calc(100dvh-340px),460px)]"
-                }`}
+                className={
+                  sparringActive && sparringDerived
+                    ? "aspect-square w-full shrink-0"
+                    : `mx-auto aspect-square shrink-0 w-full max-w-[540px] ${
+                        warmupSpec || warmupError
+                          ? "xl:max-h-[calc(100dvh-372px)] xl:max-w-[clamp(220px,calc(100dvh-372px),460px)]"
+                          : openingsViewMode !== "tree"
+                            ? "xl:max-h-[calc(100dvh-368px)] xl:max-w-[clamp(220px,calc(100dvh-368px),460px)]"
+                            : "xl:max-h-[calc(100dvh-340px)] xl:max-w-[clamp(240px,calc(100dvh-340px),460px)]"
+                      }`
+                }
               >
                 <ChessgroundBoard
                   key={
@@ -2765,28 +2875,32 @@ export default function OpeningTreePage() {
               </div>
 
               <div
-                className={`mx-auto w-full max-w-[540px] shrink-0 ${
-                  warmupSpec || warmupError
-                    ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
-                    : openingsViewMode !== "tree"
-                      ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-368px),520px)]"
-                      : "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-340px),520px)]"
-                }`}
+                className={
+                  sparringActive && sparringDerived
+                    ? "mt-1 w-full shrink-0"
+                    : `mx-auto w-full max-w-[540px] shrink-0 ${
+                        warmupSpec || warmupError
+                          ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-372px),520px)]"
+                          : openingsViewMode !== "tree"
+                            ? "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-368px),520px)]"
+                            : "mt-2 space-y-1.5 xl:max-w-[clamp(300px,calc(100dvh-340px),520px)]"
+                      }`
+                }
               >
                 {sparringActive ? (
                   <div
                     data-testid="openings-maia-controls"
-                    className="rounded-xl border border-[#F59E0B]/40 bg-[#0F172A]/90 p-2.5 text-xs"
+                    className="w-full rounded-xl border border-[#F59E0B]/40 bg-[#0F172A]/90 px-2.5 py-1.5 text-xs"
                   >
-                    <p className="text-[11px] font-semibold text-[#F8FAFC]">
+                    <p className="truncate text-[11px] font-semibold text-[#F8FAFC]">
                       {sparringStatusText || `Playing Maia (${maiaElo}) from leaf node.`}
                     </p>
                     {sparringTopLinesVisible && sparringDerived?.hintMove && (
-                      <p className="mt-1 font-mono text-[10px] text-emerald-300">
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-emerald-300">
                         Top Lines Hint: {formatFigurineSan(sparringDerived.hintMove.san)} ({sparringDerived.hintMove.uci})
                       </p>
                     )}
-                    <div className="mt-2 flex flex-nowrap items-center gap-1.5">
+                    <div className="mt-1.5 flex w-full flex-nowrap items-center gap-1.5">
                       <button
                         type="button"
                         data-testid="openings-maia-hint-btn"
@@ -2898,11 +3012,15 @@ export default function OpeningTreePage() {
                             : "Progress auto-saved"}
                           {sessionStreak >= 2 ? ` · 🔥 ${sessionStreak} streak` : ""}
                           {lastOutcome
-                            ? ` · Next review in ${lastOutcome.outcome.next.intervalDays} ${
-                                lastOutcome.outcome.next.intervalDays === 1
-                                  ? "day"
-                                  : "days"
-                              }`
+                            ? (activeTarget.gate ?? 1) === 1 &&
+                              Math.round((firstTryHits / Math.max(1, userStepCount)) * 100) <
+                                GOLD_MASTERY_THRESHOLD
+                              ? ` · Needs ${GOLD_MASTERY_THRESHOLD}% to clear G1`
+                              : ` · Next review in ${lastOutcome.outcome.next.intervalDays} ${
+                                  lastOutcome.outcome.next.intervalDays === 1
+                                    ? "day"
+                                    : "days"
+                                }`
                             : ""}
                         </p>
                       </div>
@@ -2978,7 +3096,7 @@ export default function OpeningTreePage() {
                         <span>
                           Next Review:{" "}
                           <strong className="text-[#F8FAFC]">
-                            {formatDueLabel(activeTargetSm2Node).label}
+                            {getOpeningDrillStatus(activeTargetSm2Node).badgeLabel}
                           </strong>
                         </span>
                         <span className="font-mono tabular-nums">
@@ -3091,6 +3209,7 @@ export default function OpeningTreePage() {
                   </>
                 )}
               </div>
+              </div>
             </section>
 
             {/* Desktop right rail (>=1280px): Memory Review, Spar, Tournament Gold Gate — per wireframe */}
@@ -3147,7 +3266,7 @@ export default function OpeningTreePage() {
                   <li className="text-[#CBD5E1]">{goldCount} / {nodes.length} Tournament Gold lines verified</li>
                   <li className="text-[#94A3B8]">{cachedCount} lines ready offline</li>
                   {activeTargetSm2Node && (
-                    <li className="text-[#CBD5E1]">Next review: {formatDueLabel(activeTargetSm2Node).label}</li>
+                    <li className="text-[#CBD5E1]">Next review: {getOpeningDrillStatus(activeTargetSm2Node).badgeLabel}</li>
                   )}
                 </ul>
                 <button
