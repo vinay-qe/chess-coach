@@ -1744,10 +1744,10 @@ export default function OpeningTreePage() {
     const white = userColor === "white" ? "You" : persona.label;
     const black = userColor === "black" ? "You" : persona.label;
     const title = customSparStart?.title
-      ? `Practice vs. ${persona.label} · ${customSparStart.title}`
-      : `Practice vs. ${persona.label} · ${activeTarget?.eco ?? "Open"}`;
+      ? `Player vs. ${persona.label} · ${customSparStart.title}`
+      : `Player vs. ${persona.label} · ${activeTarget?.eco ?? "Open"}`;
     const pgnHeaders = [
-      `[Event "Vyuham Practice vs. Bot"]`,
+      `[Event "Vyuham Player vs. Bot"]`,
       `[Date "${today.replaceAll("-", ".")}"]`,
       `[White "${white}"]`,
       `[Black "${black}"]`,
@@ -2188,7 +2188,7 @@ export default function OpeningTreePage() {
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                Practice vs. Bot
+                Player vs. Bot
               </span>
               {nodes.filter((n) => !n.locked).length > 0 && (
                 <select
@@ -2643,7 +2643,7 @@ export default function OpeningTreePage() {
                 }}
                 className="inline-flex min-h-[40px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-4 py-2 text-xs font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
               >
-                Practice vs. Bot →
+                Player vs. Bot →
               </Link>
             </div>
           </section>
@@ -3265,7 +3265,7 @@ export default function OpeningTreePage() {
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
-                      Play vs. {getMaiaBotPersona(maiaElo).label} · {activeTarget.eco}
+                      Player vs. {getMaiaBotPersona(maiaElo).label} · {activeTarget.eco}
                     </span>
                     <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#FBBF24]">
                       {sparringMovesPlayed} moves
@@ -3516,7 +3516,7 @@ export default function OpeningTreePage() {
                       >
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                           <span className="font-bold text-emerald-300">
-                            Practice vs. Bot Summary · {liveBotSummary.personaLabel}
+                            Player vs. Bot Summary · {liveBotSummary.personaLabel}
                           </span>
                           <span className="font-mono tabular-nums text-[#F8FAFC]">
                             Opening plies held: <strong>{liveBotSummary.openingPliesHeld}</strong>
@@ -3543,7 +3543,7 @@ export default function OpeningTreePage() {
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
                       <span className="font-bold text-emerald-300">
-                        Practice vs. Bot Summary · {endedBotSession.summary.personaLabel}
+                        Player vs. Bot Summary · {endedBotSession.summary.personaLabel}
                       </span>
                       <span className="font-mono text-[11px] tabular-nums text-[#F8FAFC]">
                         Opening plies held: <strong>{endedBotSession.summary.openingPliesHeld}</strong>
@@ -3563,7 +3563,7 @@ export default function OpeningTreePage() {
                       </button>
                       <button
                         type="button"
-                        aria-label="Dismiss Practice vs. Bot summary"
+                        aria-label="Dismiss Player vs. Bot summary"
                         onClick={() => setEndedBotSession(null)}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24] max-lg:h-11 max-lg:w-11"
                       >
@@ -3954,7 +3954,7 @@ export default function OpeningTreePage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                      Practice vs. Bot
+                      Player vs. Bot
                     </h2>
                     <span
                       data-testid="openings-maia-badge"
@@ -4027,7 +4027,7 @@ export default function OpeningTreePage() {
                       ? `Switch to ${getMaiaBotPersona(maiaElo).label}`
                       : sparringActive
                         ? `New Game (${getMaiaBotPersona(maiaElo).label})`
-                        : `Play vs. ${getMaiaBotPersona(maiaElo).label}`}
+                        : `Player vs. ${getMaiaBotPersona(maiaElo).label}`}
                   </button>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button

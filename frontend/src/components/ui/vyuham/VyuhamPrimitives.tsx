@@ -155,18 +155,83 @@ export function PaginationBar({
   page,
   totalPages,
   onPageChange,
+  compact = false,
 }: {
   page: number;
   totalPages: number;
   onPageChange: (next: number) => void;
+  compact?: boolean;
 }) {
   if (totalPages <= 1) return null;
+  const maxVisible = compact ? 3 : 5;
+  const windowCount = Math.min(totalPages, maxVisible);
+  const startPage = Math.max(
+    1,
+    Math.min(page - Math.floor(windowCount / 2), totalPages - windowCount + 1),
+  );
+  const visiblePages = Array.from(
+    { length: windowCount },
+    (_, idx) => startPage + idx,
+  );
+
+  if (compact) {
+    return (
+      <div className="space-y-1.5 pt-1 text-xs text-[#94A3B8]">
+        <div className="flex items-center justify-between text-[11px] tabular-nums">
+          <span>
+            Page {page} of {totalPages}
+          </span>
+        </div>
+        <div
+          data-testid="pagination-controls"
+          className="flex items-center justify-between gap-1 flex-nowrap"
+        >
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => onPageChange(Math.max(1, page - 1))}
+            className="min-h-[32px] shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-xs font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ‹ Prev
+          </button>
+          <div className="flex items-center justify-center gap-1 flex-nowrap">
+            {visiblePages.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onPageChange(p)}
+                className={`min-h-[32px] min-w-[28px] shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 font-mono text-xs font-bold tabular-nums transition-colors ${
+                  p === page
+                    ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                    : "border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+            className="min-h-[32px] shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-xs font-semibold text-[#F8FAFC] hover:bg-[#334155] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Next ›
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-2 text-xs text-[#94A3B8]">
       <span className="tabular-nums">
         Page {page} of {totalPages}
       </span>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div
+        data-testid="pagination-controls"
+        className="flex items-center gap-1 flex-nowrap"
+      >
         <button
           type="button"
           disabled={page <= 1}
@@ -175,23 +240,20 @@ export function PaginationBar({
         >
           ‹ Prev
         </button>
-        {Array.from({ length: Math.min(totalPages, 5) }, (_, idx) => {
-          const p = idx + 1;
-          return (
-            <button
-              key={p}
-              type="button"
-              onClick={() => onPageChange(p)}
-              className={`min-h-[36px] min-w-[34px] rounded-lg border font-mono text-xs font-bold tabular-nums transition-colors ${
-                p === page
-                  ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
-                  : "border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
-              }`}
-            >
-              {p}
-            </button>
-          );
-        })}
+        {visiblePages.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onPageChange(p)}
+            className={`min-h-[36px] min-w-[34px] shrink-0 whitespace-nowrap rounded-lg border font-mono text-xs font-bold tabular-nums transition-colors ${
+              p === page
+                ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                : "border-[#334155] bg-[#0F172A] text-[#94A3B8] hover:text-[#F8FAFC]"
+            }`}
+          >
+            {p}
+          </button>
+        ))}
         <button
           type="button"
           disabled={page >= totalPages}

@@ -129,7 +129,7 @@ test("resolveNavBreadcrumb maps /mistakes and /openings modes and views to exact
     resolveNavBreadcrumb("openings", "/openings", "mode=spar"),
     [
       { label: "Openings", href: "/openings" },
-      { label: "Practice vs. Bot", href: "/openings?mode=spar" },
+      { label: "Player vs. Bot", href: "/openings?mode=spar" },
     ],
   );
   assert.deepEqual(

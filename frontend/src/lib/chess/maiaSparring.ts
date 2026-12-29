@@ -347,7 +347,7 @@ export function getMaiaEngineDisplayMeta(
   }
   return {
     badgeLabel: "Local Bot Engine · Ready",
-    statusLabel: "Idle · Click to Spar",
+    statusLabel: "Idle · Ready to play",
     isFallback: true,
   };
 }

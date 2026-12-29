@@ -1887,7 +1887,7 @@ function StudioContent({
       }
       const today = new Date().toISOString().slice(0, 10);
       const headers = [
-        `[Event "Vyuham Practice vs. Bot"]`,
+        `[Event "Vyuham Player vs. Bot"]`,
         `[Date "${today.replaceAll("-", ".")}"]`,
         `[White "${orientation === "white" ? "You" : persona.label}"]`,
         `[Black "${orientation === "black" ? "You" : persona.label}"]`,
@@ -1903,7 +1903,7 @@ function StudioContent({
       const gameId = `studio-practice-${Date.now()}`;
       const saved: SavedWorkbenchGame = {
         id: gameId,
-        title: `Practice vs. ${persona.label}`,
+        title: `Player vs. ${persona.label}`,
         white: orientation === "white" ? "You" : persona.label,
         black: orientation === "black" ? "You" : persona.label,
         result,
@@ -2973,7 +2973,7 @@ function StudioContent({
             data-testid="studio-board-section"
             className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 md:col-start-1 md:row-span-2 xl:col-span-1 xl:row-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
           >
-            {/* Mobile (<640px): single compact collapsible Stockfish 19 + Practice vs. Bot bar */}
+            {/* Mobile (<640px): single compact collapsible Stockfish 19 + Player vs. Bot bar */}
             <div
               data-testid="studio-mobile-controls-bar"
               className="mb-1.5 flex items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5 sm:hidden"
@@ -3032,7 +3032,7 @@ function StudioContent({
                   ? "Hide ▴"
                   : studioMaiaStatus === "ready"
                     ? `Bot · ${getMaiaBotPersona(studioMaiaElo).name}`
-                    : "Practice vs. Bot ▾"}
+                    : "Player vs. Bot ▾"}
               </button>
             </div>
 
@@ -3115,7 +3115,7 @@ function StudioContent({
                     ? `Playing vs. ${getMaiaBotPersona(studioMaiaElo).name}`
                     : studioMaiaStatus === "loading"
                       ? `Loading ${getMaiaBotPersona(studioMaiaElo).name}…`
-                      : "Practice vs. Bot"}
+                      : "Player vs. Bot"}
                 </button>
                 <div className="inline-flex rounded-md border border-[#334155] bg-[#1E293B] p-0.5 font-mono font-bold tabular-nums">
                   {MAIA_ELO_TIERS.map((tier) => {
@@ -3201,7 +3201,7 @@ function StudioContent({
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
                     <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      Practice vs. Bot
+                      Player vs. Bot
                     </span>
                     <span className="truncate font-semibold text-[#F8FAFC]">
                       {studioBotSummary.personaLabel}
@@ -3238,7 +3238,7 @@ function StudioContent({
                     </Link>
                     <button
                       type="button"
-                      aria-label="Dismiss Practice vs. Bot summary"
+                      aria-label="Dismiss Player vs. Bot summary"
                       onClick={() => setStudioBotSummary(null)}
                       className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24] max-lg:h-11 max-lg:w-11"
                     >

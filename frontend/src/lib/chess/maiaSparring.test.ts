@@ -141,7 +141,7 @@ describe("Task 4.2 — Browser Maia Chess ONNX Sparring Bot", () => {
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("idle", "fallback"), {
       badgeLabel: "Local Bot Engine · Ready",
-      statusLabel: "Idle · Click to Spar",
+      statusLabel: "Idle · Ready to play",
       isFallback: true,
     });
     assert.deepEqual(getMaiaEngineDisplayMeta("loading", "fallback"), {

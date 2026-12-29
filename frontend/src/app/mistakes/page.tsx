@@ -3464,6 +3464,7 @@ function MistakeQueueContent() {
                   page={safePage}
                   totalPages={totalPages}
                   onPageChange={setPage}
+                  compact
                 />
                 <GoldButton
                   onClick={jumpToNextUnsolved}

@@ -60,7 +60,7 @@ export const VYUHAM_NAV: readonly NavItem[] = [
       },
       {
         id: "openings-spar",
-        label: "Practice vs. Bot",
+        label: "Player vs. Bot",
         href: "/openings?mode=spar",
         description: "Practice openings against 1100–2200 Elo bot personas",
       },
@@ -187,7 +187,7 @@ export const VYUHAM_NAV: readonly NavItem[] = [
         id: "studio-board",
         label: "Analysis Studio",
         href: "/studio",
-        description: "Stockfish 19, Top Lines & Practice vs. Bot",
+        description: "Stockfish 19, Top Lines & Player vs. Bot",
       },
       {
         id: "studio-import",
