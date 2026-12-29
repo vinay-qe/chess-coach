@@ -569,6 +569,37 @@ function findLongestOpeningPrefixMatch(
   return best;
 }
 
+export function measureOpeningBookPrefix(movesSan?: string[]): {
+  pliesHeld: number;
+  hasContinuationAfterHeld: boolean;
+} {
+  if (!movesSan || movesSan.length === 0) {
+    return {
+      pliesHeld: 0,
+      hasContinuationAfterHeld: OPENING_MOVE_LINES.length > 0,
+    };
+  }
+  const norm = movesSan.map(normalizeSanToken);
+  let pliesHeld = 0;
+  let hasContinuationAfterHeld = false;
+
+  for (const line of OPENING_MOVE_LINES) {
+    const limit = Math.min(norm.length, line.moves.length);
+    let matched = 0;
+    while (matched < limit && norm[matched] === normalizeSanToken(line.moves[matched])) {
+      matched += 1;
+    }
+    if (matched > pliesHeld) {
+      pliesHeld = matched;
+      hasContinuationAfterHeld = line.moves.length > matched;
+    } else if (matched === pliesHeld && line.moves.length > matched) {
+      hasContinuationAfterHeld = true;
+    }
+  }
+
+  return { pliesHeld, hasContinuationAfterHeld };
+}
+
 export function resolveOpeningInfo(params: {
   openingName?: string | null;
   eco?: string | null;

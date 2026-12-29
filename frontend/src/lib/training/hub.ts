@@ -9,6 +9,7 @@ import {
   type StoredStudy,
 } from "@/lib/chess/studies";
 import { loadSavedWorkbenchGames } from "@/lib/chess/workbench";
+import type { BotSessionSummary } from "@/lib/chess/maiaSparring";
 import {
   computeSm2Review,
   isNodeDue,
@@ -1779,6 +1780,7 @@ export interface StudioHandoffPayload {
   chapterIndex?: number;
   photoBlobId?: string;
   photoFileName?: string;
+  botSessionSummary?: BotSessionSummary;
 }
 
 export function setStudioHandoff(payload: StudioHandoffPayload): string {

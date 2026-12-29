@@ -1,4 +1,5 @@
 import { Chess, type PieceSymbol } from "chess.js";
+import { measureOpeningBookPrefix } from "./openingResolver.ts";
 
 export const MAIA_ELO_TIERS = [1100, 1500, 1900, 2200] as const;
 export type MaiaEloTier = (typeof MAIA_ELO_TIERS)[number];
@@ -540,3 +541,101 @@ export class MaiaSparringClient {
     });
   }
 }
+
+export interface BotSessionSummary {
+  personaLabel: string;
+  eco?: string;
+  openingName?: string;
+  totalPlies: number;
+  openingPliesHeld: number;
+  deviationCount: number;
+  firstDeviationPly?: number;
+  result: string;
+  gameId?: string;
+  reviewPly: number;
+}
+
+function normalizeSanForComparison(san: string): string {
+  return san.trim().replace(/[+#!?]+$/g, "");
+}
+
+export function evaluateBotPracticeSession(params: {
+  personaLabel: string;
+  prefixMovesSan?: string[];
+  sessionMovesSan: string[];
+  userColor: "white" | "black";
+  targetOpeningMovesSan?: string[];
+  customStartFen?: boolean;
+  evalDeviationPlies?: number[];
+  eco?: string;
+  openingName?: string;
+  result?: string;
+  gameId?: string;
+}): BotSessionSummary {
+  const prefixMoves = params.prefixMovesSan ?? [];
+  const fullMovesSan = [...prefixMoves, ...params.sessionMovesSan];
+  const normFull = fullMovesSan.map(normalizeSanForComparison);
+  const normTarget = params.targetOpeningMovesSan?.map(normalizeSanForComparison);
+
+  const book = params.customStartFen
+    ? { pliesHeld: 0, hasContinuationAfterHeld: false }
+    : measureOpeningBookPrefix(fullMovesSan);
+
+  let targetHeld = 0;
+  if (!params.customStartFen && normTarget && normTarget.length > 0) {
+    const limit = Math.min(normFull.length, normTarget.length);
+    while (targetHeld < limit && normFull[targetHeld] === normTarget[targetHeld]) {
+      targetHeld += 1;
+    }
+  }
+
+  const openingPliesHeld = params.customStartFen
+    ? 0
+    : Math.max(book.pliesHeld, targetHeld);
+
+  const deviationPlies = new Set<number>();
+  const startIdx = prefixMoves.length;
+  for (let idx = startIdx; idx < normFull.length; idx += 1) {
+    const isUserPly = params.userColor === "white" ? idx % 2 === 0 : idx % 2 === 1;
+    if (!isUserPly) continue;
+
+    if (normTarget && idx < normTarget.length) {
+      if (normFull[idx] !== normTarget[idx]) {
+        deviationPlies.add(idx + 1);
+      }
+    } else if (
+      !params.customStartFen &&
+      idx === book.pliesHeld &&
+      book.hasContinuationAfterHeld
+    ) {
+      deviationPlies.add(idx + 1);
+    }
+  }
+
+  if (params.evalDeviationPlies) {
+    for (const ply of params.evalDeviationPlies) {
+      if (Number.isInteger(ply) && ply >= 1 && ply <= fullMovesSan.length) {
+        deviationPlies.add(ply);
+      }
+    }
+  }
+
+  const deviationCount = deviationPlies.size;
+  const firstDeviationPly =
+    deviationCount > 0 ? Math.min(...deviationPlies) : undefined;
+  const reviewPly = firstDeviationPly ?? fullMovesSan.length;
+
+  return {
+    personaLabel: params.personaLabel,
+    eco: params.eco,
+    openingName: params.openingName,
+    totalPlies: fullMovesSan.length,
+    openingPliesHeld,
+    deviationCount,
+    firstDeviationPly,
+    result: params.result || "*",
+    gameId: params.gameId,
+    reviewPly,
+  };
+}
+

@@ -70,8 +70,10 @@ import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
 import {
   MAIA_ELO_TIERS,
   MaiaSparringClient,
+  evaluateBotPracticeSession,
   getMaiaBotPersona,
   getMaiaEngineDisplayMeta,
+  type BotSessionSummary,
   type MaiaEloTier,
   type MaiaMoveResult,
   type MaiaStatus,
@@ -252,7 +254,20 @@ export default function OpeningTreePage() {
     title: string;
   } | null>(null);
   const [sparringStartFen, setSparringStartFen] = useState<string>(DEFAULT_POSITION);
+  const [sparringPrefixMovesSan, setSparringPrefixMovesSan] = useState<string[]>([]);
   const [sparringMovesSan, setSparringMovesSan] = useState<string[]>([]);
+  const [endedBotSession, setEndedBotSession] = useState<{
+    summary: BotSessionSummary;
+    pgn: string;
+    saved: SavedWorkbenchGame;
+    title: string;
+    white: string;
+    black: string;
+    result: string;
+    date: string;
+    eco?: string;
+    openingName?: string;
+  } | null>(null);
   const [sparringFen, setSparringFen] = useState<string>(DEFAULT_POSITION);
   const [sparringLastMove, setSparringLastMove] = useState<[Key, Key] | undefined>(undefined);
   const [sparringThinking, setSparringThinking] = useState(false);
@@ -452,6 +467,7 @@ export default function OpeningTreePage() {
       setSparringActive(false);
       setSparringThinking(false);
       setSparringTopLinesVisible(false);
+      setEndedBotSession(null);
       setWarmupSpec(null);
       setWarmupError(null);
       setSelectedId(node.id);
@@ -1302,7 +1318,7 @@ export default function OpeningTreePage() {
           const persona = getMaiaBotPersona(maiaElo);
           setSparringStatusText(
             board.isGameOver()
-              ? `Game over vs. ${persona.label} — click Review This Game.`
+              ? `Game over vs. ${persona.label} — review your summary below.`
               : `You played ${formatFigurineSan(mv.san)} — ${persona.label} thinking…`,
           );
           setSyncToken((t) => t + 1);
@@ -1645,7 +1661,11 @@ export default function OpeningTreePage() {
     setTrapDrillStatus("idle");
     setTrapHintVisible(false);
     setSparringStartFen(startFen);
+    setSparringPrefixMovesSan(
+      !customSparStart?.fen && steps.length > 0 ? steps.map((s) => s.san) : [],
+    );
     setSparringMovesSan([]);
+    setEndedBotSession(null);
     setSparringFen(startFen);
     setSparringLastMove(undefined);
     setSparringLastMoveInfo(null);
@@ -1689,16 +1709,21 @@ export default function OpeningTreePage() {
       });
   }, [activeTarget?.eco, customSparStart, maiaElo, steps]);
 
-  const handleReviewSparringGame = useCallback(() => {
+  const buildPracticeSessionRecord = useCallback(() => {
     const targetElo = activeSparElo ?? maiaElo;
     const persona = getMaiaBotPersona(targetElo);
-    const chess = new Chess(
-      sparringStartFen && sparringStartFen !== DEFAULT_POSITION
+    const useFullPrefix = sparringPrefixMovesSan.length > 0;
+    const replayStartFen = useFullPrefix
+      ? DEFAULT_POSITION
+      : sparringStartFen && sparringStartFen !== DEFAULT_POSITION
         ? sparringStartFen
-        : DEFAULT_POSITION,
-    );
+        : DEFAULT_POSITION;
+    const chess = new Chess(replayStartFen);
     const sanList: string[] = [];
-    for (const san of sparringMovesSan) {
+    const replaySource = useFullPrefix
+      ? [...sparringPrefixMovesSan, ...sparringMovesSan]
+      : sparringMovesSan;
+    for (const san of replaySource) {
       try {
         const mv = chess.move(san);
         if (mv) sanList.push(mv.san);
@@ -1706,7 +1731,7 @@ export default function OpeningTreePage() {
         break;
       }
     }
-    const isStandardStart = sparringStartFen === DEFAULT_POSITION;
+    const isStandardStart = replayStartFen === DEFAULT_POSITION;
     const result = chess.isCheckmate()
       ? chess.turn() === "w"
         ? "0-1"
@@ -1718,19 +1743,19 @@ export default function OpeningTreePage() {
     const white = userColor === "white" ? "You" : persona.label;
     const black = userColor === "black" ? "You" : persona.label;
     const title = customSparStart?.title
-      ? `Spar vs. ${persona.label} · ${customSparStart.title}`
-      : `Spar vs. ${persona.label} · ${activeTarget?.eco ?? "Open"}`;
+      ? `Practice vs. ${persona.label} · ${customSparStart.title}`
+      : `Practice vs. ${persona.label} · ${activeTarget?.eco ?? "Open"}`;
     const pgnHeaders = [
       `[Event "Vyuham Practice vs. Bot"]`,
       `[Date "${today.replaceAll("-", ".")}"]`,
       `[White "${white}"]`,
       `[Black "${black}"]`,
       `[Result "${result}"]`,
-      ...(isStandardStart ? [] : [`[SetUp "1"]`, `[FEN "${sparringStartFen}"]`]),
+      ...(isStandardStart ? [] : [`[SetUp "1"]`, `[FEN "${replayStartFen}"]`]),
     ];
     let movetext = "";
     if (sanList.length > 0) {
-      const startParts = sparringStartFen.split(/\s+/);
+      const startParts = replayStartFen.split(/\s+/);
       let moveNum = Math.max(1, Number.parseInt(startParts[5] ?? "1", 10) || 1);
       let isWhite = (startParts[1] ?? "w") === "w";
       const tokens: string[] = [];
@@ -1751,7 +1776,20 @@ export default function OpeningTreePage() {
       movetext = result;
     }
     const pgn = `${pgnHeaders.join("\n")}\n\n${movetext}`;
-    const gameId = `spar-${Date.now()}`;
+    const gameId = `practice-${Date.now()}`;
+    const summary = evaluateBotPracticeSession({
+      personaLabel: persona.label,
+      prefixMovesSan: useFullPrefix ? sparringPrefixMovesSan : [],
+      sessionMovesSan: sparringMovesSan,
+      userColor,
+      targetOpeningMovesSan:
+        !customSparStart?.fen && steps.length > 0 ? steps.map((s) => s.san) : undefined,
+      customStartFen: Boolean(customSparStart?.fen) || !isStandardStart,
+      eco: activeTarget?.eco,
+      openingName: activeTarget?.name,
+      result,
+      gameId,
+    });
     const saved: SavedWorkbenchGame = {
       id: gameId,
       title,
@@ -1763,10 +1801,10 @@ export default function OpeningTreePage() {
       plyCount: sanList.length,
       savedAt: new Date().toISOString(),
     };
-    const existing = loadSavedWorkbenchGames();
-    persistSavedWorkbenchGames([saved, ...existing].slice(0, 80));
-    const hid = setStudioHandoff({
+    return {
+      summary,
       pgn,
+      saved,
       title,
       white,
       black,
@@ -1774,22 +1812,124 @@ export default function OpeningTreePage() {
       date: today,
       eco: activeTarget?.eco,
       openingName: activeTarget?.name,
-      orientation: userColor,
-      source: "otb",
-      sourceGameId: gameId,
-    });
-    router.push(
-      `/studio?game=${encodeURIComponent(gameId)}&ply=${sanList.length}&handoff=${encodeURIComponent(hid)}`,
-    );
+    };
   }, [
     activeSparElo,
     activeTarget?.eco,
     activeTarget?.name,
     customSparStart,
     maiaElo,
-    router,
     sparringMovesSan,
+    sparringPrefixMovesSan,
     sparringStartFen,
+    steps,
+    userColor,
+  ]);
+
+  const openBotSummaryInStudio = useCallback(
+    (record: {
+      summary: BotSessionSummary;
+      pgn: string;
+      saved: SavedWorkbenchGame;
+      title: string;
+      white: string;
+      black: string;
+      result: string;
+      date: string;
+      eco?: string;
+      openingName?: string;
+    }) => {
+      const existing = loadSavedWorkbenchGames().filter(
+        (g) => g.id !== record.saved.id,
+      );
+      persistSavedWorkbenchGames([record.saved, ...existing].slice(0, 80));
+      const gameId = record.summary.gameId ?? record.saved.id;
+      const hid = setStudioHandoff({
+        pgn: record.pgn,
+        title: record.title,
+        white: record.white,
+        black: record.black,
+        result: record.result,
+        date: record.date,
+        eco: record.eco,
+        openingName: record.openingName,
+        orientation: userColor,
+        source: "otb",
+        sourceGameId: gameId,
+        botSessionSummary: record.summary,
+      });
+      router.push(
+        `/studio?game=${encodeURIComponent(gameId)}&ply=${record.summary.reviewPly}&handoff=${encodeURIComponent(hid)}`,
+      );
+    },
+    [router, userColor],
+  );
+
+  const handleReviewSparringGame = useCallback(() => {
+    const record = buildPracticeSessionRecord();
+    openBotSummaryInStudio(record);
+  }, [buildPracticeSessionRecord, openBotSummaryInStudio]);
+
+  const handleEndBotSession = useCallback(() => {
+    if (sparringMovesSan.length > 0) {
+      const record = buildPracticeSessionRecord();
+      const existing = loadSavedWorkbenchGames().filter(
+        (g) => g.id !== record.saved.id,
+      );
+      persistSavedWorkbenchGames([record.saved, ...existing].slice(0, 80));
+      setEndedBotSession(record);
+    }
+    resetMaiaSparring();
+  }, [buildPracticeSessionRecord, resetMaiaSparring, sparringMovesSan.length]);
+
+  const liveBotSummary = useMemo(() => {
+    if (!sparringActive || !sparringDerived?.isGameOver) return null;
+    const targetElo = activeSparElo ?? maiaElo;
+    const persona = getMaiaBotPersona(targetElo);
+    const useFullPrefix = sparringPrefixMovesSan.length > 0;
+    const replayStartFen = useFullPrefix
+      ? DEFAULT_POSITION
+      : sparringStartFen && sparringStartFen !== DEFAULT_POSITION
+        ? sparringStartFen
+        : DEFAULT_POSITION;
+    let result = "*";
+    try {
+      const chess = new Chess(sparringFen);
+      result = chess.isCheckmate()
+        ? chess.turn() === "w"
+          ? "0-1"
+          : "1-0"
+        : chess.isDraw() || chess.isStalemate()
+          ? "1/2-1/2"
+          : "*";
+    } catch {
+      result = "*";
+    }
+    return evaluateBotPracticeSession({
+      personaLabel: persona.label,
+      prefixMovesSan: useFullPrefix ? sparringPrefixMovesSan : [],
+      sessionMovesSan: sparringMovesSan,
+      userColor,
+      targetOpeningMovesSan:
+        !customSparStart?.fen && steps.length > 0 ? steps.map((s) => s.san) : undefined,
+      customStartFen: Boolean(customSparStart?.fen) || replayStartFen !== DEFAULT_POSITION,
+      eco: activeTarget?.eco,
+      openingName: activeTarget?.name,
+      result,
+    });
+  }, [
+    activeSparElo,
+    activeTarget?.eco,
+    activeTarget?.name,
+    customSparStart?.fen,
+    maiaElo,
+    sparringActive,
+    sparringDerived?.isGameOver,
+    sparringFen,
+    sparringMovesSan,
+    sparringPrefixMovesSan,
+    sparringStartFen,
+    steps,
     userColor,
   ]);
 
@@ -2051,7 +2191,7 @@ export default function OpeningTreePage() {
               </span>
               {nodes.filter((n) => !n.locked).length > 0 && (
                 <select
-                  aria-label="Choose opening line to spar"
+                  aria-label="Choose opening line to practice"
                   data-testid="openings-spar-select"
                   value={activeTarget?.id ?? ""}
                   onChange={(e) => {
@@ -3005,7 +3145,7 @@ export default function OpeningTreePage() {
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 truncate text-[#F8FAFC]">
-                      Spar vs. {getMaiaBotPersona(maiaElo).label} · {activeTarget.eco}
+                      Play vs. {getMaiaBotPersona(maiaElo).label} · {activeTarget.eco}
                     </span>
                     <span className="shrink-0 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#FBBF24]">
                       {sparringMovesPlayed} moves
@@ -3183,7 +3323,7 @@ export default function OpeningTreePage() {
                 </BoardContainer>
               </BoardStage>
 
-              {(sparringActive || openingsViewMode !== "spar" || activeTrap) && (
+              {(sparringActive || openingsViewMode !== "spar" || activeTrap || Boolean(endedBotSession)) && (
               <BoardContainer
                 asTrack
                 chromeOffset={openingsViewMode === "spar" ? "10rem" : "14rem"}
@@ -3237,16 +3377,77 @@ export default function OpeningTreePage() {
                           onClick={handleReviewSparringGame}
                           className="shrink-0 whitespace-nowrap rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
                         >
-                          Review This Game →
+                          Review Full Game →
                         </button>
                       )}
                       <button
                         type="button"
                         data-testid="exit-maia-spar-btn"
-                        onClick={resetMaiaSparring}
+                        onClick={handleEndBotSession}
                         className="ml-auto shrink-0 whitespace-nowrap text-[10px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
                       >
-                        Exit Spar
+                        End Session
+                      </button>
+                    </div>
+                    {liveBotSummary && (
+                      <div
+                        data-testid="bot-session-summary"
+                        className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[#E2E8F0]"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="font-bold text-emerald-300">
+                            Practice vs. Bot Summary · {liveBotSummary.personaLabel}
+                          </span>
+                          <span className="font-mono tabular-nums text-[#F8FAFC]">
+                            Opening plies held: <strong>{liveBotSummary.openingPliesHeld}</strong>
+                          </span>
+                          <span className="font-mono tabular-nums text-[#F8FAFC]">
+                            Deviations: <strong>{liveBotSummary.deviationCount}</strong>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="bot-summary-review-btn"
+                          onClick={handleReviewSparringGame}
+                          className="shrink-0 rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:bg-[#D97706] max-lg:min-h-[44px]"
+                        >
+                          Review Full Game →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : endedBotSession ? (
+                  <div
+                    data-testid="bot-session-summary"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-[#0F172A]/90 px-3 py-2 text-xs text-[#E2E8F0]"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="font-bold text-emerald-300">
+                        Practice vs. Bot Summary · {endedBotSession.summary.personaLabel}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#F8FAFC]">
+                        Opening plies held: <strong>{endedBotSession.summary.openingPliesHeld}</strong>
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#F8FAFC]">
+                        Deviations: <strong>{endedBotSession.summary.deviationCount}</strong>
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="bot-summary-review-btn"
+                        onClick={() => openBotSummaryInStudio(endedBotSession)}
+                        className="rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[11px] font-bold text-[#0F172A] hover:bg-[#D97706] max-lg:min-h-[44px]"
+                      >
+                        Review Full Game →
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Dismiss Practice vs. Bot summary"
+                        onClick={() => setEndedBotSession(null)}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24] max-lg:h-11 max-lg:w-11"
+                      >
+                        ✕
                       </button>
                     </div>
                   </div>
@@ -3633,7 +3834,7 @@ export default function OpeningTreePage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                      Spar Your Opening
+                      Practice vs. Bot
                     </h2>
                     <span
                       data-testid="openings-maia-badge"
@@ -3705,8 +3906,8 @@ export default function OpeningTreePage() {
                     {sparringActive && activeSparElo !== null && maiaElo !== activeSparElo
                       ? `Switch to ${getMaiaBotPersona(maiaElo).label}`
                       : sparringActive
-                        ? `New Spar (${getMaiaBotPersona(maiaElo).label})`
-                        : `Spar vs. ${getMaiaBotPersona(maiaElo).label}`}
+                        ? `New Game (${getMaiaBotPersona(maiaElo).label})`
+                        : `Play vs. ${getMaiaBotPersona(maiaElo).label}`}
                   </button>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
@@ -3722,7 +3923,7 @@ export default function OpeningTreePage() {
                       onClick={handleSparInStudio}
                       className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[10px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                     >
-                      Spar in Studio →
+                      Practice in Studio →
                     </button>
                   </div>
                 </section>
@@ -4037,11 +4238,15 @@ export default function OpeningTreePage() {
                 onLoadDrillFen={(fen, title) => {
                   setPlanModalOpen(false);
                   setActiveTrap(null);
+                  setSparringStartFen(fen);
+                  setSparringPrefixMovesSan([]);
+                  setSparringMovesSan([]);
+                  setEndedBotSession(null);
                   setSparringFen(fen);
                   setSparringLastMove(undefined);
                   setSparringLastMoveInfo(null);
                   setSparringMovesPlayed(0);
-                  setSparringStatusText(`Sparring "${title}" vs. ${getMaiaBotPersona(maiaElo).label}.`);
+                  setSparringStatusText(`Playing "${title}" vs. ${getMaiaBotPersona(maiaElo).label}.`);
                   setSparringActive(true);
                   setSyncToken((t) => t + 1);
                 }}

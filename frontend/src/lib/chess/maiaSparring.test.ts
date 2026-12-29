@@ -6,6 +6,7 @@ import {
   MAIA_TENSOR_LENGTH,
   MaiaSparringClient,
   encodeBoardToMaiaPlanes,
+  evaluateBotPracticeSession,
   resolveMaiaInitTransition,
   selectCalibratedMaiaMove,
 } from "./maiaSparring.ts";
@@ -158,5 +159,73 @@ describe("Task 4.2 — Browser Maia Chess ONNX Sparring Bot", () => {
       statusLabel: "Local Bot Engine",
       isFallback: true,
     });
+  });
+
+  it("tracks openingPliesHeld from prefix moves and book continuations with 0 deviations", () => {
+    const summary = evaluateBotPracticeSession({
+      personaLabel: "Aryabhata · 1500",
+      prefixMovesSan: ["e4", "e5", "Nf3", "Nc6"],
+      sessionMovesSan: ["Bc4", "Bc5", "c3", "Nf6"],
+      userColor: "white",
+      eco: "C50",
+      openingName: "Italian Game: Giuoco Piano",
+      result: "*",
+      gameId: "practice-1",
+    });
+    assert.equal(summary.totalPlies, 8);
+    assert.equal(summary.openingPliesHeld, 8);
+    assert.equal(summary.deviationCount, 0);
+    assert.equal(summary.firstDeviationPly, undefined);
+    assert.equal(summary.reviewPly, 8);
+  });
+
+  it("detects user opening deviations off book/target line and sets reviewPly to first deviation", () => {
+    const summary = evaluateBotPracticeSession({
+      personaLabel: "Ramanujan · 1900",
+      prefixMovesSan: ["e4", "e5", "Nf3", "Nc6"],
+      sessionMovesSan: ["h3", "Bc5", "d3", "Nf6"],
+      userColor: "white",
+      targetOpeningMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"],
+      eco: "C50",
+    });
+    assert.equal(summary.openingPliesHeld, 4);
+    assert.equal(summary.deviationCount, 2);
+    assert.equal(summary.firstDeviationPly, 5);
+    assert.equal(summary.reviewPly, 5);
+
+    const bookOnlyDeviation = evaluateBotPracticeSession({
+      personaLabel: "Aryabhata · 1500",
+      prefixMovesSan: ["e4", "e5", "Nf3", "Nc6"],
+      sessionMovesSan: ["a3", "Bc5"],
+      userColor: "white",
+    });
+    assert.equal(bookOnlyDeviation.openingPliesHeld, 4);
+    assert.equal(bookOnlyDeviation.deviationCount, 1);
+    assert.equal(bookOnlyDeviation.firstDeviationPly, 5);
+    assert.equal(bookOnlyDeviation.reviewPly, 5);
+  });
+
+  it("deduplicates evalDeviationPlies and reports 0 openingPliesHeld for customStartFen", () => {
+    const deduped = evaluateBotPracticeSession({
+      personaLabel: "Chanakya · 2200",
+      prefixMovesSan: ["e4", "e5", "Nf3", "Nc6"],
+      sessionMovesSan: ["a3", "Bc5", "b4", "Bb6"],
+      userColor: "white",
+      evalDeviationPlies: [5, 7, 99],
+    });
+    assert.equal(deduped.deviationCount, 2);
+    assert.equal(deduped.firstDeviationPly, 5);
+    assert.equal(deduped.reviewPly, 5);
+
+    const custom = evaluateBotPracticeSession({
+      personaLabel: "Valluvar · 1100",
+      sessionMovesSan: ["e4", "e5", "Nf3"],
+      userColor: "white",
+      customStartFen: true,
+      evalDeviationPlies: [3],
+    });
+    assert.equal(custom.openingPliesHeld, 0);
+    assert.equal(custom.deviationCount, 1);
+    assert.equal(custom.reviewPly, 3);
   });
 });

@@ -58,7 +58,9 @@ import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
 import {
   MAIA_ELO_TIERS,
   MaiaSparringClient,
+  evaluateBotPracticeSession,
   getMaiaBotPersona,
+  type BotSessionSummary,
   type MaiaEloTier,
   type MaiaMoveResult,
   type MaiaStatus,
@@ -563,6 +565,7 @@ interface ResolvedHandoffState {
   orientation: Color | null;
   photoBlobId?: string;
   photoFileName?: string;
+  botSessionSummary?: BotSessionSummary;
 }
 
 function resolveStudyChapterFromParams(
@@ -727,11 +730,18 @@ function StudioContent({
   const [studioMaiaElo, setStudioMaiaElo] = useState<MaiaEloTier>(initialMaiaElo);
   const [studioMaiaThinking, setStudioMaiaThinking] = useState(false);
   const [studioMaiaLastInfo, setStudioMaiaLastInfo] = useState<MaiaMoveResult | null>(null);
+  const [studioBotSummaryOverride, setStudioBotSummary] = useState<
+    BotSessionSummary | null | undefined
+  >(undefined);
   const [studioPlanModalOpen, setStudioPlanModalOpen] = useState(false);
   const studioMaiaRef = useRef<MaiaSparringClient | null>(null);
   const maiaSessionGenRef = useRef(0);
   const maiaInitInFlightRef = useRef(false);
   const activeSfLinesRef = useRef<StockfishEvalResult["lines"]>([]);
+  const studioBotStartPlyRef = useRef(0);
+  const studioBotTargetMovesRef = useRef<string[]>([]);
+  const studioTimelineRef = useRef<PlySnapshot[]>([]);
+  const studioCurrentPlyRef = useRef(0);
 
   const resetStudioMaia = useCallback(() => {
     maiaSessionGenRef.current += 1;
@@ -747,6 +757,12 @@ function StudioContent({
     if (maiaInitInFlightRef.current) return;
     maiaInitInFlightRef.current = true;
     const gen = ++maiaSessionGenRef.current;
+    studioBotStartPlyRef.current = studioCurrentPlyRef.current;
+    studioBotTargetMovesRef.current = studioTimelineRef.current
+      .slice(1, studioCurrentPlyRef.current + 1)
+      .map((snap) => snap.san ?? "")
+      .filter(Boolean);
+    setStudioBotSummary(null);
     setStudioMaiaStatus("loading");
     setStudioMaiaThinking(false);
     setStudioMaiaLastInfo(null);
@@ -915,6 +931,7 @@ function StudioContent({
         orientation: handoff.orientation ?? null,
         photoBlobId: handoff.photoBlobId,
         photoFileName: handoff.photoFileName,
+        botSessionSummary: handoff.botSessionSummary,
       };
     } catch {
       if (handoff.photoBlobId) {
@@ -941,6 +958,7 @@ function StudioContent({
           orientation: handoff.orientation ?? null,
           photoBlobId: handoff.photoBlobId,
           photoFileName: handoff.photoFileName,
+          botSessionSummary: handoff.botSessionSummary,
         };
       }
       return null;
@@ -952,6 +970,10 @@ function StudioContent({
   const sourceKind = sourceKindOverride ?? initialHandoff?.sourceKind ?? "scratchpad";
   const orientation: Color =
     orientationOverride ?? initialHandoff?.orientation ?? "white";
+  const studioBotSummary =
+    studioBotSummaryOverride === undefined
+      ? (initialHandoff?.botSessionSummary ?? null)
+      : studioBotSummaryOverride;
 
   // Hydrate initial ply from ?ply=<n> cleanly once without remounting on move navigation
   const urlPlyAppliedRef = useRef(false);
@@ -1398,6 +1420,7 @@ function StudioContent({
           setSourceKind(handoff.source ?? "scratchpad");
           setCurrentPly(0);
           setTab("moves");
+          setStudioBotSummary(handoff.botSessionSummary ?? null);
           if (handoff.orientation) setOrientationRaw(handoff.orientation);
         } catch (err) {
           if (handoff.photoBlobId) {
@@ -1741,6 +1764,123 @@ function StudioContent({
   );
 
   useEffect(() => {
+    studioTimelineRef.current = timeline;
+    studioCurrentPlyRef.current = currentPly;
+  }, [currentPly, timeline]);
+
+  const finalizeStudioBotSession = useCallback(
+    (options?: { updateUrl?: boolean }) => {
+      const persona = getMaiaBotPersona(studioMaiaElo);
+      const moves = timeline
+        .slice(1)
+        .map((snap) => snap.san ?? "")
+        .filter(Boolean);
+      const startFen = timeline[0]?.fen ?? DEFAULT_POSITION;
+      const isStd = startFen === DEFAULT_POSITION;
+      let result = "*";
+      try {
+        const lastFen = timeline[timeline.length - 1]?.fen ?? startFen;
+        const probe = new Chess(lastFen);
+        result = probe.isCheckmate()
+          ? probe.turn() === "w"
+            ? "0-1"
+            : "1-0"
+          : probe.isDraw() || probe.isStalemate()
+            ? "1/2-1/2"
+            : "*";
+      } catch {
+        result = "*";
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const headers = [
+        `[Event "Vyuham Practice vs. Bot"]`,
+        `[Date "${today.replaceAll("-", ".")}"]`,
+        `[White "${orientation === "white" ? "You" : persona.label}"]`,
+        `[Black "${orientation === "black" ? "You" : persona.label}"]`,
+        `[Result "${result}"]`,
+        ...(isStd ? [] : [`[SetUp "1"]`, `[FEN "${startFen}"]`]),
+      ];
+      const tokens: string[] = [];
+      for (let i = 0; i < moves.length; i++) {
+        if (i % 2 === 0) tokens.push(`${Math.floor(i / 2) + 1}. ${moves[i]}`);
+        else tokens.push(moves[i]);
+      }
+      const pgn = `${headers.join("\n")}\n\n${tokens.length > 0 ? `${tokens.join(" ")} ` : ""}${result}`;
+      const gameId = `studio-practice-${Date.now()}`;
+      const saved: SavedWorkbenchGame = {
+        id: gameId,
+        title: `Practice vs. ${persona.label}`,
+        white: orientation === "white" ? "You" : persona.label,
+        black: orientation === "black" ? "You" : persona.label,
+        result,
+        date: today,
+        pgn,
+        plyCount: moves.length,
+        savedAt: new Date().toISOString(),
+      };
+      persistSavedWorkbenchGames(
+        [saved, ...loadSavedWorkbenchGames()].slice(0, 80),
+      );
+
+      const startPly = Math.min(studioBotStartPlyRef.current, moves.length);
+      const evalDeviationPlies: number[] = [];
+      for (let i = startPly + 1; i < timeline.length; i++) {
+        const isUserPly = orientation === "white" ? i % 2 === 1 : i % 2 === 0;
+        if (!isUserPly) continue;
+        const beforeCp = sfEvalMap[timeline[i - 1]?.fen ?? ""]?.score?.cp;
+        const afterCp = sfEvalMap[timeline[i]?.fen ?? ""]?.score?.cp;
+        if (typeof beforeCp === "number" && typeof afterCp === "number") {
+          const loss =
+            orientation === "white" ? beforeCp - afterCp : afterCp - beforeCp;
+          if (loss >= 100) {
+            evalDeviationPlies.push(i);
+          }
+        }
+      }
+
+      const summary = evaluateBotPracticeSession({
+        personaLabel: persona.label,
+        prefixMovesSan: moves.slice(0, startPly),
+        sessionMovesSan: moves.slice(startPly),
+        userColor: orientation,
+        targetOpeningMovesSan:
+          studioBotTargetMovesRef.current.length > 0
+            ? studioBotTargetMovesRef.current
+            : undefined,
+        customStartFen: !isStd,
+        evalDeviationPlies,
+        eco: resolvedOpening.eco || meta.eco || undefined,
+        openingName: resolvedOpening.name || meta.openingName || undefined,
+        result,
+        gameId,
+      });
+
+      resetStudioMaia();
+      setStudioBotSummary(summary);
+      if (options?.updateUrl && typeof window !== "undefined") {
+        setCurrentPly(Math.min(summary.reviewPly, Math.max(0, timeline.length - 1)));
+        window.history.replaceState(
+          null,
+          "",
+          `/studio?game=${encodeURIComponent(gameId)}&ply=${summary.reviewPly}`,
+        );
+      }
+      return { saved, summary };
+    },
+    [
+      meta.eco,
+      meta.openingName,
+      orientation,
+      resetStudioMaia,
+      resolvedOpening.eco,
+      resolvedOpening.name,
+      sfEvalMap,
+      studioMaiaElo,
+      timeline,
+    ],
+  );
+
+  useEffect(() => {
     activeSfLinesRef.current = activeSfResult?.lines ?? [];
   }, [activeSfResult?.lines]);
 
@@ -1751,8 +1891,22 @@ function StudioContent({
     try {
       const board = new Chess(currentSnap.fen);
       const turnColor: Color = board.turn() === "w" ? "white" : "black";
+      if (board.isGameOver()) {
+        if (timeline.length - 1 > studioBotStartPlyRef.current) {
+          const endTimer = window.setTimeout(() => {
+            if (!cancelled && maiaSessionGenRef.current === gen) {
+              finalizeStudioBotSession();
+            }
+          }, 0);
+          return () => {
+            cancelled = true;
+            window.clearTimeout(endTimer);
+          };
+        }
+        return;
+      }
       // Maia plays the opposite side from the board orientation
-      if (board.isGameOver() || turnColor === orientation) return;
+      if (turnColor === orientation) return;
 
       const timer = window.setTimeout(async () => {
         if (cancelled || maiaSessionGenRef.current !== gen || !studioMaiaRef.current) {
@@ -1797,7 +1951,7 @@ function StudioContent({
     } catch {
       return;
     }
-  }, [applyMove, currentSnap.fen, orientation, studioMaiaStatus]);
+  }, [applyMove, currentSnap.fen, finalizeStudioBotSession, orientation, studioMaiaStatus, timeline.length]);
 
   function handleDirectLoad(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -2731,7 +2885,12 @@ function StudioContent({
                   disabled={studioMaiaStatus === "loading"}
                   onClick={() => {
                     if (studioMaiaStatus === "ready") {
-                      resetStudioMaia();
+                      if (timeline.length - 1 > studioBotStartPlyRef.current) {
+                        const { saved } = finalizeStudioBotSession();
+                        showToast(`Saved "${saved.title}" — summary ready below`);
+                      } else {
+                        resetStudioMaia();
+                      }
                     } else {
                       void startStudioMaia(studioMaiaElo);
                     }
@@ -2743,10 +2902,10 @@ function StudioContent({
                   }`}
                 >
                   {studioMaiaStatus === "ready"
-                    ? `Sparring ${getMaiaBotPersona(studioMaiaElo).name}`
+                    ? `Playing vs. ${getMaiaBotPersona(studioMaiaElo).name}`
                     : studioMaiaStatus === "loading"
                       ? `Loading ${getMaiaBotPersona(studioMaiaElo).name}…`
-                      : "Spar vs. Bot"}
+                      : "Practice vs. Bot"}
                 </button>
                 <div className="inline-flex rounded-md border border-[#334155] bg-[#1E293B] p-0.5 font-mono font-bold tabular-nums">
                   {MAIA_ELO_TIERS.map((tier) => {
@@ -2779,56 +2938,12 @@ function StudioContent({
                     type="button"
                     data-testid="studio-sparring-review-btn"
                     onClick={() => {
-                      const persona = getMaiaBotPersona(studioMaiaElo);
-                      const moves = timeline
-                        .slice(1)
-                        .map((s) => s.san ?? "")
-                        .filter(Boolean);
-                      const startFen = timeline[0]?.fen ?? DEFAULT_POSITION;
-                      const isStd = startFen === DEFAULT_POSITION;
-                      const today = new Date().toISOString().slice(0, 10);
-                      const headers = [
-                        `[Event "Vyuham Studio Sparring"]`,
-                        `[Date "${today.replaceAll("-", ".")}"]`,
-                        `[White "${orientation === "white" ? "You" : persona.label}"]`,
-                        `[Black "${orientation === "black" ? "You" : persona.label}"]`,
-                        `[Result "*"]`,
-                        ...(isStd ? [] : [`[SetUp "1"]`, `[FEN "${startFen}"]`]),
-                      ];
-                      const tokens: string[] = [];
-                      for (let i = 0; i < moves.length; i++) {
-                        if (i % 2 === 0) tokens.push(`${Math.floor(i / 2) + 1}. ${moves[i]}`);
-                        else tokens.push(moves[i]);
-                      }
-                      const pgn = `${headers.join("\n")}\n\n${tokens.join(" ")} *`;
-                      const gameId = `studio-spar-${Date.now()}`;
-                      const saved: SavedWorkbenchGame = {
-                        id: gameId,
-                        title: `Studio Spar vs. ${persona.label}`,
-                        white: orientation === "white" ? "You" : persona.label,
-                        black: orientation === "black" ? "You" : persona.label,
-                        result: "*",
-                        date: today,
-                        pgn,
-                        plyCount: moves.length,
-                        savedAt: new Date().toISOString(),
-                      };
-                      persistSavedWorkbenchGames(
-                        [saved, ...loadSavedWorkbenchGames()].slice(0, 80),
-                      );
-                      resetStudioMaia();
-                      if (typeof window !== "undefined") {
-                        window.history.replaceState(
-                          null,
-                          "",
-                          `/studio?game=${encodeURIComponent(gameId)}&ply=${currentPly}`,
-                        );
-                      }
+                      const { saved } = finalizeStudioBotSession({ updateUrl: true });
                       showToast(`Saved "${saved.title}" — ready for review`);
                     }}
                     className="rounded-md border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 font-sans text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
                   >
-                    Review This Game
+                    Review Full Game
                   </button>
                 )}
               </div>
@@ -2865,6 +2980,64 @@ function StudioContent({
                 )}
               </div>
             </div>
+
+            {studioBotSummary && (() => {
+              const targetGameId = studioBotSummary.gameId ?? gameParam ?? "";
+              const reviewHref = `/studio?game=${encodeURIComponent(targetGameId)}&ply=${studioBotSummary.reviewPly}`;
+              return (
+                <div
+                  data-testid="studio-bot-session-summary"
+                  className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[#E2E8F0]"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      Practice vs. Bot
+                    </span>
+                    <span className="truncate font-semibold text-[#F8FAFC]">
+                      {studioBotSummary.personaLabel}
+                    </span>
+                    <span className="font-mono tabular-nums text-[#CBD5E1]">
+                      Opening plies held: <strong className="text-[#F8FAFC]">{studioBotSummary.openingPliesHeld}</strong>
+                    </span>
+                    <span className="font-mono tabular-nums text-[#CBD5E1]">
+                      Deviations: <strong className="text-[#F8FAFC]">{studioBotSummary.deviationCount}</strong>
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Link
+                      href={reviewHref}
+                      data-testid="studio-bot-summary-review-btn"
+                      onClick={(e) => {
+                        if (targetGameId && gameParam === targetGameId) {
+                          e.preventDefault();
+                          setCurrentPly(
+                            Math.min(studioBotSummary.reviewPly, Math.max(0, timeline.length - 1)),
+                          );
+                          if (typeof window !== "undefined") {
+                            window.history.replaceState(null, "", reviewHref);
+                          }
+                          setEngineEnabled(true);
+                          if (!batchProgress) {
+                            void runFullGameAnalysis();
+                          }
+                        }
+                      }}
+                      className="inline-flex items-center rounded-lg bg-[#F59E0B] px-2.5 py-1 text-[10px] font-bold text-[#0F172A] hover:bg-[#D97706] max-lg:min-h-[44px]"
+                    >
+                      Review Full Game
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label="Dismiss Practice vs. Bot summary"
+                      onClick={() => setStudioBotSummary(null)}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[#334155] bg-[#1E293B] text-[10px] font-bold text-[#CBD5E1] hover:border-[#F59E0B] hover:text-[#FBBF24] max-lg:h-11 max-lg:w-11"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             <BoardStage breakpoint="xl">
               <div
