@@ -1,299 +1,196 @@
-# Vyuham Chess — Feature Playbook
+# Vyuham Chess — Player & Coach Playbook
 
-**Structured Chess Mastery · Executive Feature, Navigation & Workflow Guide**
+**Structured Chess Mastery · Guide for Players & Coaches**
 
 ---
 
-## Overview & Design Language
+## What Vyuham Does
 
-Vyuham Chess is an offline-first, tournament-focused chess improvement platform designed around a closed diagnostic loop: **Play → Diagnose → Gate → Drill → Scout → Analyze → Repeat**. Every core workflow—Stockfish 19 WASM Top Lines evaluation, opening spaced repetition (SM-2), threat scanning, and opponent dossiers—remains available inside low- or zero-connectivity tournament halls via IndexedDB caching and service-worker persistence.
+Vyuham Chess turns your own games and studies into a clear, repeatable improvement loop:
 
-| Design Token | Hex | Role |
+**Play → Diagnose → Gate → Drill → Scout → Analyze → Repeat**
+
+Instead of drowning you in long engine lists, Vyuham pinpoints your highest-impact weaknesses, guides you through focused daily drills, helps you prepare for upcoming opponents, and keeps your training organized in one calm workspace.
+
+**Built for Tournament Halls (Offline Support):** Once your studies, opening drills, and opponent notes are saved on your device, they stay ready even in low- or zero-Wi-Fi playing halls. Built-in game analysis, opening spaced repetition, and pinned scouting briefs continue to work smoothly offline.
+
+---
+
+## Guest Mode vs. Free Account
+
+You can explore Vyuham immediately with zero sign-up, or create a free account to sync your personal games and track long-term progress.
+
+- **Guest Mode (No Sign-Up Required):** Try the **Opening Repertoire** and **Practice vs. Bot**, **Learn & Labs**, **Tournament Prep**, **Analysis Studio**, **OTB Scoresheet / PGN Import**, and local **Account & Settings** right away. Personal sections show a gentle lock badge with a **"Sign in to unlock"** option whenever you are ready.
+- **Free Account (Open Beta):** Unlocks your **Dashboard** and Adaptive Next Step, linked online game sync, personal **Mistake Queue** and **Blunder DNA**, **Studies**, **Games Ledger**, and portable progress tracking across sessions.
+
+---
+
+## Visual Guide (Color Key)
+
+- **Gold (Royal Amber):** Buttons, active selections, and mastery highlights.
+- **Green / Red:** Legal, verified, or mastered moves vs. blunders and illegal flags.
+
+---
+
+## Where to Find Everything
+
+| Menu | What’s inside | Guest Mode? |
 | :--- | :--- | :--- |
-| **Deep Navy** | `#0F172A` | Primary application canvas & dark-mode backdrop |
-| **Slate Navy** | `#1E293B` | Cards, panels, dropdown menus, and modal surfaces |
-| **Border Slate** | `#334155` | Subtle structural dividers & interactive chip borders |
-| **Royal Amber Gold** | `#F59E0B` | Primary CTAs, active indicators, mastery highlights (`#0F172A` foreground text) |
-| **Emerald / Rose** | `#10B981` / `#F87171` | Verified legal / mastered states vs. blunders & illegal flags |
+| **Dashboard** | Rating overview, strengths and weaknesses, Adaptive Next Step, and pinned opponents | Sign in required |
+| **Opening Repertoire** | Opening Tree & Gates, Pinned Repertoire, Memory Drills, and Practice vs. Bot | Yes |
+| **Mistake Queue** | Queue & Due Drills, Adaptive 1:3 Ramp, Threat Lab, Trap vs. Safe, Endurance 90s, and Blunder DNA & Heatmap | Sign in required |
+| **Learn & Labs** | Rating-calibrated tracks, Endgame Conversion Lab, Calculation & Prophylaxis Lab, and Board-Vision Lab | Yes |
+| **Tournament Prep** | Opponent Scout & Watchlist, warm-up lines, and Offline Readiness check | Yes |
+| **Studies** | Annotated study lessons, chapter organization, and move-by-move Memory Drills | Sign in required |
+| **Analysis Studio** | Full analysis board, Top Lines, Coach explanations, Practice vs. Bot, and OTB Scoresheet / PGN Import | Yes |
+| **Games Ledger** | Searchable archive of your online, study, and over-the-board games | Sign in required |
+| **Account & Settings** | Profile, linked handles, learning preferences, portable JSON/PGN backup, and account reset | Yes |
 
-### Demo & Access Model
+### Navigating on Desktop & Mobile
 
-- **Authenticated Account (Open Beta):** Full access to personal ratings, synced Lichess/Chess.com games, Mistake Queue, Studies, Games Ledger, and cloud backup.
-- **Guest Mode (Limited Access):** Visitors entering via *Launch Guest Demo* on `/login` get immediate, zero-signup access to **Analysis Studio**, **Opening Repertoire & Drills**, **Learn & Labs**, **Tournament Prep**, **OTB Import**, and local **Settings**. Personal synced hubs (`Dashboard`, `Mistake Queue`, `Studies`, `Games Ledger`) display lock badges and open a non-destructive **"Sign in to unlock"** prompt without logging the visitor out.
+On desktop, click any top-bar menu label to open its main view, or click the small arrow beside it to reveal its focused tools and drills.
 
----
+![Desktop menu showing quick access to Mistake Queue training modes](./images/11_desktop_submenu_open.png)
 
-## Navigation & Submenu Map
+On mobile, tap the **More sections** drawer to expand each menu accordion with comfortable touch targets and live due counts.
 
-Vyuham Chess centralizes navigation in `VYUHAM_NAV` (`frontend/src/lib/navigation/navConfig.ts`). On desktop (`≥1280px`), every hub with child workflows uses a **split-trigger control**: clicking the hub **label** navigates immediately to the base route, while hovering, clicking the **chevron (`▾`)**, or pressing `ArrowDown` opens the submenu flyout. Same-route submenu switches update query parameters client-side for **0ms transitions**, and all route breadcrumbs derive automatically from `VYUHAM_NAV` + pathname + query string.
-
-On mobile (`390×844`), Vyuham exposes a sticky **5-hub bottom navigation bar** centered on the elevated gold **Scan OTB** button (`/import`), a horizontal quick-hub switcher strip, and a slide-over drawer where every parent menu expands via a **tap-to-expand accordion**—giving exact functional parity with desktop submenus.
-
-### Complete Route & Submenu Reference
-
-| Top-Level Menu | Base Route | Nested Submenu Item | Exact URL / Query | Guest Mode |
-| :--- | :--- | :--- | :--- | :--- |
-| **Dashboard** | `/dashboard` | *(Single hub view)* | `/dashboard` | Account-only |
-| **Opening Repertoire** | `/openings` | Opening Tree & Gates | `/openings` | Allowed |
-| **Opening Repertoire** | `/openings` | Pinned Repertoire | `/openings?tab=pinned` | Allowed |
-| **Opening Repertoire** | `/openings` | Memory Drills — SM-2 | `/openings?mode=drill` | Allowed |
-| **Opening Repertoire** | `/openings` | Sparring Lab — Maia | `/openings?mode=spar` | Allowed |
-| **Mistake Queue** | `/mistakes` | Queue & Due Drills | `/mistakes` | Account-only |
-| **Mistake Queue** | `/mistakes` | Threat Lab — 6-Step Loop | `/mistakes?mode=threat-lab` | Account-only |
-| **Mistake Queue** | `/mistakes` | Endurance 90s | `/mistakes?mode=endurance` | Account-only |
-| **Mistake Queue** | `/mistakes` | Blunder DNA & Calibration | `/mistakes?view=dna` | Account-only |
-| **Tournament Prep** | `/prep` | Opponent Scout & Watchlist | `/prep` | Allowed |
-| **Tournament Prep** | `/prep` | Offline Cache Status | `/prep?view=cache` | Allowed |
-| **Studies** | `/studies` | Study Lessons | `/studies` | Account-only |
-| **Studies** | `/studies` | Memory Drills | `/studies?mode=drill` | Account-only |
-| **Studies** | `/studies` | Pinned Repertoire *(cross-link)* | `/openings?tab=pinned` | Allowed |
-| **Analysis Studio** | `/studio` | Analysis Studio | `/studio` | Allowed |
-| **Analysis Studio** | `/studio` | OTB OCR / PGN Import | `/import` | Allowed |
-| **Games Ledger** | `/games` | *(Single hub view)* | `/games` | Account-only |
-
-> **Additional Supporting Hubs:** **Learn & Labs** (`/learn`, `/learn?tab=endgame`, `/learn/vision`) provides the Gate 0 Socratic Foundation Track, Endgame Conversion Lab, and Board-Vision Lab; **Account & Settings** (`/settings`) manages player profile, linked Lichess/Chess.com handles, and Bring-Your-Own-Key (BYOK) agent configuration.
-
-### Desktop Split-Trigger Flyout
-
-- **Parent Menu:** `Mistakes (7)` (`nav-chevron-mistakes` → `nav-submenu-mistakes`)
-- **Viewport:** `1440×900` Desktop
-- **Behavior:** Label click opens `/mistakes`; chevron click, pointer hover, or keyboard `Enter` / `Space` / `ArrowDown` pins the flyout open with full keyboard traversal (`ArrowUp`/`ArrowDown`/`Escape`). Background idle prefetching warms allowed routes for instant switching.
-
-![Desktop Split-Trigger Submenu Open](./images/11_desktop_submenu_open.png)
-
-### Mobile Drawer Accordion Parity
-
-- **Parent Menu:** Mobile `More sections` Drawer → `Mistake Queue (7)` (`mobile-accordion-mistakes`)
-- **Viewport:** `390×844` Mobile
-- **Behavior:** Every desktop dropdown group maps 1-to-1 to a tap-to-expand accordion row with `44px` touch targets, item descriptions, live due badges, and quick access to **Account & Settings** and **Sign Out** (or **Sign In / Create Account** in Guest Mode).
-
-![Mobile Drawer Accordion Expanded](./images/12_mobile_drawer_accordion.png)
+![Mobile menu drawer with expandable sections and due badges](./images/12_mobile_drawer_accordion.png)
 
 ---
 
-## Feature-by-Feature Playbook
+## Core Walkthrough
 
-### 1. Executive Dashboard
+### Dashboard & Adaptive Next Step
 
-- **Parent Menu / Submenu:** `Dashboard`
-- **Exact URL:** `/dashboard`
-- **Purpose & Player Problem Solved:** Eliminates analysis paralysis by distilling OTB and online games into one concise morning briefing: current rating trend, strongest and weakest phases, highest-risk tactical blind spot, today's 3 highest-leverage actions, and cached upcoming-round opponents.
-- **Step-by-Step Workflow:**
-  1. Inspect the top **KPI Strip** (FIDE/CFC OTB rating, Internal TPR, Lichess/Chess.com rating deltas, blunder rate per game, and flagged mistake count).
-  2. Filter **Player Strengths, Weaknesses & Focus Areas** between `All Games`, `OTB Games`, and `Online`.
-  3. Launch one of **Today's 3 Focus Actions** (`Practice Set →`, `Start Drill →`, or `Open Scout →`).
-  4. Review **Phase Accuracy & Time Pressure**, the **Tactical Blind-Spot Radar**, and the **Offline Watchlist** cards before opening a board.
-- **Key Mechanics:** Unified local cache memoization keeps back-navigation to `/dashboard` fast (~220ms). All counters (`7 Flagged`, `7 unresolved drills`) bind directly to the same mistake-queue store used on `/mistakes`.
+Your morning briefing distills recent online and over-the-board games into one scannable page.
 
-![Executive Dashboard](./images/01_dashboard.png)
+- **At-a-Glance Ratings & Trends:** Compare your tournament rating, online deltas, blunder rate per game, and flagged mistakes in one top strip.
+- **Adaptive Next Step:** Automatically adapts to your current rating tier (**>1200**, **>1600**, **>1900**, and **>2200**) to highlight **1 primary focus** and up to **3 prioritized daily tasks**—keeping clutter out of the way so you always know what to do first.
+- **Phase Accuracy & Tactical Radar:** Spot whether points are leaking in the opening, middlegame, or endgame, and check upcoming scouted opponents right before your round.
+
+![Morning briefing with ratings, focus actions, phase accuracy, and watchlist](./images/01_dashboard.png)
 
 ---
 
-### 2. Opening Repertoire — Opening Tree & Gates
+### Opening Repertoire & Practice vs. Bot
 
-- **Parent Menu / Submenu:** `Opening Repertoire` → `Opening Tree & Gates`
-- **Exact URL:** `/openings`
-- **Purpose & Player Problem Solved:** Replaces rote memorizing of 25-move engine trees with structured, progressive mastery gates seeded strictly from your **Lichess Studies** and verified **Master Mainlines**—so raw game blunders never pollute opening drills.
-- **Step-by-Step Workflow:**
-  1. Filter the left-rail **Gates** list by source (`All`, `Lichess Study`, `Master Mainline`), color (`All`, `White`, `Black`), search text, or `Due` / `Stage` / `Focus`.
-  2. Select an opening card (e.g., `B13 · Caro-Kann Defense: Exchange Variation`) to load the interactive board and SM-2 drill status.
-  3. Play moves directly against the prompt (*"Opponent played e4 — your move."*) or click **Next Due Line →** to begin spaced repetition.
-  4. Use **Spar Your Opening** (`Maia ONNX` levels `1100`, `1500`, `1900`, `2200`) to test human-like replies or jump straight into **Middlegame Plan** or **Analyze in Studio →**.
-- **Key Mechanics:** **Tournament Gold Verification Gate** requires **≥ 85% SM-2 drill accuracy** *plus* **≥ 1 verified clean game** (played with no opening blunders) on Gate 1 (plies 1–10) before unlocking **Gate 2 · Variations (plies 11–16)** and **Gate 3+ · Deep Theory (plies 17+)**. SM-2 intervals follow `1d → 6d → round(prev × EF)` with ease factor floored at `1.30`.
+Build a tournament-ready repertoire through progressive mastery gates instead of memorizing endless sidelines.
 
-![Opening Repertoire — Opening Tree & Gates](./images/02_openings_gates.png)
+- **Opening Tree & Gates:** Seeded from your imported studies and trusted mainlines. Gate 1 covers core opening structure (first 10 plies), requiring **85% recall accuracy** plus **a clean game** before unlocking deeper variations and advanced theory.
+- **Memory Drills:** Spaced-repetition prompts test recall on your due lines and adjust review intervals as your accuracy improves.
+- **Practice vs. Bot:** Spar directly from any opening line against four calibrated, human-style personas:
+  - **Valluvar · 1100** — Steady beginner-friendly play focused on developing pieces.
+  - **Aryabhata · 1500** — Practical club-level opposition with natural plans and threats.
+  - **Ramanujan · 1900** — Sharp, resourceful play that tests calculation and accuracy.
+  - **Chanakya · 2200** — Disciplined, positional resistance designed for serious tournament prep.
+  When a sparring game finishes, click **Review This Game** to jump straight into Analysis Studio with the full move list ready.
 
----
+![Opening Tree showing mastery gates, recall accuracy, and practice controls](./images/02_openings_gates.png)
 
-### 3. Pinned Repertoire (Cross-Link from Studies & Openings)
+#### Pinned Repertoire
 
-- **Parent Menu / Submenu:** `Opening Repertoire` → `Pinned Repertoire` *(also linked from `Studies` → `Pinned Repertoire`)*
-- **Exact URL:** `/openings?tab=pinned`
-- **Purpose & Player Problem Solved:** Separates your personally curated **Lichess Study repertoire lines** from generic Master Mainlines so tournament prep stays laser-focused on your chosen weapons.
-- **Step-by-Step Workflow:**
-  1. Toggle **Pin to Repertoire** on any study in `/studies`.
-  2. Open **Pinned Repertoire** from either the `Openings` or `Studies` submenu.
-  3. Verify the amber banner count matches your linked study lines (`3`) and drill only those lines, with one-click return via `← Opening Tree`.
-- **Key Mechanics:** Strict query-param isolation hides duplicate `Master Mainline` pills and Maia sparring clutter, keeping `Focus (N)` accurately scoped to pinned study lines only.
+Pin your favorite studies so tournament rehearsal stays strictly focused on the openings you actually play—without extra clutter.
 
-![Pinned Repertoire Cross-Link](./images/07c_openings_pinned.png)
+![Focused Pinned Repertoire view linked directly from your studies](./images/07c_openings_pinned.png)
 
 ---
 
-### 4. Mistake Queue & 1:3 Adaptive Motif Ramp
+### Mistake Queue & Training Modes
 
-- **Parent Menu / Submenu:** `Mistake Queue` → `Queue & Due Drills`
-- **Exact URL:** `/mistakes`
-- **Purpose & Player Problem Solved:** Turns past blunders into durable pattern recognition instead of one-off engine checks. Each real blunder is paired with Socratic coaching and 3 reinforcement drills targeting the same motif.
-- **Step-by-Step Workflow:**
-  1. Select a due blunder from the pinned right-rail **Queue Controller** (or click **Scan** to extract new mistakes client-side with Stockfish 19 WASM).
-  2. Read the **Active Error** header (motif badge, severity tier, cognitive failure tag, and `Micro-Fix`) plus the spoiler-free **Socratic Diagnosis · Why It Failed**.
-  3. Attempt the best move on the board (or click **Request Hint** for progressive square → target guidance, or **Show Solution** to reveal the green/amber engine arrow and top lines).
-  4. Advance through the **1:3 Adaptive Motif Progress** bar (`1. Exact`, `2. Drill 1`, `3. Drill 2`, `4. Drill 3`) and hit **Next Unsolved →**.
-- **Key Mechanics:** Viewport-locked 3-column layout eliminates center-rail scrolling at `1366×768`+. **1:3 Adaptive Motif Ramp** uses a deterministic 4-tier fallback (`Your game` exact motif → `Related` motif family → `Practice bank` local bank → explicit unavailable slot; never silently substitutes an unrelated blunder). `Socratic Diagnosis` aligns directly with `activeClassification.mistakeFamily` and never spoils the best move before solving.
+Turn past mistakes into lasting instincts through targeted, structured practice rather than quick one-off checks.
 
-![Mistake Queue & 1:3 Adaptive Motif Ramp](./images/03_mistakes_queue.png)
+- **Queue & Due Drills:** Works exclusively from your own games and studies. Read the spoiler-free diagnosis, attempt the best move, use progressive hints if stuck, and step through the **1:3 Adaptive Motif Ramp** (your exact mistake followed by 3 matching reinforcement positions—prioritizing your own games before drawing from the rating-matched practice bank).
+- **Threat Lab (6-Step Anti-Hope-Chess Loop):** Lock in your first instinct, run a quick safety check for loose pieces, checks, and pins, identify your opponent’s main threat, and walk through candidate moves calmly before playing.
+- **Trap vs. Safe Micro-Drill:** Built for quick mobile sessions. Choose between a tempting trap and the safe move, then replay the refutation with a single tap.
+- **Endurance 90s:** Sharpen deeper multi-move calculation under a gentle 90-second countdown clock.
+- **Blunder DNA & Clickable 8×8 Blunder Heatmap:** See which root-cause families cause most of your losses alongside decision calibration metrics. Click any square on the **8×8 Blunder Heatmap** to filter your drill queue down to positions leaking material on that exact square.
+- **Zero-Due Continuation Loop:** When your queue hits zero, Vyuham greets you with an **All Due Mistakes Cleared** card offering three productive next steps:
+  1. **Review Flagged / Low-Confidence Solved** positions that took hints or multiple tries.
+  2. **Practice in the Transfer Bank** with a gentle rating step-up and adjacent motif focus.
+  3. **Practice vs. Bot** starting from your weakest opening or a recent tricky position.
 
----
+![Mistake Queue with spoiler-free diagnosis and 1:3 reinforcement progress](./images/03_mistakes_queue.png)
 
-### 5. Threat Lab — 6-Step Anti-Hope Chess Loop
+![Threat Lab six-step blunder-prevention board and safety check](./images/04_threat_lab.png)
 
-- **Parent Menu / Submenu:** `Mistake Queue` → `Threat Lab — 6-Step Loop`
-- **Exact URL:** `/mistakes?mode=threat-lab`
-- **Purpose & Player Problem Solved:** Breaks impulsive "hope chess" habits by forcing players to scan loose pieces, checks, pins, and opponent threats *before* touching the board.
-- **Step-by-Step Workflow:**
-  1. Lock your initial instinct in **1A. Lock Your First Instinct (Before Scanning)**.
-  2. Run **1B. 10-Second Safety Check** (optional `Start 10s` timer) checking Loose / 0-Defender Pieces, Opponent Checks, Valuable Targets, Pinned/Overloaded pieces, and King Ring Pressure.
-  3. Confirm the opponent's key threat in **1C** to unlock Step 2 and step through `2. Cand` → `3. Reply` → `4. Proph` → `5. Check` → `6. Play`.
-  4. Use the docked **Queue Drawer (N)** button when you want to jump items without sacrificing board space.
-- **Key Mechanics:** Focus shell (`data-layout="focus"`) collapses the 3-column queue rail into a slide-over drawer so the 8×8 board (all 8 ranks unclipped on laptop viewports) and 6-step protocol dominate the screen. Board-vision toggle (**Attackers vs. Defenders**) and **Vision Lab →** link sit directly below the board.
-
-![Threat Lab — 6-Step Loop](./images/04_threat_lab.png)
+![Blunder DNA root-cause breakdown with calibration and filter controls](./images/05_blunder_dna.png)
 
 ---
 
-### 6. Blunder DNA & Calibration
+### Learn & Labs
 
-- **Parent Menu / Submenu:** `Mistake Queue` → `Blunder DNA & Calibration`
-- **Exact URL:** `/mistakes?view=dna`
-- **Purpose & Player Problem Solved:** Surfaces recurring failure *patterns* rather than isolated bad moves, showing whether losses stem from King Safety, Hanging Material, 1-Move Tactical Blind Spots, or Opening Time Loss.
-- **Step-by-Step Workflow:**
-  1. Filter mistakes by **Severity Ladder** (`All`, `Small Slip`, `Strategic Mistake`, `Clear Blunder`, `Decisive Collapse`), **Source** (`All Sources`, `Online`, `Studies`), and **Color** (`Both`, `White`, `Black`).
-  2. Review each family card's count, share percentage, dominant severity badge, and actionable **Micro-Fix**.
-  3. Check the top-right **Hope Chess Split** (`Trap-Based` vs. `Overpressing`) and expand zero-count families via **Show all 9** if desired.
-  4. Click **Drill Family →** on any card to return to `/mistakes` pre-filtered to that root cause.
-- **Key Mechanics:** Full-width matrix shell (`data-layout="matrix"`) replaces the chess board with the **9-family root-cause taxonomy** and hides empty families behind a clean summary strip so real weaknesses stand out immediately.
+Structured lessons and practical labs adapt automatically to your playing strength:
 
-![Blunder DNA & Calibration](./images/05_blunder_dna.png)
+- **Four Rating Tiers:** Content scales cleanly across **>1200** (Developing Club), **>1600** (Club Tournament), **>1900** (Expert), and **>2200** (Master). An optional Foundations track remains available in Settings for newer players under 1200.
+- **Endgame Conversion Lab:** Hands-on practice with essential technique and classic theoretical studies, including **Lucena**, **Philidor**, **Saavedra**, **Réti**, and **Troitsky/Kasparyan**.
+- **Calculation & Prophylaxis Lab:** Pulls instructive moments from your own games and studies whenever available. Stronger players (**>1600** / **>1900**) also unlock **Quiet Moves** filtering (focusing on non-checking, non-capturing candidate moves) and fast positional evaluation drills (`+-`, `+`, `=`, `-`, `-+`).
+- **Board-Vision Lab:** Spot undefended pieces, trace hidden battery rays, and run fast 30-second coordinate sprints pulled from real positions.
 
 ---
 
-### 7. Tournament Prep — Opponent Scout & Watchlist
+### Tournament Prep & Offline Readiness
 
-- **Parent Menu / Submenu:** `Tournament Prep` → `Opponent Scout & Watchlist`
-- **Exact URL:** `/prep`
-- **Purpose & Player Problem Solved:** Gives tournament players concise, hall-ready preparation against an upcoming pairing without trawling through dozens of raw games or relying on venue Wi-Fi.
-- **Step-by-Step Workflow:**
-  1. Click **+ Scout Opponent** to look up an opponent by Name/CFC/FIDE ID, Lichess handle, Chess.com handle, or pasted OTB PGN.
-  2. Review the **Opponent Dossier** header (rating, games parsed, `19 in Last 30 Days (3× Weighted)`, average ACPL, blunder rate/game, and **30-Day Recent Form**).
-  3. Inspect **White Repertoire** (`You play Black`) and **Black Repertoire** (`You play White`) opening frequency tables sorted by recency-weighted share.
-  4. Click **⚡ Warm-Up** on any likely line—or **⚡ Practice This Line Now (10 Min)**—to launch a focused pre-round rehearsal in `/openings`.
-- **Key Mechanics:** **30-day recency weighting** applies a **3× weight** to games played in the last 30 days so recent opening switches override stale habits. Clicking **Pin Offline** stores the dossier locally in IndexedDB for zero-Wi-Fi access in tournament halls.
+Walk into every round knowing your opponent’s likely openings and confirming everything works offline before leaving home.
 
-![Opponent Scout & Watchlist](./images/06_prep_scout.png)
+- **Opponent Scout & Watchlist:** Look up an opponent by name, online handle, or pasted game file. Recent games receive extra weight so recent repertoire changes stand out clearly. Review White and Black frequency tables and launch a **10-minute Warm-Up** on any likely line.
+- **Pin Offline:** Save dossiers directly to your device for zero-Wi-Fi access in the playing hall.
+- **Offline Readiness Check:** Confirm your network status, saved watchlist dossiers, and ready-to-run built-in analysis before heading to your event.
+
+![Opponent Scout dossier with recency-weighted repertoire tables and warm-up links](./images/06_prep_scout.png)
+
+![Offline Readiness status confirming pinned dossiers are ready for tournament halls](./images/06b_prep_cache.png)
 
 ---
 
-### 8. Tournament Prep — Offline Cache Status
+### Studies & Memory Drills
 
-- **Parent Menu / Submenu:** `Tournament Prep` → `Offline Cache Status`
-- **Exact URL:** `/prep?view=cache`
-- **Purpose & Player Problem Solved:** Lets players verify before leaving for a tournament hall that their scouted dossiers, IndexedDB cache, and client-side engine are genuinely ready offline.
-- **Step-by-Step Workflow:**
-  1. Open `Prep` → `Offline Cache Status`.
-  2. Confirm **Network** state, **Cached Watchlist Dossiers** count, and **Stockfish 19 WASM** readiness in the amber status banner.
-  3. Inspect each pinned dossier card on the left (`✓ Ready` age stamp) and click **Return to Scouting** when done.
-- **Key Mechanics:** Combines IndexedDB (`vyuham_offline_v1`) status with `localStorage` fallback (`vyuham_scout_watchlist_v1`) so cached dossiers survive browser restarts and spotty venue networks.
+Keep your annotated lessons and personal repertoire cleanly organized, then rehearse every chapter from memory.
 
-![Offline Cache Status](./images/06b_prep_cache.png)
+- **Study Lessons:** Switch quickly between studies and chapter tabs, pin repertoire studies to feed Opening Repertoire, step through annotated lines, draw teaching arrows, and open any chapter in Analysis Studio.
+- **Memory Drills:** Hide evaluations and play an entire chapter move by move as White, Black, or both sides—tracking streaks and best accuracy as you go.
+
+![Annotated Study Lessons with chapter pills, lesson line, and arrow tools](./images/07_studies.png)
+
+![Chapter Memory Drill mode with hidden evaluation bar and recall tracking](./images/07b_studies_drills.png)
 
 ---
 
-### 9. Studies — Study Lessons & Chapter Classifier
+### Analysis Studio & OTB Scoresheet Import
 
-- **Parent Menu / Submenu:** `Studies` → `Study Lessons`
-- **Exact URL:** `/studies`
-- **Purpose & Player Problem Solved:** Keeps personal repertoire studies and annotated game logs cleanly separated, turning Lichess or uploaded PGN chapters into interactive lessons and drillable opening gates.
-- **Step-by-Step Workflow:**
-  1. Select a study from the compact top toolbar dropdown and switch between chapter pills (`1.`, `2.`, `3.`).
-  2. Toggle **`📌 Pinned`** / **`Pin to Repertoire`** to classify the study as canonical repertoire (feeds `/openings?tab=pinned`) or game-review archive only.
-  3. Step through the annotated **LESSON LINE** move table using full-width playback controls (`|< < > >|`), board flip (`↑↓`), arrow swatches, and **Clear arrows**.
-  4. Click **Analyze in Studio →** to launch the active chapter inside Analysis Studio with full engine evaluation.
-- **Key Mechanics:** Slim single-row study toolbar maximizes board height above the fold, hides native horizontal scrollbars on chapter pills with tooltips for truncated titles, and persists PGN `Result` tags and study annotations locally so updates never wipe previously imported studies.
+- **Analysis Studio:** Review every move with **Top Lines**, accuracy summaries, blunder flags, clear **Coach Explanations**, and **Practice vs. Bot**. Deep links remember both your selected game and exact move so you can pick up or share a specific moment effortlessly.
+- **OTB Scoresheet & PGN Import:** Photograph a paper tournament scoresheet (or paste PGN/FEN) to bring over-the-board games into Analysis Studio. Every move is checked with color-coded chips:
+  - **Green:** Legal and verified automatically.
+  - **Amber:** Minor shorthand suggestion to tap and confirm.
+  - **Red:** Illegal or unclear move with one-tap legal alternatives that instantly re-check the rest of the game.
 
-![Studies — Study Lessons](./images/07_studies.png)
+![Analysis Studio with Top Lines, Coach Explanation, and move quality summary](./images/08_analysis_studio.png)
+
+![OTB Scoresheet Import showing move validation chips and quick repair options](./images/09_import_ocr.png)
 
 ---
 
-### 10. Studies — Memory Drills
+### Games Ledger & Portable Backup
 
-- **Parent Menu / Submenu:** `Studies` → `Memory Drills`
-- **Exact URL:** `/studies?mode=drill`
-- **Purpose & Player Problem Solved:** Lets players rehearse an entire study chapter move by move with the evaluation bar hidden, building active recall before a round.
-- **Step-by-Step Workflow:**
-  1. Open `Studies` → `Memory Drills` (or toggle **Memory Drill** inside `/studies`).
-  2. Choose your training side (`Both sides`, `White`, or `Black`).
-  3. Play each move from memory, using **Hint**, **Show Move**, **Flip**, or **Restart** below the board as needed.
-  4. Track completion via the amber progress bar and **Played So Far** history on the right.
-- **Key Mechanics:** Hides engine eval bars during recall, tracks chapter drill stats (`attempts`, `completed`, `streak`, `bestAccuracy`) in `chess_coach_study_drill_v1`, and shares the synchronized board theme with Analysis Studio.
+- **Games Ledger:** One searchable archive uniting your online games, study chapters, and over-the-board games. Filter by source, time control, player name, or opening, and jump straight into Analysis Studio on any game.
+- **Portable Backup & Account Reset:** Inside **Account & Settings**, export your games, studies, drill intervals, and motif progress to a single portable **JSON** or **PGN** file and restore it anytime. Public display preferences export separately without any personal keys or tokens. If you ever choose **Clear Account Data**, your personal account details are removed while keeping your training history safely intact.
 
-![Studies — Memory Drills](./images/07b_studies_drills.png)
+![Unified Games Ledger with source filters, opening tags, and quick review links](./images/10_games_ledger.png)
 
 ---
 
-### 11. Analysis Studio
+## Coach Module (Preview — Consent-Based)
 
-- **Parent Menu / Submenu:** `Analysis Studio` → `Analysis Studio`
-- **Exact URL:** `/studio`
-- **Purpose & Player Problem Solved:** Provides a distraction-free, client-side analysis board combining Stockfish 19 Top Lines evaluation, move classifications, Socratic AI Coach prose, and Maia human-style sparring.
-- **Step-by-Step Workflow:**
-  1. Open a game from **Games Ledger**, **Studies**, or **Load Library / PGN**, or paste any FEN/PGN into **DIRECT LOAD**.
-  2. Step through moves using the full-width transport bar (`|< < > >|`), flip orientation (`↑↓`), or draw colored tactical arrows on the board.
-  3. Review per-player **Accuracy %**, move-quality counts (`??`, `?`, `?!`), and flagged moves (`Jump to next error →`).
-  4. Toggle **Stockfish 19 — Top Lines** (`Arrow On/Off`, depth readout, and best continuation arrows), read the **AI Coach Explanation** (`BEST LINE`, `Retry Position`, `Show Threat Line`), or switch to **Spar vs. Maia** (`1100–2200`).
-- **Key Mechanics:** Viewport-locked 3-column workspace with compact scrollable **Top Lines** rail (`d12`+) and single active orientation badge. **AI Coach Explanation** separates the clean eval badge (`Inaccuracy · -0.6`), concise note, and standalone `BEST LINE` row without duplicate engine-comment boilerplate or opening-name dumps.
+> **Preview / Upcoming:** The Coach Module is planned as a read-only, consent-first companion workflow focused on player-owned access and effortless lesson preparation.
 
-![Analysis Studio](./images/08_analysis_studio.png)
+- **Player-Owned Access:** Players stay in full control of their data and can grant or revoke coach access at any time.
+- **Consented Progress View:** Coaches can review a consenting student’s rating trend, active mastery gates, Blunder DNA, and recent drill consistency in one clean summary.
+- **Pre-Lesson Summary Exports:** Generate a concise brief of recent games, recurring tactical leaks, and open questions before every coaching session.
+- **Coach Notes Above Engine Lines:** Human coaching annotations appear prominently above automated engine suggestions so guidance stays practical, encouraging, and aligned with the lesson plan.
 
 ---
 
-### 12. OTB OCR / PGN Import *(BYOK Live · Hosted OCR WIP / Pending)*
+## Need Help / Feedback?
 
-- **Parent Menu / Submenu:** `Analysis Studio` → `OTB OCR / PGN Import` *(also triggered by `+ Import OTB` top-bar CTA and mobile center `Scan OTB` button)*
-- **Exact URL:** `/import`
-- **Purpose & Player Problem Solved:** Bridges paper OTB tournament scoresheets into digital Stockfish analysis—even from tournament venues with zero Wi-Fi—while minimizing manual typing.
-- **Step-by-Step Workflow:**
-  1. Stay on the **OTB Scoresheet** tab (no Federation dropdown required—SAN is universal across CFC/FIDE/USCF) or switch to **Raw PGN or FEN**.
-  2. Tap **📷 Capture / Upload Image** to stage the scoresheet photo locally in IndexedDB (**Save Offline** keeps it queued safely).
-  3. Click **✨ Auto-Read Moves (Vision OCR)** using your configured Vision-capable BYOK key (`/settings?tab=agent`) to populate player names, result, event, and the move list.
-  4. Review the **Green / Amber / Red** inline ply chips:
-     - **Green:** Direct legal SAN match — accepted automatically.
-     - **Amber:** Auto-repaired OCR shorthand (`0-0` → `O-O`, `dc` → `dxc5`, ambiguous disambiguation) — tap to confirm.
-     - **Red:** Illegal move — stops and displays a cropped row strip plus ranked **1-tap legal candidate chips** (e.g., `Nd7` for `Rd7`). Clicking a chip immediately **cascade re-checks** all downstream moves.
-  5. Use **Edit raw SAN / PGN** only when manual adjustments are needed, then click **Validate & Open in Studio →**.
-- **Key Mechanics & Implementation Status:**
-  - **Live now:** Offline IndexedDB photo staging, high-res (`2200px` JPEG) client compression, BYOK Vision OCR header/move extraction, deterministic Green/Amber/Red ply validation, one-tap cascade re-check, and raw PGN/FEN import.
-  - **WIP / Pending:** Hosted server-side Vision OCR endpoint (zero-BYOK with daily beta quota) and server-side handwriting row-cropper remain **WIP / Pending** prior to broad public launch.
+**Vyuham Chess · Open Beta — Jan 2027**
 
-![OTB OCR & PGN Import](./images/09_import_ocr.png)
-
----
-
-### 13. Games Ledger
-
-- **Parent Menu / Submenu:** `Games Ledger`
-- **Exact URL:** `/games`
-- **Purpose & Player Problem Solved:** Unifies every game you have played or studied—Lichess online games, Chess.com imports, Study chapters, and recorded OTB scoresheets—into one searchable archive with clear provenance separation.
-- **Step-by-Step Workflow:**
-  1. Filter by source pill (`All`, `Online`, `Studies`, `OTB`) or narrow online games by time control (`All Online`, `Rapid`, `Classical`, `Blitz`).
-  2. Search by opponent name, ECO code, opening name, or study title.
-  3. Verify **Result**, **Players**, **Opening**, and **Date** at a glance (`tabular-nums`).
-  4. Click **Analyze →** on any row to hand off the full PGN directly into **Analysis Studio** (`/studio`), or **Delete** local OTB drafts cleanly.
-- **Key Mechanics:** Keeps online, study, and OTB game tags strictly separated so tournament results are never distorted by casual blitz games or annotated study lines.
-
-![Games Ledger](./images/10_games_ledger.png)
-
----
-
-## Verification & Maintenance
-
-- **Screenshot Capture Script:** `scripts/capture_playbook_screenshots.mjs`
-  - Uses Playwright at `1440×900` (desktop) and `390×844` (mobile) with dynamic `chess.js` move/FEN generation (zero hardcoded FEN literals).
-  - Run against a local production build or custom target via:
-    ```bash
-    node scripts/capture_playbook_screenshots.mjs
-    # Or against a running server:
-    PLAYBOOK_BASE_URL=http://127.0.0.1:3000 node scripts/capture_playbook_screenshots.mjs
-    ```
-- **PDF Export Script:** `scripts/build_playbook_pdf.mjs`
-  - Compiles this playbook and base64-embeds all 15 PNGs into a print-ready dark-themed A4 PDF at `docs/playbook/Vyuham_Chess_Playbook.pdf`.
+Questions, bug reports, or ideas to improve training for players and coaches are welcome anytime. Use the feedback option in **Account & Settings** inside the app to share notes, attach context from a position, or suggest new features during the Open Beta.

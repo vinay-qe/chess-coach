@@ -116,15 +116,15 @@ function parseMarkdownToHtml(md) {
     // Image line: ![alt](./images/foo.png)
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
-      const alt = imgMatch[1];
+      const alt = imgMatch[1].trim();
       const src = embedImageAsDataUri(imgMatch[2]);
       const isMobile = imgMatch[2].includes("mobile");
+      const captionHtml = alt ? `\n          <figcaption>${inlineFormat(alt)}</figcaption>` : "";
       blocks.push(
         `<figure class="shot-card${isMobile ? " shot-mobile" : ""}">
           <div class="shot-frame">
             <img src="${src}" alt="${escapeHtml(alt)}" />
-          </div>
-          <figcaption>${inlineFormat(alt)} <span class="shot-file">${escapeHtml(path.basename(imgMatch[2]))}</span></figcaption>
+          </div>${captionHtml}
         </figure>`,
       );
       i += 1;
@@ -271,7 +271,7 @@ function buildDocumentHtml(bodyHtml) {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Vyuham Chess — Feature Playbook</title>
+  <title>Vyuham Chess — Player &amp; Coach Playbook</title>
   <style>
     @page {
       size: A4;
@@ -578,67 +578,54 @@ function buildDocumentHtml(bodyHtml) {
       margin-top: 6px;
       font-size: 7.9pt;
       color: #94A3B8;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-    .shot-file {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 7.2pt;
-      color: #FBBF24;
+      text-align: center;
     }
   </style>
 </head>
 <body>
   <section class="cover">
     <div>
-      <div class="cover-badge">Vyuham Chess · Official Feature Playbook</div>
+      <div class="cover-badge">Vyuham Chess · Player &amp; Coach Playbook</div>
       <h1 class="cover-title">Structured Chess<br /><span>Mastery</span> Playbook</h1>
       <p class="cover-subtitle">
-        A visual, end-to-end guide to every major route, split-trigger desktop submenu, mobile accordion workflow, offline tournament cache, and engine-backed training loop inside Vyuham Chess.
+        A clear, step-by-step guide for players and coaches covering daily training, opening gates, sparring bots, blunder diagnosis, tournament prep, offline readiness, and portable backups.
       </p>
 
       <div class="cover-grid">
         <div class="cover-stat">
           <strong>7+</strong>
-          <span>Core Hubs &amp; Submenus</span>
+          <span>Training &amp; Prep Hubs</span>
         </div>
         <div class="cover-stat">
-          <strong>15</strong>
-          <span>Live Playwright Captures</span>
+          <strong>4</strong>
+          <span>Bot Personas (1100–2200)</span>
         </div>
         <div class="cover-stat">
           <strong>100%</strong>
-          <span>Offline-Ready Engine &amp; Drills</span>
+          <span>Offline Hall-Ready</span>
         </div>
       </div>
 
       <div class="cover-toc">
         <h4>Inside This Playbook</h4>
         <ul>
-          <li>• Navigation &amp; Split-Trigger Submenu Map</li>
-          <li>• 01. Executive Dashboard</li>
-          <li>• 02–03. Opening Gates &amp; Pinned Repertoire</li>
-          <li>• 04. Mistake Queue &amp; 1:3 Motif Ramp</li>
-          <li>• 05. Threat Lab — 6-Step Loop</li>
-          <li>• 06. Blunder DNA &amp; Calibration</li>
-          <li>• 07–08. Opponent Scout &amp; Offline Cache</li>
-          <li>• 09–10. Studies &amp; Memory Drills</li>
-          <li>• 11. Analysis Studio &amp; Top Lines</li>
-          <li>• 12–13. OTB OCR Import &amp; Games Ledger</li>
+          <li>• What Vyuham Does &amp; Offline Support</li>
+          <li>• Guest Mode vs. Free Account</li>
+          <li>• Visual Guide &amp; Menu Map</li>
+          <li>• Dashboard &amp; Adaptive Next Step</li>
+          <li>• Opening Repertoire &amp; Practice vs. Bot</li>
+          <li>• Mistake Queue, Heatmap &amp; Drills</li>
+          <li>• Learn &amp; Labs (4 Tiers &amp; Famous Studies)</li>
+          <li>• Tournament Prep, Studies &amp; Studio</li>
+          <li>• Games Ledger &amp; Portable Backup</li>
+          <li>• Coach Module (Preview — Consent-Based)</li>
         </ul>
       </div>
     </div>
 
     <div class="cover-footer">
-      <div><strong>Vyuham Chess</strong> · Feature &amp; Navigation Reference</div>
-      <div class="swatches">
-        <span class="swatch" style="background:#0F172A" title="#0F172A"></span>
-        <span class="swatch" style="background:#1E293B" title="#1E293B"></span>
-        <span class="swatch" style="background:#F59E0B" title="#F59E0B"></span>
-        <span>#0F172A · #1E293B · #F59E0B</span>
-      </div>
+      <div><strong>Vyuham Chess</strong> · For Players &amp; Coaches</div>
+      <div>Open Beta — Jan 2027</div>
     </div>
   </section>
 
@@ -671,7 +658,7 @@ async function main() {
       displayHeaderFooter: true,
       headerTemplate: '<div></div>',
       footerTemplate:
-        '<div style="width:100%;font-size:7px;color:#64748B;padding:0 12mm;display:flex;justify-content:space-between;font-family:sans-serif;"><span>Vyuham Chess — Feature Playbook</span><span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
+        '<div style="width:100%;font-size:7px;color:#64748B;padding:0 12mm;display:flex;justify-content:space-between;font-family:sans-serif;"><span>Vyuham Chess — Player &amp; Coach Playbook</span><span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
       margin: {
         top: "12mm",
         right: "12mm",
