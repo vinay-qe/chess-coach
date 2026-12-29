@@ -12,8 +12,10 @@ import {
 import {
   clearUserSessionLocalCache,
   saveOtbConfig,
+  switchActiveSessionUser,
   type OtbRatingConfig,
 } from "@/lib/training/hub";
+import { clearAllOfflineDbStores } from "@/lib/storage/offlineDb";
 import { MiniPuzzle } from "@/components/auth/MiniPuzzle";
 import { CrownedKingEmblem } from "@/components/brand/CrownedKing";
 import { AgentDrawer } from "@/components/aow/AgentDrawer";
@@ -28,7 +30,6 @@ import {
   saveActiveViewMode,
   type UserAccountRole,
 } from "@/lib/settings/accountSettings";
-import { getLastActiveUserId } from "@/lib/training/userVault";
 import { sanitizeNextPath } from "@/lib/auth/pkce";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -190,6 +191,8 @@ export default function LoginPage() {
   async function signInWithGoogle() {
     setBanner(null);
     disableGuestDemoCookie();
+    clearUserSessionLocalCache({ clearOwner: true });
+    void clearAllOfflineDbStores();
     const callbackParams = new URLSearchParams();
     if (nextPath) {
       callbackParams.set("next", nextPath);
@@ -216,6 +219,8 @@ export default function LoginPage() {
   function signInWithLichess() {
     setBanner(null);
     disableGuestDemoCookie();
+    clearUserSessionLocalCache({ clearOwner: true });
+    void clearAllOfflineDbStores();
     window.location.assign(`${window.location.origin}/api/auth/lichess/start?next=/dashboard`);
   }
 
@@ -323,6 +328,10 @@ export default function LoginPage() {
         ? "coach"
         : "player";
 
+    if (data.user?.id) {
+      await switchActiveSessionUser(data.user.id);
+    }
+
     if (!isSignUp && data.user?.id) {
       try {
         const { data: profileRow, error: profileErr } = await supabase
@@ -338,9 +347,22 @@ export default function LoginPage() {
       } catch {
         // Fallback to auth metadata
       }
-      const prevUserId = getLastActiveUserId();
-      if (prevUserId && prevUserId !== data.user.id) {
-        clearUserSessionLocalCache({ skipSnapshot: true });
+    }
+
+    if (isSignUp && signupRole === "coach" && data.session && data.user?.id) {
+      try {
+        await supabase.from("profiles").upsert(
+          {
+            user_id: data.user.id,
+            display_name: displayName.trim() || trimmed.split("@")[0],
+            account_role: "coach",
+            coach_academy: cleanAcademy || null,
+            coach_title: cleanTitle || null,
+          },
+          { onConflict: "user_id" },
+        );
+      } catch {
+        // Non-blocking if profiles migration isn't yet present
       }
     }
 

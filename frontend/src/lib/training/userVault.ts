@@ -1,4 +1,5 @@
-export const USER_VAULT_PREFIX = "vyuham_user_vault_v1::";
+export const USER_VAULT_PREFIX = "vyuham_user_vault_v2::";
+export const LEGACY_USER_VAULT_PREFIX = "vyuham_user_vault_v1::";
 export const LAST_ACTIVE_USER_KEY = "vyuham_last_active_user_id_v1";
 export const STUDIES_VAULT_KEY = "chess_coach_studies_v1";
 export const STUDY_RESULTS_VAULT_KEY = "vyuham_study_chapter_results_v1";
@@ -155,6 +156,26 @@ function readUserVault(
   }
 }
 
+/** Removes all legacy v1 per-user vaults that may have been cross-contaminated across accounts. */
+export function purgeLegacyUserVaults(storageOverride?: Storage): void {
+  const storage = getBrowserStorage(storageOverride);
+  if (!storage) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (k && k.startsWith(LEGACY_USER_VAULT_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      storage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * Snapshot all non-empty user-scoped localStorage keys into a durable per-user vault.
  * By default, merges into any existing vault so an empty active session (e.g. Guest Demo)
@@ -168,8 +189,13 @@ export function snapshotUserLocalStateWithKeys(
 ): boolean {
   const storage = getBrowserStorage(storageOverride);
   if (!storage) return false;
-  const targetId = (userId && userId.trim()) || getLastActiveUserId(storage);
+  const currentOwner = getLastActiveUserId(storage);
+  const explicitTarget = userId && userId.trim() ? userId.trim() : null;
+  const targetId = explicitTarget || currentOwner;
   if (!targetId) return false;
+  if (explicitTarget && currentOwner && currentOwner !== targetId) {
+    return false;
+  }
 
   const existingVault = readUserVault(targetId, storage);
   const currentEntries: Record<string, string> = {};
@@ -316,3 +342,43 @@ export function restoreUserLocalStateFromVault(
 
   return { restoredKeys, studiesRestored };
 }
+
+/**
+ * Transitions active localStorage ownership to `nextUserId`.
+ * Purges legacy v1 vaults, snapshots the outgoing owner's durable keys if known,
+ * wipes all active session keys, and assigns ownership to `nextUserId`.
+ */
+export function switchSessionOwnerWithKeys(
+  nextUserId: string,
+  keys: readonly string[],
+  vaultKeys: readonly string[],
+  storageOverride?: Storage,
+): { switched: boolean; previousUserId: string | null } {
+  const storage = getBrowserStorage(storageOverride);
+  const cleanId = nextUserId?.trim();
+  if (!storage || !cleanId) {
+    return { switched: false, previousUserId: null };
+  }
+
+  purgeLegacyUserVaults(storage);
+  const prevOwner = getLastActiveUserId(storage);
+  if (prevOwner === cleanId) {
+    return { switched: false, previousUserId: prevOwner };
+  }
+
+  if (prevOwner) {
+    snapshotUserLocalStateWithKeys(vaultKeys, prevOwner, storage);
+  }
+
+  try {
+    for (const key of keys) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  setLastActiveUserId(cleanId, storage);
+  return { switched: true, previousUserId: prevOwner };
+}
+

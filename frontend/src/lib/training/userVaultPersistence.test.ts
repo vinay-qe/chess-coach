@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   LAST_ACTIVE_USER_KEY,
+  LEGACY_USER_VAULT_PREFIX,
   STUDIES_VAULT_KEY,
   STUDY_RESULTS_VAULT_KEY,
   USER_VAULT_PREFIX,
   getLastActiveUserId,
   restoreUserLocalStateFromVault,
   snapshotUserLocalStateWithKeys,
+  switchSessionOwnerWithKeys,
 } from "./userVault.ts";
 
 class MemoryStorage implements Storage {
@@ -195,5 +197,75 @@ describe("Per-User Local Vault Persistence", () => {
     assert.equal(merged["s1::c1"].result, "1/2-1/2");
     assert.equal(merged["s1::c2"].result, "0-1");
     assert.equal(merged["s1::c3"].result, "1-0");
+  });
+
+  it("refuses to snapshot User A active keys into User B vault", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(LAST_ACTIVE_USER_KEY, "user-a");
+    storage.setItem(
+      STUDIES_VAULT_KEY,
+      JSON.stringify([{ local_id: "a1", lichess_study_id: "alpha", name: "User A Study" }]),
+    );
+    storage.setItem("aichess_otb_ratings_v1", JSON.stringify({ federation: "CFC", rating: 1473 }));
+
+    const saved = snapshotUserLocalStateWithKeys(TEST_KEYS, "user-b", storage);
+    assert.equal(saved, false);
+    assert.equal(storage.getItem(`${USER_VAULT_PREFIX}user-b`), null);
+    assert.equal(getLastActiveUserId(storage), "user-a");
+  });
+
+  it("clears all active session keys and purges legacy v1 vaults when switching owners", () => {
+    const storage = new MemoryStorage();
+    const extendedKeys = [
+      ...TEST_KEYS,
+      "aichess_lichess_sync_v2",
+      "vyuham.shellProfile.v1",
+      "vyuham.accountSettings.v1",
+      "vyuham.aow.byok.v1",
+      "vyuham_scout_watchlist_v1",
+    ] as const;
+    const vaultKeys = TEST_KEYS;
+
+    // Seed legacy poisoned v1 vaults
+    storage.setItem(`${LEGACY_USER_VAULT_PREFIX}user-a`, JSON.stringify({ version: 1, entries: {} }));
+    storage.setItem(`${LEGACY_USER_VAULT_PREFIX}user-b`, JSON.stringify({ version: 1, entries: {} }));
+
+    // Case 1: unowned session containing Player A's data switches to User B
+    storage.setItem("aichess_lichess_sync_v2", JSON.stringify({ username: "PlayerA" }));
+    storage.setItem("vyuham.shellProfile.v1", JSON.stringify({ displayName: "PlayerA" }));
+    storage.setItem("vyuham.accountSettings.v1", JSON.stringify({ role: "player" }));
+    storage.setItem("vyuham.aow.byok.v1", JSON.stringify({ apiKey: "secret-a" }));
+    storage.setItem("vyuham_scout_watchlist_v1", JSON.stringify([{ id: "opp-1" }]));
+    storage.setItem(STUDIES_VAULT_KEY, JSON.stringify([{ local_id: "s-a", name: "Player A Study" }]));
+
+    const res1 = switchSessionOwnerWithKeys("user-b", extendedKeys, vaultKeys, storage);
+    assert.equal(res1.switched, true);
+    assert.equal(res1.previousUserId, null);
+    assert.equal(getLastActiveUserId(storage), "user-b");
+    assert.equal(storage.getItem(`${LEGACY_USER_VAULT_PREFIX}user-a`), null);
+    assert.equal(storage.getItem(`${LEGACY_USER_VAULT_PREFIX}user-b`), null);
+    assert.equal(storage.getItem(`${USER_VAULT_PREFIX}user-b`), null);
+    for (const key of extendedKeys) {
+      assert.equal(storage.getItem(key), null, `Active key ${key} must be cleared on owner switch`);
+    }
+
+    // Case 2: owned session (user-b) switches to user-c
+    storage.setItem("aichess_lichess_sync_v2", JSON.stringify({ username: "UserB" }));
+    storage.setItem("vyuham.aow.byok.v1", JSON.stringify({ apiKey: "secret-b" }));
+    storage.setItem(STUDIES_VAULT_KEY, JSON.stringify([{ local_id: "s-b", name: "User B Study" }]));
+
+    const res2 = switchSessionOwnerWithKeys("user-c", extendedKeys, vaultKeys, storage);
+    assert.equal(res2.switched, true);
+    assert.equal(res2.previousUserId, "user-b");
+    assert.equal(getLastActiveUserId(storage), "user-c");
+    assert.ok(storage.getItem(`${USER_VAULT_PREFIX}user-b`));
+    const savedVaultB = JSON.parse(storage.getItem(`${USER_VAULT_PREFIX}user-b`) ?? "{}") as {
+      entries?: Record<string, string>;
+    };
+    assert.equal(savedVaultB.entries?.["vyuham.aow.byok.v1"], undefined);
+    assert.equal(savedVaultB.entries?.["aichess_lichess_sync_v2"], undefined);
+    for (const key of extendedKeys) {
+      assert.equal(storage.getItem(key), null, `Active key ${key} must be cleared on switch to user-c`);
+    }
   });
 });

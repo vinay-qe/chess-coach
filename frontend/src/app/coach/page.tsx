@@ -9,7 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { useIsClient } from "@/lib/clientHydration";
 import { createClient } from "@/lib/supabase/client";
@@ -19,6 +19,10 @@ import {
   PROFILE_UPDATED_EVENT,
   loadAccountSettings,
 } from "@/lib/settings/accountSettings";
+import {
+  SESSION_USER_CHANGED_EVENT,
+  switchActiveSessionUser,
+} from "@/lib/training/hub";
 import {
   COHORT_HEATMAP_COLUMNS,
   DRILL_DUE_BY_TAGS,
@@ -193,6 +197,7 @@ function loadShellCoachIdentity(): { name: string; email: string } {
 
 export default function CoachPage() {
   const isClient = useIsClient();
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<CoachTab>("dashboard");
   const [rosterFilter, setRosterFilter] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("individual");
@@ -231,9 +236,18 @@ export default function CoachPage() {
 
   useEffect(() => {
     const onProfileUpdated = () => setProfileTick((t) => t + 1);
+    const onSessionUserChanged = () => {
+      setRosterOverride(undefined);
+      setAssignmentsOverride(undefined);
+      setAuthCoach(null);
+      setSelectedStudentId("");
+      setProfileTick((t) => t + 1);
+    };
     window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    window.addEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
     return () => {
       window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+      window.removeEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
     };
   }, []);
 
@@ -252,7 +266,34 @@ export default function CoachPage() {
           data: { user },
         } = await supabase.auth.getUser();
         if (!active || !user) return;
+        await switchActiveSessionUser(user.id);
+        if (!active) return;
+
         const md = user.user_metadata ?? {};
+        let authoritativeRole: "coach" | "player" =
+          md.account_role === "coach" ? "coach" : "player";
+        try {
+          const { data: profileRow, error: profileErr } = await supabase
+            .from("profiles")
+            .select("account_role")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          if (
+            !profileErr &&
+            (profileRow?.account_role === "coach" ||
+              profileRow?.account_role === "player")
+          ) {
+            authoritativeRole = profileRow.account_role;
+          }
+        } catch {
+          // Keep metadata fallback if profiles query fails
+        }
+        if (!active) return;
+        if (authoritativeRole !== "coach") {
+          router.replace("/dashboard");
+          return;
+        }
+
         const name =
           (typeof md.display_name === "string" && md.display_name.trim()) ||
           (user.email ? user.email.split("@")[0] : "Coach");
@@ -266,15 +307,7 @@ export default function CoachPage() {
           user.email ?? null,
         );
         if (!active || !cloudStudents) return;
-        setRosterOverride((prev) => {
-          const base = prev ?? loadCoachRoster();
-          const cloudIds = new Set(cloudStudents.map((s) => s.id));
-          const merged = [
-            ...cloudStudents,
-            ...base.filter((b) => !cloudIds.has(b.id)),
-          ];
-          return merged;
-        });
+        setRosterOverride(cloudStudents);
       } catch {
         // Offline or unconfigured Supabase — keep local roster
       }
@@ -283,7 +316,7 @@ export default function CoachPage() {
     return () => {
       active = false;
     };
-  }, [isClient, profileTick]);
+  }, [isClient, profileTick, router]);
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message);

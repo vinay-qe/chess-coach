@@ -26,6 +26,7 @@ import {
   formatOpponentDisplayName,
 } from "@/lib/prep/fallbackPlan";
 import {
+  SESSION_USER_CHANGED_EVENT,
   loadOpeningMastery,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
@@ -274,12 +275,19 @@ export default function OpponentPrepPage() {
         if (active) setWatchlistReady(true);
       });
 
+    const onSessionUserChanged = () => {
+      cachedPrepWatchlist = null;
+      setWatchlist([]);
+      setReport(null);
+    };
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
+    window.addEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       active = false;
+      window.removeEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };

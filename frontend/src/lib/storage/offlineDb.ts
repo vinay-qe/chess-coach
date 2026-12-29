@@ -508,3 +508,36 @@ export async function deleteOtbPhotoBlob(id: string): Promise<void> {
     // Graceful no-op
   }
 }
+
+/** Wipes all user-scoped IndexedDB object stores and the watchlist localStorage fallback. */
+export async function clearAllOfflineDbStores(): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(WATCHLIST_FALLBACK_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const db = await openOfflineDb();
+  if (!db) return;
+  try {
+    const storeNames = [
+      OPENING_NODES_STORE,
+      DRILL_EVENTS_STORE,
+      SCOUT_WATCHLIST_STORE,
+      MUTATION_QUEUE_STORE,
+      OTB_BLOBS_STORE,
+      GAMES_LEDGER_STORE,
+      MISTAKE_PUZZLES_STORE,
+    ].filter((name) => db.objectStoreNames.contains(name));
+    if (storeNames.length === 0) return;
+    const tx = db.transaction(storeNames, "readwrite");
+    for (const name of storeNames) {
+      tx.objectStore(name).clear();
+    }
+    await txDone(tx);
+  } catch {
+    // Graceful no-op on quota or private mode errors
+  }
+}
+

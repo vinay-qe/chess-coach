@@ -37,14 +37,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const response = NextResponse.redirect(new URL(next, origin));
+  const cookiesToApply: Array<{
+    name: string;
+    value: string;
+    options?: Parameters<typeof NextResponse.prototype.cookies.set>[2];
+  }> = [];
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (cookiesToSet) => {
         cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
+          cookiesToApply.push({ name, value, options });
         });
       },
     },
@@ -56,6 +60,8 @@ export async function GET(request: NextRequest) {
       new URL(`/login?error=${encodeURIComponent(error.message)}`, origin),
     );
   }
+
+  let redirectPath = next;
 
   if (requestedRole === "coach" && exchangeData?.user) {
     try {
@@ -70,6 +76,34 @@ export async function GET(request: NextRequest) {
       // Non-blocking if profiles migration is not yet applied
     }
   }
+
+  if (!searchParams.get("next") && exchangeData?.user) {
+    let resolvedRole: "coach" | "player" =
+      requestedRole === "coach" ||
+      exchangeData.user.user_metadata?.account_role === "coach"
+        ? "coach"
+        : "player";
+    try {
+      const { data: profileRow, error: profileErr } = await supabase
+        .from("profiles")
+        .select("account_role")
+        .eq("user_id", exchangeData.user.id)
+        .maybeSingle();
+      if (!profileErr && (profileRow?.account_role === "coach" || profileRow?.account_role === "player")) {
+        resolvedRole = profileRow.account_role;
+      }
+    } catch {
+      // Keep metadata/requested fallback if profiles query fails
+    }
+    if (resolvedRole === "coach") {
+      redirectPath = "/coach";
+    }
+  }
+
+  const response = NextResponse.redirect(new URL(redirectPath, origin));
+  cookiesToApply.forEach(({ name, value, options }) => {
+    response.cookies.set(name, value, options);
+  });
 
   response.cookies.set("vyuham_guest_demo", "", {
     path: "/",

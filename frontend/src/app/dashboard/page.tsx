@@ -64,6 +64,7 @@ import {
 import {
   MISTAKES_EVENT,
   OPENINGS_EVENT,
+  SESSION_USER_CHANGED_EVENT,
   SYNC_EVENT,
   SYNC_STATUS_EVENT,
   computeBlunderRateSummary,
@@ -75,6 +76,7 @@ import {
   loadSyncHealth,
   saveOtbConfig,
   setStudioHandoff,
+  switchActiveSessionUser,
   type LichessSyncPayload,
   type MistakePuzzleItem,
   type OpeningMasteryNode,
@@ -115,6 +117,7 @@ function formatShortDate(epochMs: number): string {
 let cachedDashboardWatchlist: ScoutWatchlistEntry[] | null = null;
 let cachedDashboardGeoCountry: string | null = null;
 let cachedDashboardProfileName: string | null = null;
+let cachedDashboardUserId: string | null = null;
 
 export default function DashboardPage() {
   const isClient = useIsClient();
@@ -266,15 +269,26 @@ export default function DashboardPage() {
         .catch(() => {});
     }
 
-    if (
-      cachedDashboardProfileName === null &&
-      (typeof navigator === "undefined" || navigator.onLine)
-    ) {
+    if (typeof navigator === "undefined" || navigator.onLine) {
       try {
         void createClient()
           .auth.getUser()
-          .then(({ data: { user } }) => {
-            if (!user) return;
+          .then(async ({ data: { user } }) => {
+            if (!active || !user) return;
+            const switchedOwner = cachedDashboardUserId !== user.id;
+            if (switchedOwner) {
+              await switchActiveSessionUser(user.id);
+              cachedDashboardUserId = user.id;
+              cachedDashboardWatchlist = null;
+              if (active) {
+                setOtb(null);
+                setRefreshTick((t) => t + 1);
+                void getAllScoutWatchlistEntries().then((entries) => {
+                  cachedDashboardWatchlist = entries;
+                  if (active) setWatchlist(entries);
+                });
+              }
+            }
             const md = user.user_metadata ?? {};
             const name =
               (typeof md.display_name === "string" && md.display_name.trim()) ||
@@ -289,6 +303,16 @@ export default function DashboardPage() {
       }
     }
 
+    function onSessionUserChanged() {
+      cachedDashboardWatchlist = null;
+      cachedDashboardProfileName = null;
+      cachedDashboardUserId = null;
+      setWatchlist([]);
+      setProfileDisplayName("");
+      setOtb(null);
+      setRefreshTick((t) => t + 1);
+    }
+
     function onExternalUpdate() {
       setOtb(null);
       setRefreshTick((t) => t + 1);
@@ -298,6 +322,7 @@ export default function DashboardPage() {
       if (active) setReferenceNowMs(Date.now());
     }, 0);
 
+    window.addEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
     window.addEventListener(SYNC_EVENT, onExternalUpdate);
     window.addEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
     window.addEventListener(MISTAKES_EVENT, onExternalUpdate);
@@ -310,6 +335,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
       window.clearTimeout(nowTimer);
+      window.removeEventListener(SESSION_USER_CHANGED_EVENT, onSessionUserChanged);
       window.removeEventListener(SYNC_EVENT, onExternalUpdate);
       window.removeEventListener(SYNC_STATUS_EVENT, onExternalUpdate);
       window.removeEventListener(MISTAKES_EVENT, onExternalUpdate);

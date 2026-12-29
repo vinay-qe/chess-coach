@@ -49,6 +49,7 @@ import {
   restoreUserLocalState,
   setStudioHandoff,
   snapshotUserLocalState,
+  switchActiveSessionUser,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import {
@@ -353,6 +354,11 @@ export default function StudiesPage() {
         if (!active || !user) return;
 
         setUserId(user.id);
+        const { switched } = await switchActiveSessionUser(user.id);
+        if (!active) return;
+        if (switched) {
+          setStudies([]);
+        }
         restoreUserLocalState(user.id);
         const md = user.user_metadata ?? {};
         let lichess =

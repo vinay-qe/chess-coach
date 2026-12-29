@@ -42,11 +42,14 @@ import {
   type BlunderRateSummary,
 } from "./blunderRate";
 export { computeBlunderRateSummary, type BlunderRateSummary };
+import { clearAllOfflineDbStores } from "@/lib/storage/offlineDb";
 import {
   getLastActiveUserId,
+  purgeLegacyUserVaults,
   restoreUserLocalStateFromVault,
   setLastActiveUserId,
   snapshotUserLocalStateWithKeys,
+  switchSessionOwnerWithKeys,
 } from "@/lib/training/userVault";
 
 export { getLastActiveUserId, setLastActiveUserId };
@@ -289,6 +292,7 @@ export const SYNC_EVENT = "aichess:sync-updated";
 export const SYNC_STATUS_EVENT = "aichess:sync-status-updated";
 export const MISTAKES_EVENT = "aichess:mistakes-updated";
 export const OPENINGS_EVENT = "aichess:openings-updated";
+export const SESSION_USER_CHANGED_EVENT = "vyuham:session-user-changed";
 
 export interface SyncHealthState {
   status: "ok" | "error" | "offline";
@@ -2008,9 +2012,11 @@ export const USER_SESSION_LOCAL_KEYS = [
   "vyuham_gate0_curriculum_v1",
   "vyuham_endgame_lab_v1",
   "vyuham_vision_lab_v1",
+  "vyuham_studio_game_analysis_v1",
   "vyuham.shellProfile.v1",
   "vyuham.accountSettings.v1",
   "vyuham.activeViewMode.v1",
+  "vyuham.aow.byok.v1",
   "vyuham_coach_roster_v1",
   "vyuham_coach_assignments_v1",
   "vyuham_sync_health_v1",
@@ -2029,13 +2035,36 @@ export const USER_SESSION_LOCAL_KEYS = [
   "aichess_otb_ratings_v1",
 ] as const;
 
+const VAULT_EXCLUDED_KEYS = new Set<string>([
+  "vyuham.shellProfile.v1",
+  "vyuham.accountSettings.v1",
+  "vyuham.activeViewMode.v1",
+  "vyuham.aow.byok.v1",
+  SYNC_KEY,
+  LICHESS_COOLDOWN_KEY,
+  SYNC_STATUS_KEY,
+  "vyuham_sync_health_v1",
+  "vyuham_sync_status_v1",
+]);
+
+const DURABLE_VAULT_KEYS = USER_SESSION_LOCAL_KEYS.filter(
+  (k) => !VAULT_EXCLUDED_KEYS.has(k),
+);
+
+export function resetHubMemoryCaches(): void {
+  cachedCanonicalEval = null;
+  cachedMistakeQueues.clear();
+  cachedOpeningMasteries.clear();
+  inFlightLichessSync = null;
+}
+
 export function snapshotUserLocalState(
   userId?: string | null,
   storageOverride?: Storage,
   options?: { overwriteAll?: boolean },
 ): boolean {
   return snapshotUserLocalStateWithKeys(
-    USER_SESSION_LOCAL_KEYS,
+    DURABLE_VAULT_KEYS,
     userId,
     storageOverride,
     options,
@@ -2060,24 +2089,70 @@ export function restoreUserLocalState(
 }
 
 /**
+ * Ensures active browser storage, memory caches, and IndexedDB belong exclusively to `userId`.
+ * Wipes cross-account data whenever the authenticated user changes or was unowned.
+ */
+export async function switchActiveSessionUser(
+  userId: string,
+): Promise<{ switched: boolean; previousUserId: string | null }> {
+  if (typeof window === "undefined") {
+    return { switched: false, previousUserId: null };
+  }
+  const res = switchSessionOwnerWithKeys(
+    userId,
+    USER_SESSION_LOCAL_KEYS,
+    DURABLE_VAULT_KEYS,
+  );
+  if (res.switched) {
+    try {
+      window.sessionStorage.removeItem(STUDIO_HANDOFF_KEY);
+    } catch {
+      // ignore sessionStorage errors
+    }
+    resetHubMemoryCaches();
+    await clearAllOfflineDbStores();
+    window.dispatchEvent(
+      new CustomEvent(SESSION_USER_CHANGED_EVENT, {
+        detail: { userId, previousUserId: res.previousUserId },
+      }),
+    );
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: null }));
+    window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
+    window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
+  }
+  return res;
+}
+
+/**
  * Clear active session browser keys on sign-out or when launching Guest Demo.
- * Snapshots the active user's durable vault first so imported studies and
- * worked-out training data are never permanently lost.
+ * Snapshots the outgoing user's durable vault only when `preserveForUserId` is explicitly provided.
  */
 export function clearUserSessionLocalCache(options?: {
   preserveForUserId?: string | null;
   skipSnapshot?: boolean;
+  clearOwner?: boolean;
 }): void {
   if (typeof window === "undefined") return;
   try {
-    if (!options?.skipSnapshot) {
-      snapshotUserLocalState(options?.preserveForUserId);
+    if (!options?.skipSnapshot && options?.preserveForUserId) {
+      snapshotUserLocalState(options.preserveForUserId);
     }
     for (const key of USER_SESSION_LOCAL_KEYS) {
       window.localStorage.removeItem(key);
     }
+    purgeLegacyUserVaults();
+    if (options?.clearOwner !== false) {
+      setLastActiveUserId(null);
+    }
     window.sessionStorage.removeItem(STUDIO_HANDOFF_KEY);
+    resetHubMemoryCaches();
     clearCachedLichessSync();
+    void clearAllOfflineDbStores();
+    window.dispatchEvent(
+      new CustomEvent(SESSION_USER_CHANGED_EVENT, {
+        detail: { userId: null, previousUserId: options?.preserveForUserId ?? null },
+      }),
+    );
     window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: null }));
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));

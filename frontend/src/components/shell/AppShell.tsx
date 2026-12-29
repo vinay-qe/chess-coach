@@ -26,14 +26,15 @@ import {
   clearCachedLichessSync,
   clearUserSessionLocalCache,
   getLichessCooldownRemainingSec,
+  getLastActiveUserId,
   getMistakeQueue,
   loadCachedLichessSync,
   loadOtbConfig,
   restoreUserLocalState,
   runLiveLichessSync,
   saveSyncHealth,
-  setLastActiveUserId,
   setStudioHandoff,
+  switchActiveSessionUser,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
 import { partitionMistakeQueue } from "@/lib/training/mistakeQueueGating";
@@ -64,7 +65,7 @@ import {
   resolvePlayerEstimatedRating,
   shouldShowGate0Track,
 } from "@/lib/training/learnGating";
-import { deleteOtbPhotoBlob } from "@/lib/storage/offlineDb";
+import { clearAllOfflineDbStores, deleteOtbPhotoBlob } from "@/lib/storage/offlineDb";
 import {
   SYNC_QUEUE_EVENT,
   getSyncQueueSummary,
@@ -100,6 +101,7 @@ interface AppShellProps {
 const SHELL_PROFILE_KEY = "vyuham.shellProfile.v1";
 
 interface CachedShellProfile {
+  userId?: string | null;
   displayName: string;
   email: string | null;
   lichessHandle: string;
@@ -112,6 +114,7 @@ function loadCachedShellProfile(): CachedShellProfile | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CachedShellProfile>;
     return {
+      userId: typeof parsed.userId === "string" ? parsed.userId : null,
       displayName: typeof parsed.displayName === "string" ? parsed.displayName : "",
       email: typeof parsed.email === "string" ? parsed.email : null,
       lichessHandle:
@@ -441,7 +444,10 @@ export function AppShell({
         isGuestDemoCookieEnabled() ||
         !cachedProfileCheckedAt ||
         Date.now() - cachedProfileCheckedAt > SHELL_CACHE_TTL_MS ||
-        !cachedProfile;
+        !cachedProfile ||
+        !cachedProfile.userId ||
+        cachedProfile.userId !== cachedUserId ||
+        cachedProfile.userId !== getLastActiveUserId();
 
       if (!needsProfileCheck && cachedProfile) {
         if (cached && cachedProfile.lichessHandle) {
@@ -476,8 +482,17 @@ export function AppShell({
         }
         disableGuestDemoCookie();
 
+        const { switched } = await switchActiveSessionUser(user.id);
+        if (!active) return;
+        if (switched) {
+          cachedChesscomHandle = "";
+          resetCloudSyncCooldown();
+          clearCachedShellProfile();
+          setSyncDataOverride(null);
+          setHandleOverride("");
+          setDisplayNameOverride("");
+        }
         cachedUserId = user.id;
-        setLastActiveUserId(user.id);
         const restored = restoreUserLocalState(user.id);
         if (restored.restoredKeys.length > 0 && active) {
           refreshMistakeBadge();
@@ -558,6 +573,7 @@ export function AppShell({
         setChesscomDraft(resolvedChesscom);
         setProfileLoadedOverride(true);
         saveCachedShellProfile({
+          userId: user.id,
           displayName: resolvedName,
           email: user.email ?? null,
           lichessHandle: resolvedHandle,
@@ -570,10 +586,18 @@ export function AppShell({
           }
         });
 
-        if (cached && resolvedHandle && cached.username.toLowerCase() === resolvedHandle.toLowerCase()) {
-          setSyncDataOverride(cached);
-        } else if (cached && !resolvedHandle) {
-          clearCachedLichessSync();
+        const latestCachedSync = loadCachedLichessSync();
+        if (
+          latestCachedSync &&
+          resolvedHandle &&
+          latestCachedSync.username.toLowerCase() === resolvedHandle.toLowerCase()
+        ) {
+          setSyncDataOverride(latestCachedSync);
+        } else {
+          if (latestCachedSync) {
+            clearCachedLichessSync();
+          }
+          setSyncDataOverride(null);
         }
 
         if (resolvedHandle) {
@@ -773,7 +797,8 @@ export function AppShell({
     saveActiveViewMode(null);
     setRoleOverride(undefined);
     setActiveViewModeOverride(undefined);
-    clearUserSessionLocalCache({ preserveForUserId: previousUserId });
+    clearUserSessionLocalCache({ preserveForUserId: previousUserId, clearOwner: true });
+    await clearAllOfflineDbStores();
     emitProfileUpdated();
     disableGuestDemoCookie();
     await createClient().auth.signOut();

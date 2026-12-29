@@ -26,6 +26,7 @@ import {
   restoreUserLocalState,
   saveOtbConfig,
   snapshotUserLocalState,
+  switchActiveSessionUser,
   type OtbRatingConfig,
 } from "@/lib/training/hub";
 import {
@@ -276,6 +277,7 @@ export function resetCloudSyncCooldown(): void {
   lastCloudSyncAt = 0;
   lastCloudSyncUserId = null;
   lastCloudSyncResult = null;
+  inFlightSyncUserId = null;
 }
 
 let inFlightSync: Promise<{
@@ -283,6 +285,7 @@ let inFlightSync: Promise<{
   studiesHydrated: boolean;
   studiesCount: number;
 }> | null = null;
+let inFlightSyncUserId: string | null = null;
 
 /**
  * Bidirectional multi-device cloud hydration for OTB (CFC/FIDE) ratings and Studies.
@@ -306,8 +309,8 @@ export async function syncUserCloudState(
   ) {
     return lastCloudSyncResult;
   }
-  if (inFlightSync) return inFlightSync;
-  inFlightSync = runSyncUserCloudState(user)
+  if (inFlightSync && inFlightSyncUserId === user.id) return inFlightSync;
+  const syncPromise = runSyncUserCloudState(user)
     .then((res) => {
       lastCloudSyncAt = Date.now();
       lastCloudSyncUserId = user.id;
@@ -315,9 +318,14 @@ export async function syncUserCloudState(
       return res;
     })
     .finally(() => {
-      inFlightSync = null;
+      if (inFlightSync === syncPromise) {
+        inFlightSync = null;
+        inFlightSyncUserId = null;
+      }
     });
-  return inFlightSync;
+  inFlightSync = syncPromise;
+  inFlightSyncUserId = user.id;
+  return syncPromise;
 }
 
 async function runSyncUserCloudState(user: User): Promise<{
@@ -328,11 +336,24 @@ async function runSyncUserCloudState(user: User): Promise<{
   const supabase = createClient();
   let otbHydrated = false;
   let studiesHydrated = false;
+  const { switched } = await switchActiveSessionUser(user.id);
   const restoredFromVault = restoreUserLocalState(user.id);
   if (restoredFromVault.studiesRestored > 0) {
     studiesHydrated = true;
   }
   let studiesCount = loadStoredStudies().length;
+  let isCoachUser = user.user_metadata?.account_role === "coach";
+  try {
+    const { data: roleRow } = await supabase
+      .from("profiles")
+      .select("account_role")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (roleRow?.account_role === "coach") isCoachUser = true;
+    else if (roleRow?.account_role === "player") isCoachUser = false;
+  } catch {
+    // keep metadata check if profiles query fails
+  }
 
   // 1. OTB / CFC / FIDE rating hydration
   try {
@@ -459,7 +480,7 @@ async function runSyncUserCloudState(user: User): Promise<{
           otbHydrated = true;
         }
       }
-    } else if (!cloudMetaOtb) {
+    } else if (!cloudMetaOtb && !switched && !isCoachUser) {
       void persistOtbConfigToCloud(localOtb);
     }
   } catch {
@@ -467,15 +488,23 @@ async function runSyncUserCloudState(user: User): Promise<{
   }
 
   // 2. Replay any offline-queued mutations in FIFO order BEFORE pulling from cloud
-  await replayPendingCloudMutations(user.id);
+  if (!switched) {
+    await replayPendingCloudMutations(user.id);
+  }
 
   // 2b. Hydrate & LWW-merge chapter result overrides from Supabase user_metadata
   let mergedOverrides: StudyChapterResultMap = loadStudyResultOverrides();
   try {
     const cloudOverrides = readCloudResultOverrides(user);
-    mergedOverrides = mergeStudyResultMaps(cloudOverrides, mergedOverrides);
+    mergedOverrides = switched
+      ? cloudOverrides
+      : mergeStudyResultMaps(cloudOverrides, mergedOverrides);
     persistStudyResultOverrides(mergedOverrides);
-    if (JSON.stringify(mergedOverrides) !== JSON.stringify(cloudOverrides)) {
+    if (
+      !switched &&
+      Object.keys(mergedOverrides).length > 0 &&
+      JSON.stringify(mergedOverrides) !== JSON.stringify(cloudOverrides)
+    ) {
       void supabase.auth.updateUser({
         data: { study_chapter_results: mergedOverrides },
       });
@@ -654,12 +683,14 @@ async function runSyncUserCloudState(user: User): Promise<{
         }
       }
 
-      for (const st of localOnlyToPush) {
-        const finalSt =
-          finalMerged.find(
-            (f) => (f.lichess_study_id || f.local_id) === (st.lichess_study_id || st.local_id),
-          ) ?? st;
-        void pushStudyToSupabase(user.id, finalSt);
+      if (!(isCoachUser && switched)) {
+        for (const st of localOnlyToPush) {
+          const finalSt =
+            finalMerged.find(
+              (f) => (f.lichess_study_id || f.local_id) === (st.lichess_study_id || st.local_id),
+            ) ?? st;
+          void pushStudyToSupabase(user.id, finalSt);
+        }
       }
     }
   } catch {

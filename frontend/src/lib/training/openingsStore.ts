@@ -24,6 +24,7 @@ import {
   readOpeningProgressMap,
   saveExplorerMainlineCacheEntry,
   saveWarmupLineLocal,
+  switchActiveSessionUser,
   writeOpeningProgressMap,
   type OpeningMasteryNode,
   type StoredOpeningProgress,
@@ -221,18 +222,24 @@ export async function flushPendingOpeningSync(): Promise<{
   pendingSyncCount: number;
   cloudSynced: boolean;
 }> {
-  const pending = await getPendingDrillEvents();
-  if (pending.length === 0) {
-    return { flushed: 0, pendingSyncCount: 0, cloudSynced: true };
-  }
-
   const userId = await getAuthenticatedUserId();
   if (!userId) {
+    const pending = await getPendingDrillEvents();
     return {
       flushed: 0,
       pendingSyncCount: pending.length,
       cloudSynced: false,
     };
+  }
+
+  const { switched } = await switchActiveSessionUser(userId);
+  if (switched) {
+    return { flushed: 0, pendingSyncCount: 0, cloudSynced: true };
+  }
+
+  const pending = await getPendingDrillEvents();
+  if (pending.length === 0) {
+    return { flushed: 0, pendingSyncCount: 0, cloudSynced: true };
   }
 
   // Group by nodeId using latest event per node (LWW) while marking all covered events synced.
@@ -297,6 +304,10 @@ export async function flushPendingOpeningSync(): Promise<{
  */
 export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydrationResult> {
   const nowIso = new Date().toISOString();
+  const userId = await getAuthenticatedUserId();
+  if (userId) {
+    await switchActiveSessionUser(userId);
+  }
   const progressMap = readOpeningProgressMap();
   let progressChanged = false;
 
@@ -338,7 +349,6 @@ export async function hydrateOpeningsFromOfflineAndCloud(): Promise<OpeningsHydr
 
   // Step 2: Best-effort Supabase cloud pull, Explorer Masters mainline seeding & pending offline flush
   let cloudSynced = false;
-  const userId = await getAuthenticatedUserId();
   if (userId) {
     await flushPendingOpeningSync();
 
