@@ -8,13 +8,22 @@ import type { Key } from "@lichess-org/chessground/types";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
+import { loadStoredStudies } from "@/lib/chess/studies";
 import { useIsClient } from "@/lib/clientHydration";
+import {
+  MISTAKES_EVENT,
+  SYNC_EVENT,
+  getMistakeQueue,
+  loadCachedLichessSync,
+} from "@/lib/training/hub";
 import {
   VISION_LAB_EVENT,
   buildCoverAndMoveDrills,
   buildLoosePieceSweepDrills,
+  buildPersonalLoosePieceDrills,
   buildWhatChangedDrills,
   createEmptyVisionLabStats,
+  extractPersonalVisionCandidates,
   fetchCoordinateSprintTargets,
   generateLocalCoordinateSprint,
   loadVisionLabStats,
@@ -23,6 +32,7 @@ import {
   recordVisualizationResult,
   recordWhatChangedResult,
   type CoordinateTarget,
+  type LoosePieceSweepDrill,
   type VisionLabStats,
 } from "@/lib/chess/visionLab";
 
@@ -52,10 +62,13 @@ export default function VisionLabPage() {
   const [mode, setMode] = useState<VisionMode>("sweep");
   const [statsOverride, setStatsOverride] = useState<VisionLabStats | null>(null);
 
-  // Drill data (zero hardcoded FENs — built dynamically via chess.js)
-  const sweepDrills = useMemo(() => buildLoosePieceSweepDrills(), []);
+  // Drill data (personal games/studies prioritized via Vision API; starter drills only when empty)
+  const starterSweeps = useMemo(() => buildLoosePieceSweepDrills(), []);
   const wcDrills = useMemo(() => buildWhatChangedDrills(), []);
   const coverDrills = useMemo(() => buildCoverAndMoveDrills(), []);
+  const [personalSweeps, setPersonalSweeps] = useState<LoosePieceSweepDrill[]>([]);
+  const [personalSweepLoading, setPersonalSweepLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   // Mode 1: Loose-Piece & Ray Sweep state
   const [sweepIdx, setSweepIdx] = useState(0);
@@ -96,13 +109,60 @@ export default function VisionLabPage() {
 
   useEffect(() => {
     const onUpdate = () => setStatsOverride(loadVisionLabStats());
+    const onDataUpdate = () => setRefreshTick((t) => t + 1);
     window.addEventListener(VISION_LAB_EVENT, onUpdate);
+    window.addEventListener(SYNC_EVENT, onDataUpdate);
+    window.addEventListener(MISTAKES_EVENT, onDataUpdate);
+    window.addEventListener("storage", onDataUpdate);
     return () => {
       window.removeEventListener(VISION_LAB_EVENT, onUpdate);
+      window.removeEventListener(SYNC_EVENT, onDataUpdate);
+      window.removeEventListener(MISTAKES_EVENT, onDataUpdate);
+      window.removeEventListener("storage", onDataUpdate);
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (wcTimerRef.current) clearTimeout(wcTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isClient) return;
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      const syncData = loadCachedLichessSync();
+      const studies = loadStoredStudies();
+      const mistakes = getMistakeQueue();
+      const candidates = extractPersonalVisionCandidates({
+        syncedGames: syncData?.recent_games ?? [],
+        studies,
+        mistakes: mistakes.map((m) => ({
+          id: m.id,
+          title: m.opening && m.opening !== "—" ? `${m.opening} (${m.sourceGame})` : m.sourceGame,
+          sourceType: m.sourceType === "study" ? "study" : "game",
+          sideToMove: m.sideToMove,
+          fen: m.fen,
+        })),
+        maxItems: 8,
+      });
+      if (candidates.length === 0) {
+        if (!cancelled) {
+          setPersonalSweeps([]);
+          setPersonalSweepLoading(false);
+        }
+        return;
+      }
+      setPersonalSweepLoading(true);
+      const drills = await buildPersonalLoosePieceDrills(candidates);
+      if (!cancelled) {
+        setPersonalSweeps(drills);
+        setPersonalSweepLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isClient, refreshTick]);
 
   const stats = useMemo<VisionLabStats>(() => {
     if (statsOverride) return statsOverride;
@@ -110,7 +170,8 @@ export default function VisionLabPage() {
     return loadVisionLabStats();
   }, [isClient, statsOverride]);
 
-  const activeSweep = sweepDrills[sweepIdx] ?? sweepDrills[0];
+  const sweepDrills = personalSweeps.length > 0 ? personalSweeps : starterSweeps;
+  const activeSweep = sweepDrills[sweepIdx % sweepDrills.length] ?? sweepDrills[0];
   const activeWc = wcDrills[wcIdx] ?? wcDrills[0];
   const activeCov = coverDrills[covIdx] ?? coverDrills[0];
 
@@ -409,7 +470,7 @@ export default function VisionLabPage() {
             href="/learn"
             className="inline-flex shrink-0 items-center whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
           >
-            ← Gate 0 &amp; Endgames
+            ← Learn &amp; Labs
           </Link>
         </div>
 
@@ -639,9 +700,39 @@ export default function VisionLabPage() {
             <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5">
               {mode === "sweep" && (
                 <div className="space-y-2.5">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                    Loose-Piece &amp; Ray Sweep
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                      Loose-Piece &amp; Ray Sweep
+                    </h2>
+                    <span className="font-mono text-[10px] font-semibold text-[#94A3B8]">
+                      Position {(sweepIdx % sweepDrills.length) + 1} / {sweepDrills.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      data-testid="vision-sweep-source-badge"
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        activeSweep.sourceLabel === "Your Game" || activeSweep.sourceLabel === "Your Study"
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          : "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
+                      }`}
+                    >
+                      {activeSweep.sourceLabel ?? "Starter Drill"}
+                    </span>
+                    <span className="inline-flex items-center rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold text-[#94A3B8]">
+                      {activeSweep.analyzerSource === "backend"
+                        ? "Backend Bitboard API"
+                        : "Local Bitboard"}
+                    </span>
+                    {personalSweepLoading && (
+                      <span className="text-[10px] text-[#94A3B8]">Scanning your games…</span>
+                    )}
+                  </div>
+                  {activeSweep.sourceMeta && (
+                    <p className="text-[11px] font-medium text-[#94A3B8]">
+                      {activeSweep.sourceMeta}
+                    </p>
+                  )}
                   <p className="text-xs leading-relaxed text-[#E2E8F0]">
                     {activeSweep.prompt}
                   </p>
@@ -651,17 +742,44 @@ export default function VisionLabPage() {
                       {foundLoose.length} / {activeSweep.looseSquares.length}
                     </span>
                   </div>
+                  {personalSweeps.length === 0 && !personalSweepLoading && (
+                    <div className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] leading-relaxed text-[#CBD5E1]">
+                      Showing starter drills because no synced games or studies were found.{" "}
+                      <Link href="/settings?tab=accounts" className="font-semibold text-[#FBBF24] hover:underline">
+                        Sync games
+                      </Link>{" "}
+                      or{" "}
+                      <Link href="/studies" className="font-semibold text-[#FBBF24] hover:underline">
+                        import a study
+                      </Link>{" "}
+                      to train from your own positions.
+                    </div>
+                  )}
                   {raysRevealed && (
                     <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs leading-relaxed text-emerald-200">
                       <p className="font-bold text-emerald-300">
                         Battery Rays Revealed
                       </p>
                       <p className="mt-1">{activeSweep.explanation}</p>
-                      <ul className="mt-1.5 space-y-0.5 text-[11px] text-emerald-100">
-                        {activeSweep.batteryRays.map((r) => (
-                          <li key={`${r.orig}-${r.dest}`}>• {r.label}</li>
-                        ))}
-                      </ul>
+                      {activeSweep.batteryRays.length > 0 && (
+                        <ul className="mt-1.5 space-y-0.5 text-[11px] text-emerald-100">
+                          {activeSweep.batteryRays.map((r) => (
+                            <li key={`${r.orig}-${r.dest}`}>• {r.label}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {activeSweep.openedLines && activeSweep.openedLines.length > 0 && (
+                        <div className="mt-2 border-t border-emerald-500/25 pt-1.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-300">
+                            Opened Lines
+                          </p>
+                          <ul className="mt-0.5 space-y-0.5 text-[11px] text-emerald-100">
+                            {activeSweep.openedLines.map((line) => (
+                              <li key={line}>• {line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
                   <button

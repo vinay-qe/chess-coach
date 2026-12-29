@@ -82,6 +82,19 @@ export function DeepCalculationEnduranceCard({
             <span className="rounded bg-[#F59E0B] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#0F172A]">
               Deep Calculation
             </span>
+            <span
+              data-testid="endurance-source-badge"
+              className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ring-1 ${
+                puzzle.source === "user_study"
+                  ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/35"
+                  : puzzle.source === "user_game"
+                    ? "bg-sky-500/15 text-sky-300 ring-sky-500/35"
+                    : "bg-[#0F172A] text-[#CBD5E1] ring-[#475569]"
+              }`}
+            >
+              {puzzle.sourceLabel}
+              {typeof puzzle.rating === "number" ? ` · ${puzzle.rating}` : ""}
+            </span>
             <span className="font-mono text-[10px] font-bold tabular-nums text-[#CBD5E1]">
               {puzzleIndex + 1}/{totalPuzzles} · Move {puzzle.moveNumber}
             </span>

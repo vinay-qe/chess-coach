@@ -93,3 +93,48 @@ test("isAcceptedMistakeMove accepts matching UCI/SAN moves and rejects wrong mov
   );
   assert.equal(wrong, null);
 });
+
+test("resolveSolutionSequence replays multi-ply solutionUci and topLinesSan with odd-ply trimming", async () => {
+  const { isAcceptedMistakeStepMove, resolveSolutionSequence } = await import("./mistakeMove.ts");
+  const fen = buildFenAfter(["e4", "e5", "Nf3", "Nc6"]);
+
+  // 4-ply solutionUci trims to 3 plies by default so player executes final move
+  const seqOdd = resolveSolutionSequence({
+    fen,
+    solutionUci: ["f1c4", "g8f6", "d2d3", "f8c5"],
+    acceptedUci: ["f1c4"],
+  });
+  assert.equal(seqOdd.length, 3);
+  assert.deepEqual(seqOdd.map((m) => m.san), ["Bc4", "Nf6", "d3"]);
+
+  // trimToPlayerEnd: false keeps all 4 plies (used by Endurance 90s)
+  const seqFull = resolveSolutionSequence(
+    {
+      fen,
+      solutionUci: ["f1c4", "g8f6", "d2d3", "f8c5"],
+      acceptedUci: ["f1c4"],
+    },
+    6,
+    { trimToPlayerEnd: false },
+  );
+  assert.equal(seqFull.length, 4);
+
+  // Parses multi-ply topLinesSan with move numbers
+  const seqTopLine = resolveSolutionSequence({
+    fen,
+    acceptedUci: ["f1b5"],
+    topLinesSan: ["3. Bb5 a6 4. Ba4 Nf6"],
+  });
+  assert.equal(seqTopLine.length, 3);
+  assert.deepEqual(seqTopLine.map((m) => m.san), ["Bb5", "a6", "Ba4"]);
+
+  // Step validation checks ply 0 and ply 2
+  const params = {
+    fen,
+    solutionUci: ["f1c4", "g8f6", "d2d3"],
+    acceptedUci: ["f1c4"],
+  };
+  assert.equal(isAcceptedMistakeStepMove(params, seqOdd, 0, "f1", "c4")?.san, "Bc4");
+  assert.equal(isAcceptedMistakeStepMove(params, seqOdd, 2, "d2", "d3")?.san, "d3");
+  assert.equal(isAcceptedMistakeStepMove(params, seqOdd, 2, "h2", "h3"), null);
+});

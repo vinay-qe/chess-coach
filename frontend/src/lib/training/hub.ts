@@ -141,6 +141,8 @@ export interface MistakePuzzleItem {
   playedUci: string;
   bestSan: string;
   acceptedUci: string[];
+  /** Optional full multi-ply principal variation in UCI (alternating player/opponent moves). */
+  solutionUci?: string[];
   coachExplanation: string;
   evalBeforeAfter: string;
   solved: boolean;
@@ -1116,12 +1118,25 @@ export function getMistakeQueue(options?: {
         const bestSanList: string[] = [];
 
         // 1. Check sibling variations on the parent node (e.g. (17. Kb1))
+        let solutionUci: string[] | undefined;
         for (const sibId of parent.children.slice(1)) {
           const sib = ch.nodes[sibId];
           if (sib?.uci && sib.san && sib.uci !== node.uci) {
             if (!acceptedUci.includes(sib.uci)) {
               acceptedUci.push(sib.uci);
               bestSanList.push(sib.san);
+            }
+            if (!solutionUci) {
+              const lineUcis: string[] = [];
+              let cursor: typeof sib | undefined = sib;
+              while (cursor?.uci && lineUcis.length < 5) {
+                lineUcis.push(cursor.uci);
+                const nextId: string | undefined = cursor.children?.[0];
+                cursor = nextId ? ch.nodes[nextId] : undefined;
+              }
+              if (lineUcis.length >= 2) {
+                solutionUci = lineUcis;
+              }
             }
           }
         }
@@ -1171,6 +1186,7 @@ export function getMistakeQueue(options?: {
           playedUci: node.uci,
           bestSan: `${prefix} ${bestSanList.join(" / ")}`,
           acceptedUci,
+          ...(solutionUci ? { solutionUci } : {}),
           coachExplanation:
             node.comment ?? `Play ${bestSanList[0]} instead of ${node.san}.`,
           evalBeforeAfter: evalShift,

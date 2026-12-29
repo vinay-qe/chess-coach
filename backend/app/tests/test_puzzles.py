@@ -167,7 +167,26 @@ def test_get_motif_puzzles_reads_env_csv_and_handles_offline_gracefully(
 
     # Offline fallback returns HTTP 200 with unavailable status — never 500
     monkeypatch.delenv("LICHESS_PUZZLE_CSV_PATH", raising=False)
+    monkeypatch.setattr(puzzles_mod, "DEFAULT_CSV_PATH", None)
     monkeypatch.setattr(puzzles_mod, "_fetch_lichess_daily_puzzle", lambda: [])
     offline = client.get("/api/v1/puzzles/motif?motif=fork&rating=1500")
     assert offline.status_code == 200
     assert offline.json() == {"count": 0, "source": "unavailable", "puzzles": []}
+
+
+def test_builtin_cc0_csv_serves_motif_and_endurance_queries(monkeypatch) -> None:
+    monkeypatch.delenv("LICHESS_PUZZLE_CSV_PATH", raising=False)
+    client = TestClient(app)
+
+    fork_resp = client.get("/api/v1/puzzles/motif?motif=fork&rating=1550&limit=3")
+    assert fork_resp.status_code == 200
+    fork_body = fork_resp.json()
+    assert fork_body["source"] == "lichess_csv"
+    assert fork_body["count"] >= 2
+
+    endurance_resp = client.get("/api/v1/puzzles/motif?motif=any&rating=1600&min_plies=4&limit=5")
+    assert endurance_resp.status_code == 200
+    end_body = endurance_resp.json()
+    assert end_body["source"] == "lichess_csv"
+    assert end_body["count"] == 5
+    assert all(p["ply_count"] >= 4 for p in end_body["puzzles"])

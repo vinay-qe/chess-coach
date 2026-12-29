@@ -4,15 +4,19 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import {
+  analyzeVisionPositionLocal,
   buildCoverAndMoveDrills,
   buildLoosePieceSweepDrills,
+  buildPersonalLoosePieceDrills,
   buildWhatChangedDrills,
   computeLooseSquares,
   createEmptyVisionLabStats,
+  extractPersonalVisionCandidates,
   generateLocalCoordinateSprint,
   isLightSquare,
   recordCoordinateSprintResult,
   recordSweepResult,
+  type VisionAnalysisResult,
 } from "./visionLab.ts";
 
 test("visionLab source contains zero hardcoded FEN literals", () => {
@@ -43,6 +47,7 @@ test("all 3 tactical vision drill builders produce valid chess.js positions", ()
     assert.equal(chess.isGameOver(), false);
     assert.ok(s.looseSquares.length > 0, `${s.id} should contain loose squares`);
     assert.deepEqual(computeLooseSquares(s.fen), s.looseSquares);
+    assert.equal(s.sourceLabel, "Starter Drill");
   }
 
   const wc = buildWhatChangedDrills();
@@ -59,6 +64,133 @@ test("all 3 tactical vision drill builders produce valid chess.js positions", ()
     const moved = chess.move(c.revealMoveSan);
     assert.ok(moved, `${c.id} reveal move ${c.revealMoveSan} must be legal`);
   }
+});
+
+test("wc-b6-hanging copy accurately identifies 7. Bxg7! without Bxg7?", () => {
+  const wc = buildWhatChangedDrills().find((d) => d.id === "wc-b6-hanging");
+  assert.ok(wc);
+  const allText = [
+    wc.title,
+    wc.prompt,
+    wc.explanation,
+    ...wc.options.flatMap((o) => [o.label, o.feedback]),
+  ].join(" ");
+  assert.ok(allText.includes("Bxg7"), "Should explain Bxg7");
+  assert.equal(allText.includes("Bxg7?"), false, "Must not label winning Bxg7! as a mistake");
+  const chess = new Chess(wc.afterFen);
+  assert.ok(chess.move("Bxg7"), "Bxg7 must be legal on wc-b6-hanging afterFen");
+});
+
+test("analyzeVisionPositionLocal detects loose pieces, batteries, and opened lines", () => {
+  const sweeps = buildLoosePieceSweepDrills();
+  const doubledRookDrill = sweeps.find((s) => s.id === "sweep-a-file-battery");
+  assert.ok(doubledRookDrill);
+  const res = analyzeVisionPositionLocal(doubledRookDrill.fen, "a1a4");
+  assert.equal(res.source, "local");
+  assert.ok(res.loosePieces.length > 0);
+  assert.ok(
+    res.batteryRays.some((r) => r.fromSquare === "a4" && r.toSquare === "a1" || r.fromSquare === "a1" && r.toSquare === "a4"),
+    "Should detect a-file doubled rook battery",
+  );
+  assert.ok(res.openedLines.some((l) => l.includes("Vacated a1")));
+  assert.ok(res.openedLines.some((l) => l.includes("New piece presence on a4")));
+});
+
+test("extractPersonalVisionCandidates and buildPersonalLoosePieceDrills map backend results", async () => {
+  const sampleGame = new Chess();
+  for (const san of [
+    "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6",
+    "d4", "exd4", "cxd4", "Bb4+", "Nc3", "Nxe4", "O-O", "Bxc3",
+  ]) {
+    sampleGame.move(san);
+  }
+
+  const studyReplay = new Chess();
+  const nodes: Record<string, { id: string; ply: number; fen: string; san?: string | null; uci?: string | null; children: string[] }> = {
+    root: { id: "root", ply: 0, fen: studyReplay.fen(), children: [] },
+  };
+  let prevId = "root";
+  const studyMoves = ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Nxd4", "Bc5", "Be3", "Nxd4", "Bxd4", "b6"];
+  for (let i = 0; i < studyMoves.length; i += 1) {
+    const mv = studyReplay.move(studyMoves[i]);
+    const id = `n${i + 1}`;
+    nodes[prevId].children.push(id);
+    nodes[id] = {
+      id,
+      ply: i + 1,
+      fen: studyReplay.fen(),
+      san: mv.san,
+      uci: `${mv.from}${mv.to}`,
+      children: [],
+    };
+    prevId = id;
+  }
+
+  const candidates = extractPersonalVisionCandidates({
+    syncedGames: [
+      {
+        id: "g1",
+        opponent_name: "ClubPlayer",
+        user_color: "white",
+        opening_name: "Italian Game",
+        pgn: sampleGame.pgn(),
+      },
+    ],
+    studies: [
+      {
+        local_id: "st1",
+        name: "Scotch Prep",
+        chapters: [
+          {
+            index: 0,
+            name: "Main Line",
+            orientation: "white",
+            mainline_ply_count: studyMoves.length,
+            root_id: "root",
+            nodes,
+          },
+        ],
+      },
+    ],
+    maxItems: 6,
+  });
+
+  assert.ok(candidates.some((c) => c.sourceLabel === "Your Game"));
+  assert.ok(candidates.some((c) => c.sourceLabel === "Your Study"));
+
+  const mockAnalyze = async (fen: string, lastMoveUci?: string | null): Promise<VisionAnalysisResult> => ({
+    fen,
+    turn: "white",
+    loosePieces: [
+      {
+        square: "c5",
+        piece: "b",
+        color: "black",
+        attackers: 1,
+        defenders: 0,
+        isHanging: true,
+        isPinned: false,
+      },
+    ],
+    batteryRays: [
+      {
+        fromSquare: "d1",
+        toSquare: "d4",
+        piece: "Q+B",
+        color: "white",
+        raySquares: ["d1", "d2", "d3", "d4"],
+      },
+    ],
+    openedLines: lastMoveUci ? [`Vacated ${lastMoveUci.slice(0, 2)}`] : [],
+    source: "backend",
+  });
+
+  const drills = await buildPersonalLoosePieceDrills(candidates, mockAnalyze);
+  assert.ok(drills.length > 0);
+  assert.equal(drills[0].analyzerSource, "backend");
+  assert.deepEqual(drills[0].looseSquares, ["c5"]);
+  assert.equal(drills[0].batteryRays[0].orig, "d1");
+  assert.equal(drills[0].batteryRays[0].dest, "d4");
 });
 
 test("VisionLabStats persistence tracks best sprint score and sweep accuracy", () => {

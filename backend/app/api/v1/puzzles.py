@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+from pathlib import Path
 import time
 from typing import Any
 
@@ -18,6 +19,10 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/puzzles", tags=["puzzles"])
+
+DEFAULT_CSV_PATH: Path | None = (
+    Path(__file__).resolve().parents[2] / "data" / "lichess_cc0_puzzles.csv"
+)
 
 LICHESS_THEME_TO_MOTIF: dict[str, str] = {
     "hangingpiece": "hanging_material",
@@ -294,39 +299,53 @@ def _fetch_lichess_daily_puzzle() -> list[dict[str, Any]]:
         return []
 
 
+def _normalize_wildcard_motif(raw: str | None) -> str | None:
+    norm = _normalize_motif(raw)
+    if norm in (None, "any", "*"):
+        return None
+    return norm
+
+
 @router.get("/motif")
 def get_motif_puzzles(
-    motif: str = Query(..., min_length=1),
+    motif: str | None = Query(default=None),
     rating: int = Query(default=1500, ge=600, le=3000),
     min_plies: int = Query(default=1, ge=1, le=12),
     limit: int = Query(default=6, ge=1, le=20),
 ) -> dict[str, Any]:
-    """Fetch motif-matched Lichess puzzles from local CSV env path or daily API fallback."""
-    csv_path = os.environ.get("LICHESS_PUZZLE_CSV_PATH", "").strip()
-    if csv_path and os.path.isfile(csv_path):
-        try:
-            with open(csv_path, encoding="utf-8") as fh:
+    """Fetch motif-matched Lichess puzzles from env CSV, built-in CC0 CSV, or daily API."""
+    norm_motif = _normalize_wildcard_motif(motif)
+    csv_candidates: list[Path] = []
+    env_csv = os.environ.get("LICHESS_PUZZLE_CSV_PATH", "").strip()
+    if env_csv:
+        csv_candidates.append(Path(env_csv))
+    if DEFAULT_CSV_PATH is not None:
+        csv_candidates.append(DEFAULT_CSV_PATH)
+
+    for candidate in csv_candidates:
+        if candidate.is_file():
+            try:
                 puzzles = parse_lichess_puzzle_csv(
-                    csv_text=fh.read(),
-                    motif=motif,
+                    csv_text=candidate.read_text(encoding="utf-8"),
+                    motif=norm_motif,
                     target_rating=rating,
-                    rating_window=500,
+                    rating_window=600,
                     min_plies=min_plies,
                     limit=limit,
                 )
-            return {
-                "count": len(puzzles),
-                "source": "lichess_csv",
-                "puzzles": puzzles,
-            }
-        except Exception:
-            pass
+                if puzzles:
+                    return {
+                        "count": len(puzzles),
+                        "source": "lichess_csv",
+                        "puzzles": puzzles,
+                    }
+            except Exception:
+                continue
 
     daily = _fetch_lichess_daily_puzzle()
     if not daily:
         return {"count": 0, "source": "unavailable", "puzzles": []}
 
-    norm_motif = _normalize_motif(motif)
     matched = [
         p
         for p in daily

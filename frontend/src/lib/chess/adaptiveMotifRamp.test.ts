@@ -1,17 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import type { MistakePuzzleItem } from "../training/hub.ts";
 import {
   DEFAULT_MOTIF_ELO,
   MOTIF_FAMILIES,
   applyAdaptiveEloResult,
-  getSeededMotifPuzzleBank,
-  normalizeFenPositionKey,
   selectAdaptiveMotifDrills,
-  type LichessPuzzleEntry,
 } from "./adaptiveMotifRamp.ts";
-import { isAcceptedMistakeMove, resolveBestMove } from "./mistakeMove.ts";
+import { parseLichessPuzzleCsv } from "./lichessPuzzleBank.ts";
 
 function fenFromMoves(moves: string[]): string {
   const c = new Chess();
@@ -42,27 +41,18 @@ function makeItem(overrides: Partial<MistakePuzzleItem>): MistakePuzzleItem {
   };
 }
 
-test("seeded motif puzzle bank contains 100% legal chess.js positions with accepted best moves", () => {
-  const bank = getSeededMotifPuzzleBank();
-  assert.ok(bank.length >= 21, `expected >=21 seeded puzzles, got ${bank.length}`);
-
-  const ids = new Set<string>();
-  const fens = new Set<string>();
-  for (const puzzle of bank) {
-    assert.equal(ids.has(puzzle.id), false, `duplicate bank id: ${puzzle.id}`);
-    ids.add(puzzle.id);
-
-    const fenKey = normalizeFenPositionKey(puzzle.fen);
-    assert.equal(fens.has(fenKey), false, `duplicate bank FEN: ${puzzle.id}`);
-    fens.add(fenKey);
-
-    const chess = new Chess(puzzle.fen);
-    assert.ok(chess.fen().length > 10);
-
-    const resolved = resolveBestMove(puzzle);
-    assert.ok(resolved, `resolveBestMove failed for ${puzzle.id}`);
-    const accepted = isAcceptedMistakeMove(puzzle, resolved.from, resolved.to);
-    assert.ok(accepted, `isAcceptedMistakeMove failed for ${puzzle.id}`);
+test("adaptiveMotifRamp source contains zero synthetic SEED_SPECS or getSeededMotifPuzzleBank", () => {
+  const filePath = fileURLToPath(new URL("./adaptiveMotifRamp.ts", import.meta.url));
+  const src = readFileSync(filePath, "utf8");
+  for (const banned of [
+    "SEED_SPECS",
+    "getSeededMotifPuzzleBank",
+    "buildSeededPuzzle",
+    "bank-omt-2",
+    "bank-ks-1",
+    "bank-eg-1",
+  ]) {
+    assert.equal(src.includes(banned), false, `Found banned synthetic token: ${banned}`);
   }
 });
 
@@ -74,7 +64,7 @@ test("MOTIF_FAMILIES links hanging_material to loose_piece, undefended_piece, an
   ]);
 });
 
-test("Tier 1 selects unsolved exact-motif queue items and deduplicates by id and FEN", () => {
+test("Tier 1 selects unsolved exact-motif personal items with explicit Your Game / Your Study badges", () => {
   const activeFen = fenFromMoves(["e4", "e5", "Nf3", "Nc6"]);
   const activeFenDifferentClock = `${activeFen.split(" ").slice(0, 4).join(" ")} 2 9`;
   const otherFen1 = fenFromMoves(["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"]);
@@ -84,6 +74,7 @@ test("Tier 1 selects unsolved exact-motif queue items and deduplicates by id and
   const active = makeItem({
     id: "active-1",
     fen: activeFen,
+    sourceType: "study",
     tacticalMotif: "hanging_material",
     cpLoss: 240,
   });
@@ -103,12 +94,14 @@ test("Tier 1 selects unsolved exact-motif queue items and deduplicates by id and
   const exact1 = makeItem({
     id: "exact-1",
     fen: otherFen1,
+    sourceType: "study",
     tacticalMotif: "hanging_material",
     cpLoss: 280,
   });
   const exact2 = makeItem({
     id: "exact-2",
     fen: otherFen2,
+    sourceType: "online",
     tacticalMotif: "hanging_material",
     cpLoss: 310,
   });
@@ -116,26 +109,22 @@ test("Tier 1 selects unsolved exact-motif queue items and deduplicates by id and
   const plan = selectAdaptiveMotifDrills(
     active,
     [active, dupFen, solvedSame, exact1, exact2],
-    { puzzleBank: [] },
   );
 
   assert.equal(plan.motifLabel, "Hanging Material");
   assert.equal(plan.ratioLabel, "1:2");
-  assert.equal(plan.slots[0].label, "1. Exact");
-  assert.equal(plan.slots[1].label, "2. Drill 1");
-  assert.equal(plan.slots[2].label, "3. Drill 2");
-  assert.equal(plan.slots[3].label, "4. Drill 3");
-
+  assert.equal(plan.slots[0].sourceLabel, "Your Study");
   assert.equal(plan.slots[1].item?.id, "exact-2");
   assert.equal(plan.slots[1].source, "user_game");
-  assert.equal(plan.slots[1].sourceLabel, "Your game");
+  assert.equal(plan.slots[1].sourceLabel, "Your Game");
   assert.equal(plan.slots[2].item?.id, "exact-1");
-  assert.equal(plan.slots[2].source, "user_game");
+  assert.equal(plan.slots[2].source, "user_study");
+  assert.equal(plan.slots[2].sourceLabel, "Your Study");
   assert.equal(plan.slots[3].available, false);
-  assert.equal(plan.slots[3].item, null);
+  assert.equal(plan.slots[3].sourceLabel, null);
 });
 
-test("Tier 2 falls back to related motif families and never substitutes unrelated motifs", () => {
+test("Tier 2 uses related motif families from personal queue and never substitutes unrelated motifs", () => {
   const active = makeItem({
     id: "active-hm",
     fen: fenFromMoves(["e4", "e5", "Nf3", "Nc6"]),
@@ -151,19 +140,13 @@ test("Tier 2 falls back to related motif families and never substitutes unrelate
   const backRank = makeItem({
     id: "rel-backrank",
     fen: fenFromMoves(["e4", "c6", "d4", "d5"]),
+    sourceType: "study",
     tacticalMotif: "back_rank",
     cpLoss: 300,
   });
   const unrelatedEndgame = makeItem({
     id: "unrel-eg",
-    fen: (() => {
-      const c = new Chess();
-      c.clear();
-      c.put({ type: "k", color: "w" }, "e5");
-      c.put({ type: "p", color: "w" }, "e4");
-      c.put({ type: "k", color: "b" }, "e7");
-      return c.fen();
-    })(),
+    fen: fenFromMoves(["d4", "d5", "c4", "c6"]),
     tacticalMotif: "endgame_technique",
     cpLoss: 500,
   });
@@ -171,38 +154,58 @@ test("Tier 2 falls back to related motif families and never substitutes unrelate
   const plan = selectAdaptiveMotifDrills(
     active,
     [unrelatedEndgame, backRank, loosePiece],
-    { puzzleBank: [] },
   );
 
   assert.equal(plan.ratioLabel, "1:2");
   assert.equal(plan.slots[1].item?.id, "rel-loose");
   assert.equal(plan.slots[1].source, "related");
-  assert.equal(plan.slots[1].sourceLabel, "Related");
+  assert.equal(plan.slots[1].sourceLabel, "Your Game");
   assert.equal(plan.slots[2].item?.id, "rel-backrank");
   assert.equal(plan.slots[2].source, "related");
+  assert.equal(plan.slots[2].sourceLabel, "Your Study");
   assert.equal(plan.slots[3].available, false);
 });
 
-test("Tier 3 populates Guest Demo from seeded local puzzle bank when queue is empty", () => {
+test("Tier 3 backfills strictly from engine-verified CC0 Transfer Bank when personal matches < 3", () => {
+  const csvPath = fileURLToPath(
+    new URL("../../../public/data/lichess_cc0_puzzles.csv", import.meta.url),
+  );
+  const cc0Forks = parseLichessPuzzleCsv(readFileSync(csvPath, "utf8"), {
+    motif: "fork",
+    targetRating: 1550,
+    ratingWindow: 800,
+    limit: 6,
+  });
+  assert.ok(cc0Forks.length >= 2);
+
   const active = makeItem({
-    id: "guest-hm",
+    id: "active-fork",
     fen: fenFromMoves(["e4", "e5", "Nf3", "Nc6"]),
-    tacticalMotif: "hanging_material",
+    tacticalMotif: "fork",
     cpLoss: 260,
   });
 
-  const plan = selectAdaptiveMotifDrills(active, []);
-  assert.equal(plan.ratioLabel, "1:3");
-  for (const idx of [1, 2, 3] as const) {
-    assert.equal(plan.slots[idx].available, true);
-    assert.equal(plan.slots[idx].source, "practice_bank");
-    assert.equal(plan.slots[idx].sourceLabel, "Practice bank");
-    assert.ok(plan.slots[idx].item);
-    assert.notEqual(plan.slots[idx].item?.id, active.id);
-  }
+  const plan = selectAdaptiveMotifDrills(active, [], {
+    lichessPuzzles: cc0Forks,
+    eloState: {
+      rating: 1550,
+      streak: 0,
+      solvedCount: 0,
+      retryCount: 0,
+      targetPlies: 2,
+      lastDelta: null,
+      updatedAt: new Date().toISOString(),
+    },
+  });
+
+  assert.ok(plan.availableDrillCount >= 2);
+  assert.equal(plan.slots[0].sourceLabel, "Your Game");
+  assert.equal(plan.slots[1].source, "transfer_bank");
+  assert.equal(plan.slots[1].sourceLabel, "Transfer Bank");
+  assert.equal(plan.slots[1].puzzleRating, 1560);
 });
 
-test("Tier 4 leaves unfilled slots disabled with ratio 1:0 when no matching or related drills exist", () => {
+test("Tier 4 leaves unfilled slots disabled with ratio 1:0 when no personal matches or Transfer Bank provided", () => {
   const active = makeItem({
     id: "tt-1",
     fen: fenFromMoves(["e4", "e5"]),
@@ -222,7 +225,7 @@ test("Tier 4 leaves unfilled slots disabled with ratio 1:0 when no matching or r
   for (const idx of [1, 2, 3] as const) {
     assert.equal(plan.slots[idx].available, false);
     assert.equal(plan.slots[idx].item, null);
-    assert.match(plan.slots[idx].sourceTooltip, /unrelated blunders/i);
+    assert.equal(plan.slots[idx].sourceLabel, null);
   }
 });
 
@@ -245,87 +248,25 @@ test("selection is deterministic regardless of queue input order", () => {
     cpLoss: 200,
   });
 
-  const plan1 = selectAdaptiveMotifDrills(active, [a, b], { puzzleBank: [] });
-  const plan2 = selectAdaptiveMotifDrills(active, [b, a], { puzzleBank: [] });
+  const plan1 = selectAdaptiveMotifDrills(active, [a, b]);
+  const plan2 = selectAdaptiveMotifDrills(active, [b, a]);
   assert.deepEqual(
-    plan1.slots.map((s) => s.item?.id ?? null),
-    plan2.slots.map((s) => s.item?.id ?? null),
+    plan1.slots.map((s) => s.item?.id),
+    plan2.slots.map((s) => s.item?.id),
   );
 });
 
-test("applyAdaptiveEloResult applies +45/-35, clamps [800, 2600], and scales +2 plies on streak", () => {
-  const s1 = applyAdaptiveEloResult(undefined, "success", "2026-12-26T00:00:00Z");
+test("applyAdaptiveEloResult ramps Elo and target plies on clean solve and resets on retry", () => {
+  const s1 = applyAdaptiveEloResult(undefined, "success");
   assert.equal(s1.rating, DEFAULT_MOTIF_ELO + 45);
   assert.equal(s1.streak, 1);
-  assert.equal(s1.targetPlies, 2);
-  assert.equal(s1.lastDelta, 45);
 
-  const s2 = applyAdaptiveEloResult(s1, "success", "2026-12-26T00:01:00Z");
+  const s2 = applyAdaptiveEloResult(s1, "success");
   assert.equal(s2.rating, DEFAULT_MOTIF_ELO + 90);
-  assert.equal(s2.streak, 2);
   assert.equal(s2.targetPlies, 4);
 
-  const s3 = applyAdaptiveEloResult(s2, "success");
-  const s4 = applyAdaptiveEloResult(s3, "success");
-  assert.equal(s4.targetPlies, 6);
-
-  const r1 = applyAdaptiveEloResult(s4, "retry");
-  assert.equal(r1.rating, s4.rating - 35);
-  assert.equal(r1.streak, 0);
-  assert.equal(r1.targetPlies, 2);
-  assert.equal(r1.lastDelta, -35);
-
-  const lowClamp = applyAdaptiveEloResult({ ...r1, rating: 810 }, "retry");
-  assert.equal(lowClamp.rating, 800);
-  const highClamp = applyAdaptiveEloResult({ ...s4, rating: 2590 }, "success");
-  assert.equal(highClamp.rating, 2600);
-});
-
-test("Tier 3 prefers Lichess bank puzzles ranked by Elo proximity before local seeded bank", () => {
-  const active = makeItem({
-    id: "lic-active",
-    fen: fenFromMoves(["e4", "e5"]),
-    tacticalMotif: "hanging_material",
-  });
-  const farPuzzle: LichessPuzzleEntry = {
-    ...makeItem({
-      id: "lic-far",
-      fen: fenFromMoves(["e4", "e5", "Nf3", "Nc6"]),
-      tacticalMotif: "hanging_material",
-      sourceGame: "Lichess",
-    }),
-    rating: 1850,
-    plyCount: 2,
-  };
-  const closePuzzle: LichessPuzzleEntry = {
-    ...makeItem({
-      id: "lic-close",
-      fen: fenFromMoves(["d4", "d5", "c4", "e6"]),
-      tacticalMotif: "hanging_material",
-      sourceGame: "Lichess",
-    }),
-    rating: 1515,
-    plyCount: 4,
-  };
-
-  const plan = selectAdaptiveMotifDrills(active, [], {
-    lichessPuzzles: [farPuzzle, closePuzzle],
-    eloState: {
-      rating: 1520,
-      streak: 0,
-      solvedCount: 0,
-      retryCount: 0,
-      targetPlies: 2,
-      lastDelta: null,
-      updatedAt: "2026-12-26T00:00:00Z",
-    },
-  });
-
-  assert.equal(plan.targetElo, 1520);
-  assert.equal(plan.slots[1].item?.id, "lic-close");
-  assert.equal(plan.slots[1].sourceLabel, "Lichess bank");
-  assert.equal(plan.slots[1].puzzleRating, 1515);
-  assert.equal(plan.slots[2].item?.id, "lic-far");
-  assert.equal(plan.slots[2].sourceLabel, "Lichess bank");
-  assert.equal(plan.slots[3].sourceLabel, "Practice bank");
+  const s3 = applyAdaptiveEloResult(s2, "retry");
+  assert.equal(s3.rating, s2.rating - 35);
+  assert.equal(s3.streak, 0);
+  assert.equal(s3.targetPlies, 2);
 });

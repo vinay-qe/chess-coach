@@ -1,8 +1,15 @@
-import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
+import { Chess, type PieceSymbol } from "chess.js";
+import type { MistakePuzzleItem } from "../training/hub.ts";
+import type { LichessPuzzleEntry } from "./adaptiveMotifRamp.ts";
+import { resolveSolutionSequence } from "./mistakeMove.ts";
 
 export const ENDURANCE_METRICS_KEY = "vyuham_endurance_metrics_v1";
 export const ENDURANCE_CLOCK_SECONDS = 90;
 export const LATE_GAME_MOVE_THRESHOLD = 22;
+export const ENDURANCE_MIN_PLIES = 4;
+
+export type EnduranceSourceKind = "user_game" | "user_study" | "transfer_bank";
+export type EnduranceSourceLabel = "Your Game" | "Your Study" | "Transfer Bank";
 
 export interface EndurancePuzzleStep {
   ply: number;
@@ -32,6 +39,9 @@ export interface EndurancePuzzle {
   steps: EndurancePuzzleStep[];
   totalPlies: number;
   cct: CctRequirement;
+  source: EnduranceSourceKind;
+  sourceLabel: EnduranceSourceLabel;
+  rating?: number;
 }
 
 export interface EnduranceRunRecord {
@@ -73,109 +83,19 @@ export interface CctEvaluationResult {
   statusMessage: string;
 }
 
-interface PiecePlacement {
-  sq: Square;
-  type: PieceSymbol;
-  color: Color;
-}
-
-interface EndurancePuzzleSpec {
-  id: string;
-  title: string;
-  motif: string;
-  moveNumber: number;
-  orientation: "white" | "black";
-  pieces: PiecePlacement[];
-  lineSans: string[];
-  threatNote: string;
-}
-
-const p = (sq: Square, type: PieceSymbol, color: Color): PiecePlacement => ({
-  sq,
-  type,
-  color,
-});
-
-const ENDURANCE_PUZZLE_SPECS: EndurancePuzzleSpec[] = [
-  {
-    id: "backrank-m25",
-    title: "Back-Rank Deflection Mate",
-    motif: "Deflection & Back Rank",
-    moveNumber: 25,
-    orientation: "white",
-    pieces: [
-      p("g1", "k", "w"), p("f2", "p", "w"), p("g2", "p", "w"), p("h2", "p", "w"),
-      p("d1", "r", "w"), p("d4", "q", "w"), p("a3", "b", "w"),
-      p("g8", "k", "b"), p("f7", "p", "b"), p("g7", "p", "b"), p("h7", "p", "b"),
-      p("d8", "r", "b"), p("a8", "r", "b"), p("e7", "q", "b"),
-    ],
-    lineSans: ["Qxd8+", "Rxd8", "Rxd8+", "Qf8", "Rxf8#"],
-    threatNote: "Black's back rank is guarded by doubled rooks while the a3 bishop controls f8.",
-  },
-  {
-    id: "anastasia-m24",
-    title: "Anastasia's Mate Sacrifice",
-    motif: "King Hunt & Rook Lift",
-    moveNumber: 24,
-    orientation: "white",
-    pieces: [
-      p("g1", "k", "w"), p("f2", "p", "w"), p("g2", "p", "w"), p("h2", "p", "w"),
-      p("e3", "r", "w"), p("h5", "q", "w"), p("c6", "n", "w"),
-      p("g8", "k", "b"), p("f7", "p", "b"), p("g7", "p", "b"), p("h7", "p", "b"),
-      p("a8", "r", "b"), p("d7", "q", "b"), p("e6", "p", "b"),
-    ],
-    lineSans: ["Ne7+", "Kh8", "Qxh7+", "Kxh7", "Rh3#"],
-    threatNote: "The e3 rook can swing to the h-file once the h7 shield is removed.",
-  },
-  {
-    id: "black-anastasia-m27",
-    title: "Counter-Attacking h-File Mate",
-    motif: "Queen Sacrifice & Rook Swing",
-    moveNumber: 27,
-    orientation: "black",
-    pieces: [
-      p("g1", "k", "w"), p("f2", "p", "w"), p("g2", "p", "w"), p("h2", "p", "w"),
-      p("a1", "r", "w"), p("d2", "q", "w"), p("e3", "p", "w"),
-      p("g8", "k", "b"), p("f7", "p", "b"), p("g7", "p", "b"), p("h7", "p", "b"),
-      p("e6", "r", "b"), p("h4", "q", "b"), p("c3", "n", "b"),
-    ],
-    lineSans: ["Ne2+", "Kh1", "Qxh2+", "Kxh2", "Rh6#"],
-    threatNote: "Check the White king's flight squares if a knight jumps to e2 first.",
-  },
-  {
-    id: "smothered-m28",
-    title: "Philidor Smothered Mate",
-    motif: "Smothered Mate",
-    moveNumber: 28,
-    orientation: "white",
-    pieces: [
-      p("g1", "k", "w"), p("f2", "p", "w"), p("g2", "p", "w"), p("h2", "p", "w"),
-      p("b3", "q", "w"), p("f7", "n", "w"),
-      p("g8", "k", "b"), p("f8", "r", "b"), p("g7", "p", "b"), p("h7", "p", "b"),
-      p("c5", "q", "b"), p("a7", "p", "b"),
-    ],
-    lineSans: ["Nh6+", "Kh8", "Qg8+", "Rxg8", "Nf7#"],
-    threatNote: "The Black king is boxed in along the 8th rank; look for discovered checks and deflection.",
-  },
-  {
-    id: "rook-lift-m16",
-    title: "Diagonal Support Rook Mate",
-    motif: "Deflection & Mate Net",
-    moveNumber: 16,
-    orientation: "white",
-    pieces: [
-      p("g1", "k", "w"), p("f2", "p", "w"), p("g2", "p", "w"), p("h2", "p", "w"),
-      p("d3", "r", "w"), p("h5", "q", "w"), p("b2", "b", "w"),
-      p("g8", "k", "b"), p("f7", "p", "b"), p("h7", "p", "b"),
-      p("f8", "b", "b"), p("a8", "r", "b"), p("c7", "q", "b"),
-    ],
-    lineSans: ["Qxh7+", "Kxh7", "Rh3+", "Kg8", "Rh8#"],
-    threatNote: "The b2 bishop rakes g7 and h8 — Black's own f8 bishop blocks the king's escape.",
-  },
-];
-
 function uniqueSorted(items: string[]): string[] {
   return [...new Set(items)].sort((a, b) => a.localeCompare(b));
+}
+
+function normalizeFenKey(fen: string): string {
+  const parts = fen.trim().split(/\s+/);
+  return parts.length >= 4 ? parts.slice(0, 4).join(" ") : fen.trim();
+}
+
+function extractMoveNumberFromFen(fen: string): number {
+  const parts = fen.trim().split(/\s+/);
+  const parsed = Number(parts[5] ?? "1");
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
 }
 
 const DECOY_PIECE_PRIORITY: Record<PieceSymbol, number> = {
@@ -205,14 +125,16 @@ export function computeCctRequirement(
 
   // Add deterministic quiet non-forcing legal moves as decoys so candidate
   // chips don't simply reveal the exact solution set.
-  const quietMoves = [...new Map(
-    legal
-      .filter(
-        (m) =>
-          !m.san.includes("+") && !m.san.includes("#") && !m.captured,
-      )
-      .map((m) => [m.san, m]),
-  ).values()]
+  const quietMoves = [
+    ...new Map(
+      legal
+        .filter(
+          (m) =>
+            !m.san.includes("+") && !m.san.includes("#") && !m.captured,
+        )
+        .map((m) => [m.san, m]),
+    ).values(),
+  ]
     .sort((a, b) => {
       const pa = DECOY_PIECE_PRIORITY[a.piece] ?? 9;
       const pb = DECOY_PIECE_PRIORITY[b.piece] ?? 9;
@@ -292,53 +214,172 @@ export function detectCalculationCutoff(input: {
   return input.pliesReached >= 2 || input.timedOut;
 }
 
-export function buildEndurancePuzzles(): EndurancePuzzle[] {
-  const puzzles: EndurancePuzzle[] = [];
+function formatMotifLabel(raw?: string): string {
+  if (!raw) return "Multi-Ply Calculation";
+  return raw
+    .replaceAll(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
-  for (const spec of ENDURANCE_PUZZLE_SPECS) {
-    const builder = new Chess();
-    builder.clear();
-    for (const piece of spec.pieces) {
-      builder.put({ type: piece.type, color: piece.color }, piece.sq);
-    }
-    const placement = builder.fen().split(" ")[0];
-    const turnToken = spec.orientation === "white" ? "w" : "b";
-    const startFen = [placement, turnToken, "-", "-", "0", String(spec.moveNumber)].join(" ");
+function buildEnduranceFromCandidate(params: {
+  id: string;
+  title: string;
+  motif: string;
+  startFen: string;
+  orientation: "white" | "black";
+  sequenceUci: readonly string[];
+  threatNote: string;
+  source: EnduranceSourceKind;
+  sourceLabel: EnduranceSourceLabel;
+  rating?: number;
+  moveNumberOverride?: number;
+}): EndurancePuzzle | null {
+  if (params.sequenceUci.length < ENDURANCE_MIN_PLIES) return null;
 
-    const replay = new Chess(startFen);
-    const steps: EndurancePuzzleStep[] = [];
-    spec.lineSans.forEach((san, idx) => {
-      const fenBefore = replay.fen();
-      const side: "white" | "black" = replay.turn() === "w" ? "white" : "black";
-      const mv = replay.move(san);
-      if (!mv) {
-        throw new Error(`Invalid endurance move ${san} in puzzle ${spec.id}`);
-      }
+  let replay: Chess;
+  try {
+    replay = new Chess(params.startFen);
+  } catch {
+    return null;
+  }
+
+  const steps: EndurancePuzzleStep[] = [];
+  for (let i = 0; i < params.sequenceUci.length; i += 1) {
+    const rawUci = params.sequenceUci[i];
+    if (rawUci.length < 4) return null;
+    const fenBefore = replay.fen();
+    const side: "white" | "black" = replay.turn() === "w" ? "white" : "black";
+    try {
+      const mv = replay.move({
+        from: rawUci.slice(0, 2),
+        to: rawUci.slice(2, 4),
+        promotion: rawUci.slice(4, 5) || undefined,
+      });
+      if (!mv) return null;
       steps.push({
-        ply: idx + 1,
+        ply: i + 1,
         fenBefore,
         fenAfter: replay.fen(),
         san: mv.san,
         uci: `${mv.from}${mv.to}${mv.promotion ?? ""}`,
         side,
       });
-    });
-
-    puzzles.push({
-      id: spec.id,
-      title: spec.title,
-      motif: spec.motif,
-      moveNumber: spec.moveNumber,
-      isPostMove22: spec.moveNumber >= LATE_GAME_MOVE_THRESHOLD,
-      orientation: spec.orientation,
-      startFen,
-      steps,
-      totalPlies: steps.length,
-      cct: computeCctRequirement(startFen, spec.threatNote),
-    });
+    } catch {
+      return null;
+    }
   }
 
-  return puzzles;
+  if (steps.length < ENDURANCE_MIN_PLIES) return null;
+  const moveNumber =
+    typeof params.moveNumberOverride === "number" && params.moveNumberOverride >= 1
+      ? Math.floor(params.moveNumberOverride)
+      : extractMoveNumberFromFen(params.startFen);
+
+  return {
+    id: params.id,
+    title: params.title,
+    motif: params.motif,
+    moveNumber,
+    isPostMove22: moveNumber >= LATE_GAME_MOVE_THRESHOLD,
+    orientation: params.orientation,
+    startFen: params.startFen,
+    steps,
+    totalPlies: steps.length,
+    cct: computeCctRequirement(params.startFen, params.threatNote),
+    source: params.source,
+    sourceLabel: params.sourceLabel,
+    ...(typeof params.rating === "number" ? { rating: params.rating } : {}),
+  };
+}
+
+/**
+ * Builds the 5-puzzle timed Endurance 90s set strictly with:
+ *  1. Multi-ply (>=4 plies) positions from the player's own Studies and synced games.
+ *  2. Rating-matched, engine-verified Lichess CC0 Transfer Bank backfill ONLY when personal < count.
+ * Zero synthetic hardcoded puzzle specs.
+ */
+export function buildEndurancePuzzleSet(options?: {
+  personalMistakes?: readonly MistakePuzzleItem[];
+  transferBank?: readonly LichessPuzzleEntry[];
+  targetRating?: number;
+  count?: number;
+}): EndurancePuzzle[] {
+  const count = Math.max(1, options?.count ?? 5);
+  const targetRating = options?.targetRating ?? 1500;
+  const out: EndurancePuzzle[] = [];
+  const seenFens = new Set<string>();
+
+  // Priority 1: Multi-ply (>=4 plies) personal positions (unsolved first, then highest cpLoss)
+  const personalSorted = [...(options?.personalMistakes ?? [])].sort((a, b) => {
+    const solvedDiff = Number(a.solved) - Number(b.solved);
+    if (solvedDiff !== 0) return solvedDiff;
+    return (b.cpLoss ?? 0) - (a.cpLoss ?? 0);
+  });
+
+  for (const item of personalSorted) {
+    if (out.length >= count) break;
+    const key = normalizeFenKey(item.fen);
+    if (seenFens.has(key)) continue;
+
+    const seq = resolveSolutionSequence(item, 6, { trimToPlayerEnd: false });
+    if (seq.length < ENDURANCE_MIN_PLIES) continue;
+
+    const isStudy = item.sourceType === "study";
+    const built = buildEnduranceFromCandidate({
+      id: `end-personal-${item.id}`,
+      title: item.opening || item.sourceGame,
+      motif: formatMotifLabel(item.tacticalMotif),
+      startFen: item.fen,
+      orientation: item.sideToMove,
+      sequenceUci: seq.map((m) => m.uci),
+      threatNote:
+        item.coachExplanation ||
+        `Check all legal checks and captures before calculating the ${seq.length}-ply forcing line.`,
+      source: isStudy ? "user_study" : "user_game",
+      sourceLabel: isStudy ? "Your Study" : "Your Game",
+    });
+    if (!built) continue;
+    seenFens.add(key);
+    out.push(built);
+  }
+
+  // Priority 2: Rating-matched, engine-verified Lichess CC0 Transfer Bank backfill
+  if (out.length < count && options?.transferBank?.length) {
+    const sortedBank = [...options.transferBank]
+      .filter((entry) => (entry.solutionUci?.length ?? 0) >= ENDURANCE_MIN_PLIES)
+      .sort((a, b) => {
+        const diffA = Math.abs((a.rating ?? targetRating) - targetRating);
+        const diffB = Math.abs((b.rating ?? targetRating) - targetRating);
+        if (diffA !== diffB) return diffA - diffB;
+        return a.id.localeCompare(b.id);
+      });
+
+    for (const entry of sortedBank) {
+      if (out.length >= count) break;
+      const key = normalizeFenKey(entry.fen);
+      if (seenFens.has(key)) continue;
+
+      const built = buildEnduranceFromCandidate({
+        id: entry.id,
+        title: entry.opening || "Transfer Calculation Line",
+        motif: formatMotifLabel(entry.tacticalMotif),
+        startFen: entry.fen,
+        orientation: entry.sideToMove,
+        sequenceUci: entry.solutionUci ?? [],
+        threatNote:
+          `Scan every legal check and capture first (${entry.rating ?? targetRating} Elo Transfer Bank line).`,
+        source: "transfer_bank",
+        sourceLabel: "Transfer Bank",
+        rating: entry.rating,
+        moveNumberOverride: entry.moveNumber,
+      });
+      if (!built) continue;
+      seenFens.add(key);
+      out.push(built);
+    }
+  }
+
+  return out;
 }
 
 export function summarizeEnduranceMetrics(

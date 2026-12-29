@@ -13,6 +13,7 @@ export interface ResolvedMistakeMove {
 export interface MistakeMoveCandidates {
   fen: string;
   acceptedUci?: string[];
+  solutionUci?: string[];
   bestSan?: string;
   topLinesSan?: string[];
 }
@@ -80,6 +81,15 @@ function extractTopLineFirstTokens(topLinesSan?: string[]): string[] {
     .filter(Boolean);
 }
 
+function tokenizePvLine(line: string): string[] {
+  return line
+    .trim()
+    .split(/\s+/)
+    .filter((tok) => tok && !/^\d+\.+$/.test(tok))
+    .map(cleanMoveToken)
+    .filter(Boolean);
+}
+
 /**
  * Resolves the best move for a mistake puzzle reliably from UCI, SAN (including
  * move-number prefixes and `/`-separated alternatives), or the first token of
@@ -88,10 +98,15 @@ function extractTopLineFirstTokens(topLinesSan?: string[]): string[] {
 export function resolveBestMove(
   params: MistakeMoveCandidates,
 ): ResolvedMistakeMove | null {
-  const { fen, acceptedUci, bestSan, topLinesSan } = params;
+  const { fen, acceptedUci, solutionUci, bestSan, topLinesSan } = params;
 
   for (const cand of acceptedUci ?? []) {
     const resolved = tryMove(fen, cand);
+    if (resolved) return resolved;
+  }
+
+  if (solutionUci && solutionUci.length > 0) {
+    const resolved = tryMove(fen, solutionUci[0]);
     if (resolved) return resolved;
   }
 
@@ -106,6 +121,50 @@ export function resolveBestMove(
   }
 
   return null;
+}
+
+/**
+ * Resolves a multi-ply forcing sequence from `solutionUci` or `topLinesSan[0]`.
+ * By default trims trailing opponent reply so sequence length is odd (1, 3, 5),
+ * letting the player execute the final move. Set `trimToPlayerEnd: false` when
+ * keeping full even-ply sequences (e.g., 4-ply Endurance puzzles).
+ */
+export function resolveSolutionSequence(
+  params: MistakeMoveCandidates,
+  maxPlies = 5,
+  options?: { trimToPlayerEnd?: boolean },
+): ResolvedMistakeMove[] {
+  const trimToPlayerEnd = options?.trimToPlayerEnd ?? true;
+  const replayTokens = (tokens: string[]): ResolvedMistakeMove[] => {
+    const out: ResolvedMistakeMove[] = [];
+    let curFen = params.fen;
+    for (const tok of tokens.slice(0, maxPlies)) {
+      const mv = tryMove(curFen, tok);
+      if (!mv) break;
+      out.push(mv);
+      curFen = mv.afterFen;
+    }
+    if (trimToPlayerEnd && out.length >= 2 && out.length % 2 === 0) {
+      out.pop();
+    }
+    return out;
+  };
+
+  if (params.solutionUci && params.solutionUci.length >= 2) {
+    const seq = replayTokens(params.solutionUci);
+    if (seq.length >= 1) return seq;
+  }
+
+  if (params.topLinesSan && params.topLinesSan.length > 0) {
+    const tokens = tokenizePvLine(params.topLinesSan[0]);
+    if (tokens.length >= 2) {
+      const seq = replayTokens(tokens);
+      if (seq.length >= 2) return seq;
+    }
+  }
+
+  const best = resolveBestMove(params);
+  return best ? [best] : [];
 }
 
 /**
@@ -132,5 +191,26 @@ export function isAcceptedMistakeMove(
     return best;
   }
 
+  return null;
+}
+
+/**
+ * Validates step `stepIndex` of a multi-ply mistake sequence.
+ * At `stepIndex === 0`, also accepts alternative single-ply accepted moves.
+ */
+export function isAcceptedMistakeStepMove(
+  params: MistakeMoveCandidates,
+  sequence: readonly ResolvedMistakeMove[],
+  stepIndex: number,
+  orig: Key,
+  dest: Key,
+): ResolvedMistakeMove | null {
+  const expected = sequence[stepIndex];
+  if (expected && expected.from === orig && expected.to === dest) {
+    return expected;
+  }
+  if (stepIndex === 0) {
+    return isAcceptedMistakeMove(params, orig, dest);
+  }
   return null;
 }

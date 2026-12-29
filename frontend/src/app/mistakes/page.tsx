@@ -63,7 +63,8 @@ import {
 import { DeepCalculationEnduranceCard } from "@/components/training/DeepCalculationEnduranceCard";
 import {
   ENDURANCE_CLOCK_SECONDS,
-  buildEndurancePuzzles,
+  ENDURANCE_MIN_PLIES,
+  buildEndurancePuzzleSet,
   detectCalculationCutoff,
   evaluateCctSelection,
   formatCountdownClock,
@@ -72,9 +73,11 @@ import {
   summarizeEnduranceMetrics,
   type EnduranceRunRecord,
 } from "@/lib/chess/enduranceMode";
+import { loadTransferBankPuzzles } from "@/lib/chess/lichessPuzzleBank";
 import {
-  isAcceptedMistakeMove,
+  isAcceptedMistakeStepMove,
   resolveBestMove,
+  resolveSolutionSequence,
 } from "@/lib/chess/mistakeMove";
 import { formatFigurineSan, toDests } from "@/lib/chess/workbench";
 import { createClient } from "@/lib/supabase/client";
@@ -84,11 +87,14 @@ import {
   OPENINGS_EVENT,
   SYNC_EVENT,
   getMistakeQueue,
+  loadCachedLichessSync,
+  loadOtbConfig,
   markMistakeSolved,
   resetSolvedMistakes,
   saveDeviationEvalVerdict,
   type MistakePuzzleItem,
 } from "@/lib/training/hub";
+import { resolvePlayerEstimatedRating } from "@/lib/training/learnGating";
 
 type MistakeSourceFilter = "all" | "online" | "study";
 type QueueTab = "due" | "all" | "solved";
@@ -151,7 +157,8 @@ function MistakeQueueContent() {
   const [interaction, setInteraction] = useState<{
     itemId: string;
     boardFen: string;
-    status: "prompt" | "miss" | "solved";
+    status: "prompt" | "in_progress" | "miss" | "solved";
+    plyIndex?: number;
     solutionLastMove?: [Key, Key];
   } | null>(null);
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
@@ -175,7 +182,9 @@ function MistakeQueueContent() {
     finalSan: string;
     blunderPrevented: boolean;
   } | null>(null);
-  const endurancePuzzles = useMemo(() => buildEndurancePuzzles(), []);
+  const [enduranceTransferBank, setEnduranceTransferBank] = useState<
+    LichessPuzzleEntry[]
+  >([]);
   const [enduranceIdx, setEnduranceIdx] = useState(0);
   const [endurancePlyIdx, setEndurancePlyIdx] = useState(0);
   const [enduranceSecondsLeft, setEnduranceSecondsLeft] = useState(
@@ -379,6 +388,7 @@ function MistakeQueueContent() {
         itemId: item.id,
         boardFen: best ? best.afterFen : item.fen,
         status: "solved",
+        plyIndex: 0,
         solutionLastMove: best ? [best.from, best.to] : undefined,
       });
     } else {
@@ -386,6 +396,7 @@ function MistakeQueueContent() {
         itemId: item.id,
         boardFen: item.fen,
         status: "prompt",
+        plyIndex: 0,
         solutionLastMove: undefined,
       });
     }
@@ -632,45 +643,37 @@ function MistakeQueueContent() {
   const activeMotifTargetElo = motifRamp?.targetElo ?? 1500;
   const activeMotifTargetPlies = motifRamp?.targetPlies ?? 2;
 
-  useEffect(() => {
-    if (!isClient || !isOnline || !activeMotifKey) return;
-    if (activeMotifKey in lichessMotifPuzzles) return;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL;
-    if (!apiBase) return;
-    let cancelled = false;
-    const url = `${apiBase.replace(/\/$/, "")}/api/v1/puzzles/motif?motif=${encodeURIComponent(
-      activeMotifKey,
-    )}&rating=${activeMotifTargetElo}&min_plies=${Math.max(1, activeMotifTargetPlies - 1)}&limit=6`;
+  const playerEstimatedRating = useMemo(() => {
+    void refreshTick;
+    if (!isClient) return 1500;
+    return resolvePlayerEstimatedRating(loadCachedLichessSync(), loadOtbConfig()) ?? 1500;
+  }, [isClient, refreshTick]);
 
-    fetch(url)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled || !data || !Array.isArray(data.puzzles)) return;
-        const mapped: LichessPuzzleEntry[] = data.puzzles.map(
-          (p: Record<string, unknown>) => ({
-            id: String(p.id ?? ""),
-            sourceGame: "Lichess Puzzle Bank",
-            sourceType: "online" as const,
-            sourceDetail: "Lichess",
-            opening: String(p.opening ?? "Lichess Puzzle"),
-            eco: "A00",
-            severity: "mistake" as const,
-            sideToMove: p.side_to_move === "black" ? "black" : "white",
-            fen: String(p.fen ?? ""),
-            playedSan: String(p.setup_san ?? "…"),
-            playedUci: String(p.setup_uci ?? ""),
-            bestSan: String(p.best_san ?? ""),
-            acceptedUci: Array.isArray(p.accepted_uci)
-              ? p.accepted_uci.map(String)
-              : [],
-            coachExplanation: `Lichess puzzle (${String(p.rating ?? activeMotifTargetElo)} Elo) — find ${String(p.best_san ?? "the best continuation")}.`,
-            evalBeforeAfter: `${String(p.rating ?? activeMotifTargetElo)} Elo`,
-            solved: false,
-            tacticalMotif: String(p.primary_motif ?? activeMotifKey),
-            rating: typeof p.rating === "number" ? p.rating : undefined,
-            plyCount: typeof p.ply_count === "number" ? p.ply_count : undefined,
-          }),
-        );
+  const endurancePuzzles = useMemo(
+    () =>
+      buildEndurancePuzzleSet({
+        personalMistakes: allItems,
+        transferBank: enduranceTransferBank,
+        targetRating: playerEstimatedRating,
+        count: 5,
+      }),
+    [allItems, enduranceTransferBank, playerEstimatedRating],
+  );
+
+  useEffect(() => {
+    if (!isClient || !activeMotifKey) return;
+    if (activeMotifKey in lichessMotifPuzzles) return;
+    let cancelled = false;
+
+    loadTransferBankPuzzles({
+      motif: activeMotifKey,
+      targetRating: activeMotifTargetElo,
+      minPlies: Math.max(1, activeMotifTargetPlies - 1),
+      limit: 6,
+      isOnline,
+    })
+      .then((mapped) => {
+        if (cancelled) return;
         setLichessMotifPuzzles((prev) => ({
           ...prev,
           [activeMotifKey]: mapped,
@@ -696,6 +699,27 @@ function MistakeQueueContent() {
     isOnline,
     lichessMotifPuzzles,
   ]);
+
+  useEffect(() => {
+    if (!isClient || labMode !== "endurance") return;
+    let cancelled = false;
+    loadTransferBankPuzzles({
+      motif: null,
+      targetRating: playerEstimatedRating,
+      minPlies: ENDURANCE_MIN_PLIES,
+      limit: 12,
+      isOnline,
+    })
+      .then((rows) => {
+        if (!cancelled) setEnduranceTransferBank(rows);
+      })
+      .catch(() => {
+        // leave empty on failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isClient, isOnline, labMode, playerEstimatedRating]);
 
   const activeRampOverride =
     current && rampDrillOverride && rampDrillOverride.anchorId === current.id
@@ -723,7 +747,7 @@ function MistakeQueueContent() {
       if (
         solvedRampKeys.includes(`${current.id}:slot:${slot.slotNumber}`) ||
         solvedRampKeys.includes(`${current.id}:${slot.item.id}`) ||
-        (slot.source !== "practice_bank" && slot.item.solved)
+        (slot.source !== "transfer_bank" && slot.item.solved)
       ) {
         set.add(slot.slotNumber);
       }
@@ -743,6 +767,11 @@ function MistakeQueueContent() {
     [activeBoardItem],
   );
 
+  const activeSolutionSequence = useMemo(
+    () => (activeBoardItem ? resolveSolutionSequence(activeBoardItem) : []),
+    [activeBoardItem],
+  );
+
   const activeClassification = useMemo(
     () => (activeBoardItem ? classifyMistakeItem(activeBoardItem) : null),
     [activeBoardItem],
@@ -758,26 +787,28 @@ function MistakeQueueContent() {
       ? interaction
       : null;
 
+  const activePlyIndex = activeInteraction?.plyIndex ?? 0;
+
   const boardFen = activeInteraction
     ? activeInteraction.boardFen
     : activeBoardItem
       ? activeBoardItem.solved &&
-        activeRampSource !== "practice_bank" &&
+        activeRampSource !== "transfer_bank" &&
         resolvedBest
         ? resolvedBest.afterFen
         : activeBoardItem.fen
       : null;
 
-  const status: "prompt" | "miss" | "solved" = activeInteraction
+  const status: "prompt" | "in_progress" | "miss" | "solved" = activeInteraction
     ? activeInteraction.status
-    : activeBoardItem?.solved && activeRampSource !== "practice_bank"
+    : activeBoardItem?.solved && activeRampSource !== "transfer_bank"
       ? "solved"
       : "prompt";
 
   const solutionLastMove: [Key, Key] | undefined = activeInteraction
     ? activeInteraction.solutionLastMove
     : activeBoardItem?.solved &&
-        activeRampSource !== "practice_bank" &&
+        activeRampSource !== "transfer_bank" &&
         resolvedBest
       ? [resolvedBest.from, resolvedBest.to]
       : undefined;
@@ -788,16 +819,27 @@ function MistakeQueueContent() {
   );
 
   const activeEndurancePuzzle =
-    endurancePuzzles[enduranceIdx % Math.max(1, endurancePuzzles.length)];
+    endurancePuzzles.length > 0
+      ? endurancePuzzles[enduranceIdx % endurancePuzzles.length]
+      : null;
 
   const enduranceCctEval = useMemo(
     () =>
-      evaluateCctSelection(
-        activeEndurancePuzzle.cct,
-        enduranceCctChecks,
-        enduranceCctCaptures,
-        enduranceThreatScanned,
-      ),
+      activeEndurancePuzzle
+        ? evaluateCctSelection(
+            activeEndurancePuzzle.cct,
+            enduranceCctChecks,
+            enduranceCctCaptures,
+            enduranceThreatScanned,
+          )
+        : {
+            unlocked: false,
+            missingChecks: 0,
+            wrongChecks: 0,
+            missingCaptures: 0,
+            wrongCaptures: 0,
+            statusMessage: "Loading Endurance puzzles…",
+          },
     [
       activeEndurancePuzzle,
       enduranceCctCaptures,
@@ -836,6 +878,7 @@ function MistakeQueueContent() {
   }, []);
 
   const enduranceBoardFen = useMemo(() => {
+    if (!activeEndurancePuzzle) return new Chess().fen();
     if (endurancePlyIdx >= activeEndurancePuzzle.steps.length) {
       return (
         activeEndurancePuzzle.steps[activeEndurancePuzzle.steps.length - 1]
@@ -849,7 +892,7 @@ function MistakeQueueContent() {
   }, [activeEndurancePuzzle, endurancePlyIdx]);
 
   const enduranceLastMove: [Key, Key] | undefined = useMemo(() => {
-    if (endurancePlyIdx <= 0) return undefined;
+    if (!activeEndurancePuzzle || endurancePlyIdx <= 0) return undefined;
     const prev = activeEndurancePuzzle.steps[endurancePlyIdx - 1];
     if (!prev || prev.uci.length < 4) return undefined;
     return [prev.uci.slice(0, 2) as Key, prev.uci.slice(2, 4) as Key];
@@ -857,19 +900,20 @@ function MistakeQueueContent() {
 
   // 90s Endurance Countdown Clock (pure updater — side-effects run in timeout effect below)
   useEffect(() => {
-    if (labMode !== "endurance" || enduranceStatus !== "running") return;
+    if (labMode !== "endurance" || enduranceStatus !== "running" || !activeEndurancePuzzle) return;
     const timer = window.setInterval(() => {
       setEnduranceSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [enduranceStatus, labMode]);
+  }, [activeEndurancePuzzle, enduranceStatus, labMode]);
 
   // Record Endurance timeout exactly once when the clock hits 0 (StrictMode-safe)
   useEffect(() => {
     if (
       labMode !== "endurance" ||
       enduranceStatus !== "running" ||
-      enduranceSecondsLeft !== 0
+      enduranceSecondsLeft !== 0 ||
+      !activeEndurancePuzzle
     ) {
       return;
     }
@@ -912,7 +956,8 @@ function MistakeQueueContent() {
     if (
       labMode !== "endurance" ||
       enduranceStatus !== "running" ||
-      !enduranceBoardUnlocked
+      !enduranceBoardUnlocked ||
+      !activeEndurancePuzzle
     ) {
       return;
     }
@@ -932,11 +977,41 @@ function MistakeQueueContent() {
     labMode,
   ]);
 
+  // Auto-play opponent's forced reply inside multi-ply Due Queue / Adaptive Ramp PVs
+  useEffect(() => {
+    if (labMode === "endurance" || !activeBoardItem || !activeInteraction) return;
+    if (activeInteraction.status !== "in_progress") return;
+    const plyIdx = activeInteraction.plyIndex ?? 0;
+    if (plyIdx % 2 !== 1) return;
+    const reply = activeSolutionSequence[plyIdx];
+    if (!reply) return;
+
+    const timer = window.setTimeout(() => {
+      const nextPly = plyIdx + 1;
+      setInteraction({
+        itemId: activeBoardItem.id,
+        boardFen: reply.afterFen,
+        status: nextPly >= activeSolutionSequence.length ? "solved" : "in_progress",
+        plyIndex: nextPly,
+        solutionLastMove: [reply.from, reply.to],
+      });
+      setSyncToken((t) => t + 1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [activeBoardItem, activeInteraction, activeSolutionSequence, labMode]);
+
   const threatLabLocked =
     labMode === "threat-lab" && threatLabStep < 6 && status !== "solved";
 
   const derived = useMemo(() => {
     if (labMode === "endurance") {
+      if (!activeEndurancePuzzle) {
+        return {
+          turnColor: "white" as Color,
+          inCheck: false,
+          dests: new Map<Key, Key[]>(),
+        };
+      }
       const chess = new Chess(enduranceBoardFen);
       const turnColor: Color = chess.turn() === "w" ? "white" : "black";
       const unlockedAndMyTurn =
@@ -958,16 +1033,19 @@ function MistakeQueueContent() {
     }
     const chess = new Chess(boardFen);
     const turnColor: Color = chess.turn() === "w" ? "white" : "black";
+    const waitingForReply =
+      status === "in_progress" && activePlyIndex % 2 === 1;
     return {
       turnColor,
       inCheck: chess.inCheck(),
       dests:
-        status === "solved" || threatLabLocked
+        status === "solved" || threatLabLocked || waitingForReply
           ? new Map<Key, Key[]>()
           : toDests(chess),
     };
   }, [
-    activeEndurancePuzzle.orientation,
+    activeEndurancePuzzle,
+    activePlyIndex,
     boardFen,
     enduranceBoardFen,
     enduranceBoardUnlocked,
@@ -984,6 +1062,7 @@ function MistakeQueueContent() {
     if (avdOverlayOn && boardVision) {
       shapes.push(...buildVisionAutoShapes(boardVision));
     }
+    const currentTarget = activeSolutionSequence[activePlyIndex] ?? resolvedBest;
     if (status === "solved") {
       if (resolvedBest) {
         shapes.push({
@@ -994,17 +1073,17 @@ function MistakeQueueContent() {
       }
       return shapes;
     }
-    if (hintStep === 1 && resolvedBest) {
+    if (hintStep === 1 && currentTarget) {
       shapes.push({
-        orig: resolvedBest.from,
+        orig: currentTarget.from,
         brush: "yellow",
       });
       return shapes;
     }
-    if (hintStep === 2 && resolvedBest) {
+    if (hintStep === 2 && currentTarget) {
       shapes.push({
-        orig: resolvedBest.from,
-        dest: resolvedBest.to,
+        orig: currentTarget.from,
+        dest: currentTarget.to,
         brush: "blue",
       });
       return shapes;
@@ -1028,7 +1107,7 @@ function MistakeQueueContent() {
     for (const sq of highlightedThreatSqs) {
       shapes.push({ orig: sq, brush: "yellow" });
     }
-    if (activeBoardItem.playedUci.length >= 4) {
+    if (status !== "in_progress" && activeBoardItem.playedUci.length >= 4) {
       shapes.push({
         orig: activeBoardItem.playedUci.slice(0, 2) as Key,
         dest: activeBoardItem.playedUci.slice(2, 4) as Key,
@@ -1038,6 +1117,8 @@ function MistakeQueueContent() {
     return shapes;
   }, [
     activeBoardItem,
+    activePlyIndex,
+    activeSolutionSequence,
     avdOverlayOn,
     boardVision,
     highlightedThreatSqs,
@@ -1067,7 +1148,7 @@ function MistakeQueueContent() {
       const slotAlreadySolved =
         solvedRampKeys.includes(`${current.id}:slot:${slot.slotNumber}`) ||
         solvedRampKeys.includes(`${current.id}:${slot.item.id}`) ||
-        (slot.source !== "practice_bank" && slot.item.solved);
+        (slot.source !== "transfer_bank" && slot.item.solved);
       if (slotAlreadySolved) {
         const best = resolveBestMove(slot.item);
         setInteraction({
@@ -1081,6 +1162,7 @@ function MistakeQueueContent() {
           itemId: slot.item.id,
           boardFen: slot.item.fen,
           status: "prompt",
+          plyIndex: 0,
           solutionLastMove: undefined,
         });
       }
@@ -1092,7 +1174,7 @@ function MistakeQueueContent() {
   const handleMove = useCallback(
     (orig: Key, dest: Key) => {
       if (labMode === "endurance") {
-        if (!enduranceBoardUnlocked || enduranceStatus !== "running") return;
+        if (!activeEndurancePuzzle || !enduranceBoardUnlocked || enduranceStatus !== "running") return;
         const expected = activeEndurancePuzzle.steps[endurancePlyIdx];
         if (!expected || expected.side !== activeEndurancePuzzle.orientation) {
           return;
@@ -1155,8 +1237,31 @@ function MistakeQueueContent() {
       }
 
       if (!current || !activeBoardItem || threatLabLocked) return;
-      const accepted = isAcceptedMistakeMove(activeBoardItem, orig, dest);
+      if (status === "in_progress" && activePlyIndex % 2 === 1) return;
+      const accepted = isAcceptedMistakeStepMove(
+        activeBoardItem,
+        activeSolutionSequence,
+        activePlyIndex,
+        orig,
+        dest,
+      );
       if (accepted) {
+        const matchesPvStep =
+          activeSolutionSequence.length > 1 &&
+          activeSolutionSequence[activePlyIndex]?.uci === accepted.uci;
+        if (matchesPvStep && activePlyIndex + 1 < activeSolutionSequence.length) {
+          setActiveId(current.id);
+          setInteraction({
+            itemId: activeBoardItem.id,
+            boardFen: accepted.afterFen,
+            status: "in_progress",
+            plyIndex: activePlyIndex + 1,
+            solutionLastMove: [accepted.from, accepted.to],
+          });
+          setHintStep(0);
+          setSyncToken((t) => t + 1);
+          return;
+        }
         if (labMode === "threat-lab" && firstInstinct) {
           const finalUci = `${orig}${dest}`;
           const finalSan = accepted.san || `${orig}${dest}`;
@@ -1188,6 +1293,7 @@ function MistakeQueueContent() {
           itemId: activeBoardItem.id,
           boardFen: accepted.afterFen,
           status: "solved",
+          plyIndex: activePlyIndex + 1,
           solutionLastMove: [accepted.from, accepted.to],
         });
         setSolvedRampKeys((prev) => {
@@ -1202,7 +1308,7 @@ function MistakeQueueContent() {
         }
         setHintStep(0);
         setSyncToken((t) => t + 1);
-        if (activeRampSource !== "practice_bank") {
+        if (activeRampSource !== "transfer_bank") {
           markMistakeSolved(activeBoardItem.id);
           setRefreshTick((t) => t + 1);
         }
@@ -1217,6 +1323,7 @@ function MistakeQueueContent() {
         itemId: activeBoardItem.id,
         boardFen: boardFen ?? activeBoardItem.fen,
         status: "miss",
+        plyIndex: activePlyIndex,
         solutionLastMove: undefined,
       });
       setSyncToken((t) => t + 1);
@@ -1224,8 +1331,10 @@ function MistakeQueueContent() {
     [
       activeBoardItem,
       activeMotifKey,
+      activePlyIndex,
       activeRampSlotNumber,
       activeRampSource,
+      activeSolutionSequence,
       boardFen,
       current,
       firstInstinct,
@@ -1237,6 +1346,7 @@ function MistakeQueueContent() {
       endurancePlyIdx,
       enduranceSecondsLeft,
       enduranceStatus,
+      status,
       threatLabLocked,
     ],
   );
@@ -1244,12 +1354,15 @@ function MistakeQueueContent() {
   const revealSolution = useCallback(() => {
     if (!current || !activeBoardItem) return;
     setActiveId(current.id);
+    const terminalMove =
+      activeSolutionSequence[activeSolutionSequence.length - 1] ?? resolvedBest;
     setInteraction({
       itemId: activeBoardItem.id,
-      boardFen: resolvedBest ? resolvedBest.afterFen : activeBoardItem.fen,
+      boardFen: terminalMove ? terminalMove.afterFen : activeBoardItem.fen,
       status: "solved",
-      solutionLastMove: resolvedBest
-        ? [resolvedBest.from, resolvedBest.to]
+      plyIndex: activeSolutionSequence.length,
+      solutionLastMove: terminalMove
+        ? [terminalMove.from, terminalMove.to]
         : undefined,
     });
     setSolvedRampKeys((prev) => {
@@ -1260,7 +1373,7 @@ function MistakeQueueContent() {
     });
     setHintStep(0);
     setSyncToken((t) => t + 1);
-    if (activeRampSource !== "practice_bank") {
+    if (activeRampSource !== "transfer_bank") {
       markMistakeSolved(activeBoardItem.id);
       setRefreshTick((t) => t + 1);
     }
@@ -1268,6 +1381,7 @@ function MistakeQueueContent() {
     activeBoardItem,
     activeRampSlotNumber,
     activeRampSource,
+    activeSolutionSequence,
     current,
     resolvedBest,
   ]);
@@ -1366,6 +1480,17 @@ function MistakeQueueContent() {
             data-testid="endurance-shell"
             className="mx-auto max-w-[1060px] space-y-3 pb-6"
           >
+            {!activeEndurancePuzzle ? (
+              <VyuhamCard className="p-6 text-center">
+                <p className="text-sm font-bold text-[#F8FAFC]">
+                  Loading Endurance 90s Set…
+                </p>
+                <p className="mt-1 text-xs text-[#94A3B8]">
+                  Prioritizing multi-ply (≥4 plies) positions from your games &amp; studies, then backfilling from the engine-verified Lichess CC0 Transfer Bank.
+                </p>
+              </VyuhamCard>
+            ) : (
+            <>
             <div
               data-testid="endurance-top-bar"
               className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#1E293B] px-3.5 py-2.5"
@@ -1569,6 +1694,8 @@ function MistakeQueueContent() {
                 />
               </div>
             </div>
+            </>
+            )}
           </div>
         ) : !current && (!isClient || (hydrating && allItems.length === 0)) ? (
           <div
@@ -1842,6 +1969,7 @@ function MistakeQueueContent() {
                           itemId: target.id,
                           boardFen: target.fen,
                           status: "prompt",
+                          plyIndex: 0,
                           solutionLastMove: undefined,
                         });
                         setHintStep(0);
@@ -1873,6 +2001,7 @@ function MistakeQueueContent() {
                           itemId: target.id,
                           boardFen: target.fen,
                           status: "prompt",
+                          plyIndex: 0,
                           solutionLastMove: undefined,
                         });
                         setHintStep(0);
@@ -1942,7 +2071,7 @@ function MistakeQueueContent() {
                         View in DNA →
                       </Link>
                     </div>
-                    {(status === "solved" || status === "miss" || hintStep > 0) && (
+                    {(status === "solved" || status === "in_progress" || status === "miss" || hintStep > 0) && (
                       <p
                         role="status"
                         aria-live="polite"
@@ -1950,22 +2079,32 @@ function MistakeQueueContent() {
                         className={`truncate rounded-lg border px-3 py-1.5 text-[11px] font-medium ${
                           status === "solved"
                             ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-200"
-                            : status === "miss"
-                              ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
-                              : "border-[#F59E0B]/40 bg-amber-950/25 text-[#FBBF24]"
+                            : status === "in_progress"
+                              ? "border-sky-500/40 bg-sky-950/30 text-sky-200"
+                              : status === "miss"
+                                ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
+                                : "border-[#F59E0B]/40 bg-amber-950/25 text-[#FBBF24]"
                         }`}
                       >
                         {status === "solved"
                           ? `✓ Solved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : item.bestSan)}`
-                          : hintStep === 1
-                            ? resolvedBest
-                              ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()}.`
-                              : `Hint 1/2: Look for a stronger move than ${formatFigurineSan(item.playedSan)}.`
-                            : hintStep === 2
-                              ? resolvedBest
-                                ? `Hint 2/2: ${resolvedBest.from} → ${resolvedBest.to} (${formatFigurineSan(resolvedBest.san)})`
-                                : `Hint 2/2: Avoid ${formatFigurineSan(item.playedSan)} and click Show Solution.`
-                              : `Not the strongest reply — avoid ${formatFigurineSan(item.playedSan)} and try again.`}
+                          : status === "in_progress"
+                            ? `Ply ${activePlyIndex}/${activeSolutionSequence.length} — ${activePlyIndex % 2 === 1 ? "opponent replying…" : "find the next forcing move!"}`
+                            : hintStep === 1
+                              ? (() => {
+                                  const tgt = activeSolutionSequence[activePlyIndex] ?? resolvedBest;
+                                  return tgt
+                                    ? `Hint 1/2: Look closely at your piece on ${tgt.from.toUpperCase()}.`
+                                    : `Hint 1/2: Look for a stronger move than ${formatFigurineSan(item.playedSan)}.`;
+                                })()
+                              : hintStep === 2
+                                ? (() => {
+                                    const tgt = activeSolutionSequence[activePlyIndex] ?? resolvedBest;
+                                    return tgt
+                                      ? `Hint 2/2: ${tgt.from} → ${tgt.to} (${formatFigurineSan(tgt.san)})`
+                                      : `Hint 2/2: Avoid ${formatFigurineSan(item.playedSan)} and click Show Solution.`;
+                                  })()
+                                : `Not the strongest reply — avoid ${formatFigurineSan(item.playedSan)} and try again.`}
                       </p>
                     )}
                   </div>
@@ -2012,15 +2151,15 @@ function MistakeQueueContent() {
                   </h2>
                   <StatusPill
                     tone={
-                      activeRampSource === "practice_bank"
+                      activeRampSource === "transfer_bank"
                         ? "slate"
                         : activeRampSource === "related"
                           ? "gold"
                           : formatSourceBadge(activeBoardItem ?? current).tone
                     }
                   >
-                    {activeRampSource === "practice_bank"
-                      ? "Practice bank"
+                    {activeRampSource === "transfer_bank"
+                      ? "Transfer Bank"
                       : activeRampSource === "related"
                         ? "Related · Your queue"
                         : formatSourceBadge(activeBoardItem ?? current).label}
@@ -2170,6 +2309,14 @@ function MistakeQueueContent() {
                       `Hint 2/2: Avoid ${formatFigurineSan((activeBoardItem ?? current).playedSan)} and click Show Solution to inspect the answer.`
                     )}
                   </p>
+                ) : status === "in_progress" ? (
+                  <p>
+                    Good move! Continuing the {activeSolutionSequence.length}-ply forcing line (ply{" "}
+                    <span className="font-mono font-bold text-[#FBBF24]">
+                      {activePlyIndex}/{activeSolutionSequence.length}
+                    </span>
+                    ) — {activePlyIndex % 2 === 1 ? "opponent replying…" : "play your next move!"}
+                  </p>
                 ) : status === "miss" ? (
                   <p>
                     Not the strongest reply — avoid the red arrow (
@@ -2274,7 +2421,7 @@ function MistakeQueueContent() {
                   key={(activeBoardItem ?? current).id}
                   item={activeBoardItem ?? current}
                   vision={boardVision}
-                  status={status}
+                  status={status === "in_progress" ? "prompt" : status}
                   step={threatLabStep}
                   onStepChange={setThreatLabStep}
                   firstInstinctUci={firstInstinct?.uci ?? null}

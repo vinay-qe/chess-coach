@@ -16,8 +16,9 @@ interface AdaptiveMotifProgressCardProps {
 const SOURCE_BADGE_CLASS: Record<NonNullable<AdaptiveMotifSlot["source"]>, string> = {
   exact: "text-[#FBBF24]",
   user_game: "text-sky-300",
+  user_study: "text-emerald-300",
   related: "text-violet-300",
-  practice_bank: "text-[#94A3B8]",
+  transfer_bank: "text-[#94A3B8]",
 };
 
 export function AdaptiveMotifProgressCard({
@@ -96,7 +97,6 @@ export function AdaptiveMotifProgressCard({
           {plan.slots.map((slot) => {
             const isActive = slot.slotNumber === activeSlotNumber;
             const isSolved = slot.available && solvedSlotNumbers.has(slot.slotNumber);
-            const isDrillSlot = slot.slotNumber > 1;
 
             const toneClass = !slot.available
               ? "cursor-not-allowed border-dashed border-[#334155]/70 bg-[#0F172A]/40 text-[#64748B]"
@@ -108,13 +108,11 @@ export function AdaptiveMotifProgressCard({
                   ? "border-[#F59E0B] bg-[#F59E0B]/15 text-[#FBBF24] ring-1 ring-[#F59E0B]/30"
                   : "border-[#334155] bg-[#0F172A]/75 text-[#CBD5E1] hover:border-[#475569] hover:text-[#F8FAFC]";
 
-            const subLabel = isDrillSlot
-              ? slot.available
-                ? slot.sourceLabel
-                : "No match"
-              : isSolved
-                ? "Solved"
-                : "Game";
+            const subLabel = slot.available
+              ? isSolved
+                ? `✓ ${slot.sourceLabel ?? "Solved"}`
+                : slot.sourceLabel
+              : "No match";
 
             return (
               <button

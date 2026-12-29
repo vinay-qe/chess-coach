@@ -28,6 +28,89 @@ export interface LoosePieceSweepDrill {
   looseSquares: Square[];
   batteryRays: BatteryRay[];
   explanation: string;
+  sourceLabel?: "Your Game" | "Your Study" | "Starter Drill";
+  sourceMeta?: string;
+  analyzerSource?: "backend" | "local";
+  openedLines?: string[];
+}
+
+export interface VisionLoosePieceInfo {
+  square: Square;
+  piece: string;
+  color: "white" | "black";
+  attackers: number;
+  defenders: number;
+  isHanging: boolean;
+  isPinned: boolean;
+}
+
+export interface VisionBatteryRayInfo {
+  fromSquare: Square;
+  toSquare: Square;
+  piece: string;
+  color: "white" | "black";
+  raySquares: Square[];
+}
+
+export interface VisionAnalysisResult {
+  fen: string;
+  turn: "white" | "black";
+  loosePieces: VisionLoosePieceInfo[];
+  batteryRays: VisionBatteryRayInfo[];
+  openedLines: string[];
+  source: "backend" | "local";
+}
+
+export interface VisionGameInput {
+  id: string;
+  opponent_name: string;
+  user_color: "white" | "black";
+  opening_name?: string | null;
+  pgn?: string | null;
+}
+
+export interface VisionStudyNodeInput {
+  id: string;
+  ply: number;
+  fen: string;
+  san?: string | null;
+  uci?: string | null;
+  children: string[];
+}
+
+export interface VisionStudyChapterInput {
+  index: number;
+  name: string;
+  orientation: "white" | "black";
+  mainline_ply_count: number;
+  root_id: string;
+  nodes: Record<string, VisionStudyNodeInput>;
+}
+
+export interface VisionStudyInput {
+  local_id: string;
+  name: string;
+  chapters: VisionStudyChapterInput[];
+}
+
+export interface VisionMistakeInput {
+  id: string;
+  title: string;
+  sourceType: "study" | "game";
+  sideToMove: "white" | "black";
+  fen: string;
+  moveNumber?: number;
+}
+
+export interface PersonalVisionCandidate {
+  id: string;
+  title: string;
+  orientation: "white" | "black";
+  fen: string;
+  lastMoveUci: string | null;
+  sourceLabel: "Your Game" | "Your Study";
+  sourceMeta: string;
+  looseCount: number;
 }
 
 export interface WhatChangedDrill {
@@ -223,6 +306,507 @@ export function computeLooseSquares(fen: string): Square[] {
   return loose;
 }
 
+const FILES_ALPHA = "abcdefgh";
+
+function squareToCoords(sq: Square): { file: number; rank: number } {
+  return { file: sq.charCodeAt(0) - 97, rank: Number(sq[1]) - 1 };
+}
+
+function coordsToSquare(file: number, rank: number): Square | null {
+  if (file < 0 || file > 7 || rank < 0 || rank > 7) return null;
+  return `${FILES_ALPHA[file]}${rank + 1}` as Square;
+}
+
+function isPiecePinnedLocal(chess: Chess, sq: Square, color: Color): boolean {
+  const board = chess.board();
+  let kingSq: Square | null = null;
+  for (let r = 0; r < 8; r += 1) {
+    for (let c = 0; c < 8; c += 1) {
+      const p = board[r][c];
+      if (p && p.type === "k" && p.color === color) {
+        kingSq = `${FILES_ALPHA[c]}${8 - r}` as Square;
+        break;
+      }
+    }
+    if (kingSq) break;
+  }
+  if (!kingSq || kingSq === sq) return false;
+
+  const piece = chess.get(sq);
+  if (!piece || piece.type === "k") return false;
+
+  const enemy: Color = color === "w" ? "b" : "w";
+  const kCoord = squareToCoords(kingSq);
+  const pCoord = squareToCoords(sq);
+  const df = pCoord.file - kCoord.file;
+  const dr = pCoord.rank - kCoord.rank;
+  const orthogonal = df === 0 || dr === 0;
+  const diagonal = Math.abs(df) === Math.abs(dr) && df !== 0;
+  if (!orthogonal && !diagonal) return false;
+
+  const stepF = df === 0 ? 0 : df > 0 ? 1 : -1;
+  const stepR = dr === 0 ? 0 : dr > 0 ? 1 : -1;
+
+  // Ensure nothing sits between king and piece
+  let f = kCoord.file + stepF;
+  let r = kCoord.rank + stepR;
+  while (f !== pCoord.file || r !== pCoord.rank) {
+    const midSq = coordsToSquare(f, r);
+    if (!midSq || chess.get(midSq)) return false;
+    f += stepF;
+    r += stepR;
+  }
+
+  // Walk past the piece to see if an enemy slider is aligned
+  f = pCoord.file + stepF;
+  r = pCoord.rank + stepR;
+  while (f >= 0 && f <= 7 && r >= 0 && r <= 7) {
+    const scanSq = coordsToSquare(f, r);
+    if (!scanSq) break;
+    const occ = chess.get(scanSq);
+    if (occ) {
+      if (occ.color !== enemy) return false;
+      if (orthogonal && (occ.type === "r" || occ.type === "q")) return true;
+      if (diagonal && (occ.type === "b" || occ.type === "q")) return true;
+      return false;
+    }
+    f += stepF;
+    r += stepR;
+  }
+  return false;
+}
+
+function buildRaySquares(sqA: Square, sqB: Square): Square[] {
+  const a = squareToCoords(sqA);
+  const b = squareToCoords(sqB);
+  const df = b.file - a.file;
+  const dr = b.rank - a.rank;
+  const stepF = df === 0 ? 0 : df > 0 ? 1 : -1;
+  const stepR = dr === 0 ? 0 : dr > 0 ? 1 : -1;
+  const out: Square[] = [];
+  let f = a.file;
+  let r = a.rank;
+  while (f >= 0 && f <= 7 && r >= 0 && r <= 7) {
+    const s = coordsToSquare(f, r);
+    if (s) out.push(s);
+    f += stepF;
+    r += stepR;
+  }
+  // Include squares in the opposite direction as well to match chess.ray()
+  f = a.file - stepF;
+  r = a.rank - stepR;
+  while (f >= 0 && f <= 7 && r >= 0 && r <= 7) {
+    const s = coordsToSquare(f, r);
+    if (s) out.unshift(s);
+    f -= stepF;
+    r -= stepR;
+  }
+  return out;
+}
+
+function isObstructedBetween(chess: Chess, sqA: Square, sqB: Square): boolean {
+  const a = squareToCoords(sqA);
+  const b = squareToCoords(sqB);
+  const df = b.file - a.file;
+  const dr = b.rank - a.rank;
+  const stepF = df === 0 ? 0 : df > 0 ? 1 : -1;
+  const stepR = dr === 0 ? 0 : dr > 0 ? 1 : -1;
+  let f = a.file + stepF;
+  let r = a.rank + stepR;
+  while (f !== b.file || r !== b.rank) {
+    const midSq = coordsToSquare(f, r);
+    if (!midSq || chess.get(midSq)) return true;
+    f += stepF;
+    r += stepR;
+  }
+  return false;
+}
+
+function pieceDisplaySymbol(type: PieceSymbol, color: Color): string {
+  return color === "w" ? type.toUpperCase() : type;
+}
+
+/** Local chess.js mirror of backend POST /api/v1/vision/analyze. */
+export function analyzeVisionPositionLocal(
+  fen: string,
+  lastMoveUci?: string | null,
+): VisionAnalysisResult {
+  const chess = new Chess(fen);
+  const board = chess.board();
+  const loosePieces: VisionLoosePieceInfo[] = [];
+  const batteryRays: VisionBatteryRayInfo[] = [];
+  const sliders: Array<{ sq: Square; type: PieceSymbol; color: Color; idx: number }> = [];
+
+  for (let r = 0; r < 8; r += 1) {
+    for (let c = 0; c < 8; c += 1) {
+      const piece = board[r][c];
+      if (!piece || piece.type === "k") continue;
+      const sq = `${FILES_ALPHA[c]}${8 - r}` as Square;
+      const enemy: Color = piece.color === "w" ? "b" : "w";
+      const attackers = chess.attackers(sq, enemy).length;
+      const defenders = chess.attackers(sq, piece.color).length;
+
+      if (piece.type !== "p" && (defenders === 0 || attackers > defenders)) {
+        loosePieces.push({
+          square: sq,
+          piece: pieceDisplaySymbol(piece.type, piece.color),
+          color: piece.color === "w" ? "white" : "black",
+          attackers,
+          defenders,
+          isHanging: attackers > 0 && (defenders === 0 || attackers > defenders),
+          isPinned: isPiecePinnedLocal(chess, sq, piece.color),
+        });
+      }
+
+      if (piece.type === "q" || piece.type === "r" || piece.type === "b") {
+        sliders.push({
+          sq,
+          type: piece.type,
+          color: piece.color,
+          idx: (7 - r) * 8 + c,
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < sliders.length; i += 1) {
+    for (let j = i + 1; j < sliders.length; j += 1) {
+      const a = sliders[i];
+      const b = sliders[j];
+      if (a.color !== b.color) continue;
+      const ac = squareToCoords(a.sq);
+      const bc = squareToCoords(b.sq);
+      const df = bc.file - ac.file;
+      const dr = bc.rank - ac.rank;
+      const orthogonal = df === 0 || dr === 0;
+      const diagonal = Math.abs(df) === Math.abs(dr) && df !== 0;
+      if (!orthogonal && !diagonal) continue;
+      const compat =
+        (orthogonal && (a.type === "r" || a.type === "q") && (b.type === "r" || b.type === "q")) ||
+        (diagonal && (a.type === "b" || a.type === "q") && (b.type === "b" || b.type === "q"));
+      if (!compat) continue;
+      if (isObstructedBetween(chess, a.sq, b.sq)) continue;
+      batteryRays.push({
+        fromSquare: a.sq,
+        toSquare: b.sq,
+        piece: `${pieceDisplaySymbol(a.type, a.color)}+${pieceDisplaySymbol(b.type, b.color)}`,
+        color: a.color === "w" ? "white" : "black",
+        raySquares: buildRaySquares(a.sq, b.sq),
+      });
+    }
+  }
+
+  const openedLines: string[] = [];
+  if (lastMoveUci && lastMoveUci.trim().length >= 4) {
+    const clean = lastMoveUci.trim().toLowerCase();
+    const fromSq = clean.slice(0, 2);
+    const toSq = clean.slice(2, 4);
+    if (/^[a-h][1-8]$/.test(fromSq) && /^[a-h][1-8]$/.test(toSq)) {
+      openedLines.push(`Vacated ${fromSq} (file ${fromSq[0]}, rank ${fromSq[1]})`);
+      openedLines.push(`New piece presence on ${toSq}`);
+      if (chess.inCheck()) {
+        openedLines.push("Move delivered check — inspect escape and blocking squares");
+      }
+    }
+  }
+
+  return {
+    fen: chess.fen(),
+    turn: chess.turn() === "w" ? "white" : "black",
+    loosePieces,
+    batteryRays,
+    openedLines,
+    source: "local",
+  };
+}
+
+/** Call backend POST /api/v1/vision/analyze with transparent local chess.js fallback. */
+export async function analyzeVisionPosition(
+  fen: string,
+  lastMoveUci?: string | null,
+): Promise<VisionAnalysisResult> {
+  const apiBase =
+    typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_API_URL ?? "" : "";
+  if (apiBase && typeof fetch === "function") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    try {
+      const resp = await fetch(
+        `${apiBase.replace(/\/$/, "")}/api/v1/vision/analyze`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fen,
+            last_move_uci: lastMoveUci ?? null,
+          }),
+          signal: controller.signal,
+        },
+      );
+      clearTimeout(timer);
+      if (resp.ok) {
+        const json = (await resp.json()) as {
+          fen?: string;
+          turn?: "white" | "black";
+          loose_pieces?: Array<{
+            square: string;
+            piece: string;
+            color: "white" | "black";
+            attackers: number;
+            defenders: number;
+            is_hanging: boolean;
+            is_pinned: boolean;
+          }>;
+          battery_rays?: Array<{
+            from_square: string;
+            to_square: string;
+            piece: string;
+            color: "white" | "black";
+            ray_squares: string[];
+          }>;
+          opened_lines?: string[];
+        };
+        if (json.fen && Array.isArray(json.loose_pieces) && Array.isArray(json.battery_rays)) {
+          return {
+            fen: json.fen,
+            turn: json.turn === "black" ? "black" : "white",
+            loosePieces: json.loose_pieces.map((p) => ({
+              square: p.square as Square,
+              piece: p.piece,
+              color: p.color,
+              attackers: p.attackers,
+              defenders: p.defenders,
+              isHanging: p.is_hanging,
+              isPinned: p.is_pinned,
+            })),
+            batteryRays: json.battery_rays.map((r) => ({
+              fromSquare: r.from_square as Square,
+              toSquare: r.to_square as Square,
+              piece: r.piece,
+              color: r.color,
+              raySquares: r.ray_squares as Square[],
+            })),
+            openedLines: Array.isArray(json.opened_lines) ? json.opened_lines : [],
+            source: "backend",
+          };
+        }
+      }
+    } catch {
+      clearTimeout(timer);
+      // Fallback transparently to local chess.js bitboard analyzer
+    }
+  }
+  return analyzeVisionPositionLocal(fen, lastMoveUci);
+}
+
+/** Extract deduplicated middlegame/tactical sweep candidates from the player's own games and studies. */
+export function extractPersonalVisionCandidates(params: {
+  syncedGames?: VisionGameInput[];
+  studies?: VisionStudyInput[];
+  mistakes?: VisionMistakeInput[];
+  maxItems?: number;
+}): PersonalVisionCandidate[] {
+  const maxItems = params.maxItems ?? 8;
+  const seenFens = new Set<string>();
+  const collected: PersonalVisionCandidate[] = [];
+
+  const tryPush = (candidate: Omit<PersonalVisionCandidate, "looseCount">): boolean => {
+    const key = candidate.fen.split(" ").slice(0, 2).join(" ");
+    if (seenFens.has(key)) return false;
+    try {
+      const chess = new Chess(candidate.fen);
+      if (chess.isGameOver()) return false;
+      const looseCount = computeLooseSquares(candidate.fen).length;
+      if (looseCount < 1 || looseCount > 6) return false;
+      seenFens.add(key);
+      collected.push({ ...candidate, looseCount });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  for (const m of params.mistakes ?? []) {
+    tryPush({
+      id: `vision-mistake-${m.id}`,
+      title: m.title || "Personal Mistake Scan",
+      orientation: m.sideToMove,
+      fen: m.fen,
+      lastMoveUci: null,
+      sourceLabel: m.sourceType === "study" ? "Your Study" : "Your Game",
+      sourceMeta: m.moveNumber ? `Move ${m.moveNumber} · from mistake queue` : "From mistake queue",
+    });
+  }
+
+  for (const game of params.syncedGames ?? []) {
+    if (!game.pgn || !game.pgn.trim()) continue;
+    try {
+      const full = new Chess();
+      full.loadPgn(game.pgn);
+      const history = full.history({ verbose: true });
+      if (history.length < 14) continue;
+      const replay = new Chess();
+      const maxPly = Math.min(48, history.length - 2);
+      let taken = 0;
+      for (let i = 0; i < history.length && i <= maxPly; i += 1) {
+        const mv = history[i];
+        replay.move(mv);
+        const ply = i + 1;
+        if (ply >= 12 && (ply - 12) % 4 === 0 && taken < 2) {
+          const moveNum = Math.ceil(ply / 2);
+          const opening = game.opening_name ? `${game.opening_name} · ` : "";
+          const added = tryPush({
+            id: `vision-game-${game.id}-p${ply}`,
+            title: `vs ${game.opponent_name || "Opponent"} (Move ${moveNum})`,
+            orientation: game.user_color === "black" ? "black" : "white",
+            fen: replay.fen(),
+            lastMoveUci: `${mv.from}${mv.to}`,
+            sourceLabel: "Your Game",
+            sourceMeta: `${opening}Move ${moveNum} (${mv.san})`,
+          });
+          if (added) taken += 1;
+        }
+      }
+    } catch {
+      // Skip malformed PGN
+    }
+  }
+
+  for (const study of params.studies ?? []) {
+    for (const chapter of study.chapters ?? []) {
+      if ((chapter.mainline_ply_count ?? 0) < 6) continue;
+      let cursor = chapter.nodes?.[chapter.root_id];
+      let taken = 0;
+      let guard = 0;
+      while (cursor && cursor.children && cursor.children.length > 0 && guard < 120) {
+        guard += 1;
+        const nextId: string = cursor.children[0];
+        const nextNode = chapter.nodes?.[nextId];
+        if (!nextNode) break;
+        if (nextNode.ply >= 8 && (nextNode.ply - 8) % 4 === 0 && taken < 2) {
+          const moveNum = Math.ceil(nextNode.ply / 2);
+          const moveLabel = nextNode.san ? ` (${nextNode.san})` : "";
+          const added = tryPush({
+            id: `vision-study-${study.local_id}-c${chapter.index}-p${nextNode.ply}`,
+            title: chapter.name || study.name,
+            orientation: chapter.orientation === "black" ? "black" : "white",
+            fen: nextNode.fen,
+            lastMoveUci: nextNode.uci ?? null,
+            sourceLabel: "Your Study",
+            sourceMeta: `${study.name} · Move ${moveNum}${moveLabel}`,
+          });
+          if (added) taken += 1;
+        }
+        cursor = nextNode;
+      }
+    }
+  }
+
+  // Prefer sweet-spot 2–4 loose pieces, balancing Your Game and Your Study entries
+  const score = (c: PersonalVisionCandidate) => {
+    if (c.looseCount >= 2 && c.looseCount <= 4) return 3;
+    if (c.looseCount === 5) return 2;
+    return 1;
+  };
+  const games = collected
+    .filter((c) => c.sourceLabel === "Your Game")
+    .sort((a, b) => score(b) - score(a));
+  const studies = collected
+    .filter((c) => c.sourceLabel === "Your Study")
+    .sort((a, b) => score(b) - score(a));
+
+  const balanced: PersonalVisionCandidate[] = [];
+  let gi = 0;
+  let si = 0;
+  while (balanced.length < maxItems && (gi < games.length || si < studies.length)) {
+    if (gi < games.length) {
+      balanced.push(games[gi]);
+      gi += 1;
+    }
+    if (balanced.length < maxItems && si < studies.length) {
+      balanced.push(studies[si]);
+      si += 1;
+    }
+  }
+  return balanced;
+}
+
+/** Enrich personal vision candidates via POST /api/v1/vision/analyze (with local fallback). */
+export async function buildPersonalLoosePieceDrills(
+  candidates: PersonalVisionCandidate[],
+  analyzeFn: (fen: string, lastMoveUci?: string | null) => Promise<VisionAnalysisResult> = analyzeVisionPosition,
+): Promise<LoosePieceSweepDrill[]> {
+  if (candidates.length === 0) return [];
+  const analyzed = await Promise.all(
+    candidates.map(async (candidate) => ({
+      candidate,
+      analysis: await analyzeFn(candidate.fen, candidate.lastMoveUci),
+    })),
+  );
+
+  const drills: LoosePieceSweepDrill[] = [];
+  for (const { candidate, analysis } of analyzed) {
+    if (analysis.loosePieces.length === 0) continue;
+    const rays: BatteryRay[] = analysis.batteryRays.slice(0, 3).map((r) => ({
+      orig: r.fromSquare,
+      dest: r.toSquare,
+      brush: r.color === candidate.orientation ? "green" : "red",
+      label: `${r.color === "white" ? "White" : "Black"} ${r.piece} battery (${r.fromSquare}→${r.toSquare})`,
+    }));
+
+    // If no sliding battery exists in this real position, highlight up to 2 live attacker rays hitting loose pieces
+    if (rays.length === 0) {
+      try {
+        const chess = new Chess(analysis.fen);
+        for (const lp of analysis.loosePieces) {
+          if (rays.length >= 2) break;
+          const pieceColor: Color = lp.color === "white" ? "w" : "b";
+          const enemy: Color = pieceColor === "w" ? "b" : "w";
+          const attackers = chess.attackers(lp.square, enemy);
+          if (attackers.length > 0) {
+            const orig = attackers[0] as Square;
+            rays.push({
+              orig,
+              dest: lp.square,
+              brush: enemy === (candidate.orientation === "white" ? "w" : "b") ? "green" : "red",
+              label: `Pressure ray: ${orig} attacks loose ${lp.square}`,
+            });
+          }
+        }
+      } catch {
+        // Leave rays empty if chess.js parse fails
+      }
+    }
+
+    const hangingCount = analysis.loosePieces.filter((p) => p.isHanging).length;
+    const pinnedCount = analysis.loosePieces.filter((p) => p.isPinned).length;
+    const details: string[] = [];
+    if (hangingCount > 0) {
+      details.push(`${hangingCount} attacked`);
+    }
+    if (pinnedCount > 0) {
+      details.push(`${pinnedCount} pinned`);
+    }
+    const detailSuffix = details.length > 0 ? ` (${details.join(", ")})` : "";
+
+    drills.push({
+      id: candidate.id,
+      title: candidate.title,
+      orientation: candidate.orientation,
+      fen: analysis.fen,
+      prompt: `From ${candidate.sourceLabel.toLowerCase()}: click every undefended or overloaded non-pawn piece.`,
+      looseSquares: analysis.loosePieces.map((p) => p.square),
+      batteryRays: rays,
+      explanation: `${analysis.loosePieces.length} loose piece${analysis.loosePieces.length === 1 ? "" : "s"} detected${detailSuffix}${analysis.batteryRays.length > 0 ? ` alongside ${analysis.batteryRays.length} aligned batter${analysis.batteryRays.length === 1 ? "y" : "ies"}` : ""}.`,
+      sourceLabel: candidate.sourceLabel,
+      sourceMeta: candidate.sourceMeta,
+      analyzerSource: analysis.source,
+      openedLines: analysis.openedLines,
+    });
+  }
+  return drills;
+}
+
 let cachedSweeps: LoosePieceSweepDrill[] | null = null;
 
 export function buildLoosePieceSweepDrills(): LoosePieceSweepDrill[] {
@@ -299,6 +883,8 @@ export function buildLoosePieceSweepDrills(): LoosePieceSweepDrill[] {
         { orig: "c4", dest: "f7", brush: "red", label: "a2-g8 diagonal targeting f7" },
       ],
       explanation: "Scanning every piece with 0 defenders immediately reveals tactical targets on open files.",
+      sourceLabel: "Starter Drill",
+      analyzerSource: "local",
     },
     {
       id: "sweep-a-file-battery",
@@ -311,6 +897,8 @@ export function buildLoosePieceSweepDrills(): LoosePieceSweepDrill[] {
         { orig: "a1", dest: "a7", brush: "green", label: "Doubled rook battery targeting a7" },
       ],
       explanation: "Doubled rooks on an open file amplify threats against any undefended bishop or pawn at the top of the ray.",
+      sourceLabel: "Starter Drill",
+      analyzerSource: "local",
     },
     {
       id: "sweep-diagonal-targets",
@@ -324,6 +912,8 @@ export function buildLoosePieceSweepDrills(): LoosePieceSweepDrill[] {
         { orig: "c4", dest: "f7", brush: "yellow", label: "Bishop battery on f7" },
       ],
       explanation: "Counting attackers vs. defenders exposes undefended pieces before you commit to a tactic.",
+      sourceLabel: "Starter Drill",
+      analyzerSource: "local",
     },
   ];
 
@@ -371,18 +961,18 @@ export function buildWhatChangedDrills(): WhatChangedDrill[] {
     },
     {
       id: "wc-b6-hanging",
-      title: "Loose Bishop on c5",
+      title: "Undefended g7 Pawn & h8 Rook",
       orientation: "white",
       prevFen: w2.prevFen,
       afterFen: w2.afterFen,
       lastMove: w2.lastMove,
       lastMoveSan: w2.lastMoveSan,
-      prompt: "Black just played 6...b6. What tactical question should your CCT check flag?",
+      prompt: "Black just played 6...b6 to defend the c5 bishop. What tactical flaw did 6...b6 leave behind?",
       options: [
         {
           id: "a",
-          label: "Is Black's g7 pawn hanging right now if I trade or capture on c5?",
-          feedback: "Yes! Notice Bxg7? Or Bxc5 bxc5 hits the weak structure—checking the undefended c5 bishop is top priority.",
+          label: "Black left the g7 pawn undefended—7. Bxg7! immediately skewers and wins the corner rook on h8.",
+          feedback: "Exact! 6...b6 defended c5, but overlooked 7. Bxg7!, winning the h8 rook along the long diagonal (+4.0).",
         },
         {
           id: "b",
@@ -396,7 +986,7 @@ export function buildWhatChangedDrills(): WhatChangedDrill[] {
         },
       ],
       correctOptionId: "a",
-      explanation: "After ...b6, inspect the newly opened a8-h1 diagonal AND whether c5 is overloaded against g7/h8.",
+      explanation: "Always scan every target along a bishop's diagonal after a pawn move: 6...b6 guards c5, yet leaves g7 and the h8 rook defenseless against 7. Bxg7!.",
     },
     {
       id: "wc-nxd5-pin",
