@@ -96,6 +96,33 @@ def get_coordinate_sprint(
     return CoordinateSprintResponse(count=len(targets), seed=seed, targets=targets)
 
 
+def _is_untouched_corner_rook(
+    board: chess.Board,
+    sq: chess.Square,
+    piece: chess.Piece,
+    atk_count: int,
+) -> bool:
+    if piece.piece_type != chess.ROOK or atk_count > 0:
+        return False
+    meta_map = {
+        chess.A1: (chess.WHITE, chess.A2, board.has_queenside_castling_rights(chess.WHITE), chess.B1),
+        chess.H1: (chess.WHITE, chess.H2, board.has_kingside_castling_rights(chess.WHITE), chess.G1),
+        chess.A8: (chess.BLACK, chess.A7, board.has_queenside_castling_rights(chess.BLACK), chess.B8),
+        chess.H8: (chess.BLACK, chess.H7, board.has_kingside_castling_rights(chess.BLACK), chess.G8),
+    }
+    meta = meta_map.get(sq)
+    if not meta or meta[0] != piece.color:
+        return False
+    _, pawn_sq, has_castle, adj_sq = meta
+    pawn = board.piece_at(pawn_sq)
+    if not pawn or pawn.piece_type != chess.PAWN or pawn.color != piece.color:
+        return False
+    if has_castle:
+        return True
+    adj = board.piece_at(adj_sq)
+    return bool(adj and adj.color == piece.color)
+
+
 @router.post("/analyze", response_model=VisionAnalyzeResponse)
 def analyze_vision(req: VisionAnalyzeRequest) -> VisionAnalyzeResponse:
     """Analyze loose pieces, battery rays, and opened lines using python-chess bitboards."""
@@ -117,7 +144,11 @@ def analyze_vision(req: VisionAnalyzeRequest) -> VisionAnalyzeResponse:
         def_count = len(board.attackers(piece.color, sq))
         is_pinned = board.is_pinned(piece.color, sq)
 
-        if piece.piece_type != chess.PAWN and (def_count == 0 or atk_count > def_count):
+        if (
+            piece.piece_type != chess.PAWN
+            and not _is_untouched_corner_rook(board, sq, piece, atk_count)
+            and (def_count == 0 or atk_count > def_count)
+        ):
             loose_pieces.append(
                 LoosePieceInfo(
                     square=chess.square_name(sq),

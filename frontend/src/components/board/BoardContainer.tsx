@@ -33,9 +33,9 @@ export function BoardContainer({
 }: BoardContainerProps) {
   const fitClass =
     fitBreakpoint === "lg"
-      ? "lg:max-w-[min(100%,100cqh,calc(100dvh-var(--board-chrome,14rem)))]"
+      ? "lg:max-w-[min(100%,calc(100cqh-1rem),calc(100dvh-var(--board-chrome,14rem)))]"
       : fitBreakpoint === "xl"
-        ? "xl:max-w-[min(100%,100cqh,calc(100dvh-var(--board-chrome,14rem)))]"
+        ? "xl:max-w-[min(100%,calc(100cqh-1rem),calc(100dvh-var(--board-chrome,14rem)))]"
         : "";
 
   return (

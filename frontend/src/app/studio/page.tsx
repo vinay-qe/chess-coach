@@ -19,7 +19,15 @@ import { useIsClient } from "@/lib/clientHydration";
 import { BoardStage } from "@/components/board/BoardContainer";
 import { ChessgroundBoard } from "@/components/board/ChessgroundBoard";
 import { useBoardTheme } from "@/lib/chess/boardTheme";
-import { computeMoveAccuracy } from "@/lib/chess/gameAccuracy";
+import {
+  buildCanonicalGameKey,
+  computeMoveAccuracy,
+  loadPersistedGameAnalysis,
+  resolveStudioAnalysisView,
+  savePersistedGameAnalysis,
+  type PersistedGameAnalysis,
+  type StudioAnalysisStatus,
+} from "@/lib/chess/gameAccuracy";
 import { BoardDock } from "@/components/board/BoardDock";
 import {
   EvalBar,
@@ -1548,8 +1556,49 @@ function StudioContent({
     done: number;
     total: number;
   } | null>(null);
+  const [analysisByKey, setAnalysisByKey] = useState<
+    Record<
+      string,
+      {
+        status: StudioAnalysisStatus;
+        isCached: boolean;
+        record: PersistedGameAnalysis | null;
+      }
+    >
+  >({});
   const batchAbortRef = useRef(false);
   const engineRef = useRef<StockfishWorkerEngine | null>(null);
+
+  const canonicalGameKey = useMemo(
+    () =>
+      buildCanonicalGameKey({
+        gameId: gameParam,
+        studyId: studyParam,
+        chapterIndex: chapterParam,
+        startFen: timeline[0]?.fen ?? DEFAULT_POSITION,
+        movesSan: timeline
+          .slice(1)
+          .map((snap) => snap.san ?? "")
+          .filter(Boolean),
+      }),
+    [chapterParam, gameParam, studyParam, timeline],
+  );
+
+  const activeGameAnalysis = useMemo<{
+    status: StudioAnalysisStatus;
+    isCached: boolean;
+    record: PersistedGameAnalysis | null;
+  }>(() => {
+    const inMemory = analysisByKey[canonicalGameKey];
+    if (inMemory) return inMemory;
+    if (isClient && timeline.length > 1) {
+      const persisted = loadPersistedGameAnalysis(canonicalGameKey);
+      if (persisted && persisted.plyCount === timeline.length - 1) {
+        return { status: "analyzed", isCached: true, record: persisted };
+      }
+    }
+    return { status: "unanalyzed", isCached: false, record: null };
+  }, [analysisByKey, canonicalGameKey, isClient, timeline.length]);
 
   useEffect(() => {
     return () => {
@@ -1561,35 +1610,79 @@ function StudioContent({
 
   async function runFullGameAnalysis() {
     if (timeline.length <= 1) return;
+    const targetKey = canonicalGameKey;
+    const targetTimeline = timeline;
     if (batchProgress) {
       batchAbortRef.current = true;
       setBatchProgress(null);
+      const persisted = loadPersistedGameAnalysis(targetKey);
+      setAnalysisByKey((prev) => ({
+        ...prev,
+        [targetKey]:
+          persisted && persisted.plyCount === targetTimeline.length - 1
+            ? { status: "analyzed", isCached: true, record: persisted }
+            : { status: "unanalyzed", isCached: false, record: null },
+      }));
       return;
     }
     batchAbortRef.current = false;
     setEngineEnabled(true);
     setSfError(null);
+    setAnalysisByKey((prev) => ({
+      ...prev,
+      [targetKey]: { status: "analyzing", isCached: false, record: null },
+    }));
     if (!engineRef.current) {
       engineRef.current = new StockfishWorkerEngine({
         topLines: 3,
         onError: (msg) => setSfError(msg),
       });
     }
-    const total = timeline.length;
+    const total = targetTimeline.length;
+    const evalsByFen: Record<string, EvalScore> = {};
+    const bestMoveByFen: Record<string, string> = {};
     setBatchProgress({ done: 0, total });
     for (let i = 0; i < total; i++) {
       if (batchAbortRef.current) break;
-      const fen = timeline[i].fen;
-      const cached = stockfishEvalCache.get(fen);
-      if (!cached || cached.depth < 12) {
-        const res = await engineRef.current.evaluateOnce(fen, 12);
+      const fen = targetTimeline[i].fen;
+      let res = stockfishEvalCache.get(fen);
+      if (!res || res.depth < 12) {
+        res = await engineRef.current.evaluateOnce(fen, 12);
         if (batchAbortRef.current) break;
         stockfishEvalCache.set(fen, res);
-        setSfEvalMap((prev) => ({ ...prev, [fen]: res }));
+        setSfEvalMap((prev) => ({ ...prev, [fen]: res! }));
+      }
+      evalsByFen[fen] = res.score;
+      if (res.bestMoveUci) {
+        bestMoveByFen[fen] = res.bestMoveUci;
       }
       setBatchProgress({ done: i + 1, total });
     }
+    const wasAborted = batchAbortRef.current;
     setBatchProgress(null);
+    if (wasAborted) {
+      const persisted = loadPersistedGameAnalysis(targetKey);
+      setAnalysisByKey((prev) => ({
+        ...prev,
+        [targetKey]:
+          persisted && persisted.plyCount === targetTimeline.length - 1
+            ? { status: "analyzed", isCached: true, record: persisted }
+            : { status: "unanalyzed", isCached: false, record: null },
+      }));
+      return;
+    }
+    const record: PersistedGameAnalysis = {
+      gameKey: targetKey,
+      analyzedAt: new Date().toISOString(),
+      plyCount: targetTimeline.length - 1,
+      evalsByFen,
+      bestMoveByFen,
+    };
+    savePersistedGameAnalysis(record);
+    setAnalysisByKey((prev) => ({
+      ...prev,
+      [targetKey]: { status: "analyzed", isCached: false, record },
+    }));
   }
 
   useEffect(() => {
@@ -2246,39 +2339,57 @@ function StudioContent({
   }
 
   const enrichedTimeline = useMemo(() => {
+    const isAnalyzed =
+      activeGameAnalysis.status === "analyzed" &&
+      activeGameAnalysis.record !== null;
+    if (!isAnalyzed) {
+      return timeline.map((snap) => ({
+        ...snap,
+        evalScore: undefined,
+        quality: undefined,
+        cpLoss: undefined,
+      }));
+    }
+    const record = activeGameAnalysis.record!;
     const startTurnIsBlack = (timeline[0]?.fen.split(" ")[1] ?? "w") === "b";
     return timeline.map((snap, idx) => {
-      const liveEval =
+      const savedEval =
+        record.evalsByFen[snap.fen] ??
         sfEvalMap[snap.fen]?.score ??
         stockfishEvalCache.get(snap.fen)?.score ??
         snap.evalScore;
-      if (idx === 0) return { ...snap, evalScore: liveEval };
+      if (idx === 0) return { ...snap, evalScore: savedEval };
       const prev = timeline[idx - 1];
-      const prevSf = sfEvalMap[prev.fen] ?? stockfishEvalCache.get(prev.fen);
-      const prevEval = prevSf?.score ?? prev.evalScore;
+      const prevEval =
+        record.evalsByFen[prev.fen] ??
+        sfEvalMap[prev.fen]?.score ??
+        stockfishEvalCache.get(prev.fen)?.score ??
+        prev.evalScore;
+      const prevBestUci =
+        record.bestMoveByFen?.[prev.fen] ??
+        sfEvalMap[prev.fen]?.bestMoveUci ??
+        stockfishEvalCache.get(prev.fen)?.bestMoveUci;
       const isWhite = startTurnIsBlack ? idx % 2 === 0 : idx % 2 === 1;
       const playedUci =
         snap.from && snap.to ? `${snap.from}${snap.to}` : undefined;
       const bestMoveMatched = Boolean(
-        playedUci &&
-          prevSf?.bestMoveUci &&
-          prevSf.bestMoveUci.startsWith(playedUci),
+        playedUci && prevBestUci && prevBestUci.startsWith(playedUci),
       );
       const classified = classifyMoveFromCommentsAndEval(
         prevEval,
-        liveEval,
+        savedEval,
         isWhite,
         snap.comment,
         bestMoveMatched,
       );
       return {
         ...snap,
-        evalScore: liveEval,
+        evalScore: savedEval,
         quality: classified.quality ?? snap.quality,
         cpLoss: classified.cpLoss ?? snap.cpLoss,
       };
     });
-  }, [timeline, sfEvalMap]);
+  }, [activeGameAnalysis.record, activeGameAnalysis.status, timeline, sfEvalMap]);
 
   const movePairs = useMemo(() => {
     const pairs: {
@@ -2385,6 +2496,39 @@ function StudioContent({
       hasEvals: stats.white.accCount + stats.black.accCount > 0,
     };
   }, [enrichedTimeline]);
+
+  const analysisView = useMemo(
+    () =>
+      resolveStudioAnalysisView({
+        status: activeGameAnalysis.status,
+        isCached: activeGameAnalysis.isCached,
+        progress: batchProgress,
+        summary: {
+          whiteAcc: gameSummary.whiteAcc,
+          blackAcc: gameSummary.blackAcc,
+          white: {
+            acc: gameSummary.whiteAcc,
+            accCount: gameSummary.white.accCount,
+            totalMoves: gameSummary.white.totalMoves,
+            blunders: gameSummary.white.blunders,
+            mistakes: gameSummary.white.mistakes,
+            inaccuracies: gameSummary.white.inaccuracies,
+            brilliants: gameSummary.white.brilliants,
+          },
+          black: {
+            acc: gameSummary.blackAcc,
+            accCount: gameSummary.black.accCount,
+            totalMoves: gameSummary.black.totalMoves,
+            blunders: gameSummary.black.blunders,
+            mistakes: gameSummary.black.mistakes,
+            inaccuracies: gameSummary.black.inaccuracies,
+            brilliants: gameSummary.black.brilliants,
+          },
+          errorPlies: gameSummary.errorPlies,
+        },
+      }),
+    [activeGameAnalysis.isCached, activeGameAnalysis.status, batchProgress, gameSummary],
+  );
 
   const lastMove: [Key, Key] | undefined =
     currentSnap.from && currentSnap.to
@@ -3787,115 +3931,181 @@ function StudioContent({
                   </div>
                 ) : (
                   <>
-                    {/* Accuracy & Blunder/Mistake Summary */}
-                    {gameSummary.hasEvals || gameSummary.errorPlies.length > 0 ? (
-                      <div className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-2.5 text-xs">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <div className="flex items-baseline justify-between gap-1">
-                              <span className="truncate font-semibold text-[#E2E8F0]">
-                                ♔ {meta.white}
-                              </span>
-                              <span
-                                title={
-                                  gameSummary.whiteAcc !== null
-                                    ? `${meta.white} accuracy: ${gameSummary.whiteAcc}% (${gameSummary.white.accCount}/${gameSummary.white.totalMoves} evaluated moves)`
-                                    : `${meta.white}: run Analyze Game for move accuracy`
-                                }
-                                className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
-                              >
-                                {gameSummary.whiteAcc !== null
-                                  ? `${gameSummary.whiteAcc}%`
-                                  : "—"}
-                                {gameSummary.white.accCount > 0 &&
-                                  gameSummary.white.accCount < gameSummary.white.totalMoves && (
-                                    <span className="text-[9px] font-medium text-[#94A3B8]">
-                                      {gameSummary.white.accCount}/{gameSummary.white.totalMoves}
-                                    </span>
-                                  )}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
+                    {/* Per-Game Accuracy & Move-Error Summary (unanalyzed | analyzing | analyzed) */}
+                    <div
+                      data-testid="studio-accuracy-summary"
+                      data-analysis-status={analysisView.status}
+                      className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-2.5 text-xs"
+                    >
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-baseline justify-between gap-1">
+                            <span className="truncate font-semibold text-[#E2E8F0]">
+                              ♔ {meta.white}
+                            </span>
+                            <span
+                              data-testid="studio-white-accuracy"
+                              title={
+                                analysisView.status === "analyzed" && analysisView.white.acc !== null
+                                  ? `${meta.white} accuracy: ${analysisView.white.acc}% (${analysisView.white.accCount}/${analysisView.white.totalMoves} evaluated moves)`
+                                  : `${meta.white}: run Analyze Game for move accuracy`
+                              }
+                              className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
+                            >
+                              {analysisView.whiteAccLabel}
+                              {analysisView.status === "analyzed" &&
+                                analysisView.white.accCount > 0 &&
+                                analysisView.white.accCount < analysisView.white.totalMoves && (
+                                  <span className="text-[9px] font-medium text-[#94A3B8]">
+                                    {analysisView.white.accCount}/{analysisView.white.totalMoves}
+                                  </span>
+                                )}
+                            </span>
+                          </div>
+                          {analysisView.showBreakdownCounts && (
+                            <div
+                              data-testid="studio-white-errors"
+                              className="mt-1 flex items-center gap-2 font-mono text-[10px]"
+                            >
                               <span className="text-[#F87171]">
-                                {gameSummary.white.blunders} ??
+                                {analysisView.white.blunders} ??
                               </span>
                               <span className="text-orange-300">
-                                {gameSummary.white.mistakes} ?
+                                {analysisView.white.mistakes} ?
                               </span>
                               <span className="text-[#FBBF24]">
-                                {gameSummary.white.inaccuracies} ?!
+                                {analysisView.white.inaccuracies} ?!
                               </span>
                             </div>
-                          </div>
-                          <div className="border-l border-[#334155] pl-3">
-                            <div className="flex items-baseline justify-between gap-1">
-                              <span className="truncate font-semibold text-[#E2E8F0]">
-                                ♚ {meta.black}
-                              </span>
-                              <span
-                                title={
-                                  gameSummary.blackAcc !== null
-                                    ? `${meta.black} accuracy: ${gameSummary.blackAcc}% (${gameSummary.black.accCount}/${gameSummary.black.totalMoves} evaluated moves)`
-                                    : `${meta.black}: run Analyze Game for move accuracy`
-                                }
-                                className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
-                              >
-                                {gameSummary.blackAcc !== null
-                                  ? `${gameSummary.blackAcc}%`
-                                  : "—"}
-                                {gameSummary.black.accCount > 0 &&
-                                  gameSummary.black.accCount < gameSummary.black.totalMoves && (
-                                    <span className="text-[9px] font-medium text-[#94A3B8]">
-                                      {gameSummary.black.accCount}/{gameSummary.black.totalMoves}
-                                    </span>
-                                  )}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
-                              <span className="text-[#F87171]">
-                                {gameSummary.black.blunders} ??
-                              </span>
-                              <span className="text-orange-300">
-                                {gameSummary.black.mistakes} ?
-                              </span>
-                              <span className="text-[#FBBF24]">
-                                {gameSummary.black.inaccuracies} ?!
-                              </span>
-                            </div>
-                          </div>
+                          )}
                         </div>
+                        <div className="min-w-0 border-l border-[#334155] pl-3">
+                          <div className="flex items-baseline justify-between gap-1">
+                            <span className="truncate font-semibold text-[#E2E8F0]">
+                              ♚ {meta.black}
+                            </span>
+                            <span
+                              data-testid="studio-black-accuracy"
+                              title={
+                                analysisView.status === "analyzed" && analysisView.black.acc !== null
+                                  ? `${meta.black} accuracy: ${analysisView.black.acc}% (${analysisView.black.accCount}/${analysisView.black.totalMoves} evaluated moves)`
+                                  : `${meta.black}: run Analyze Game for move accuracy`
+                              }
+                              className="inline-flex shrink-0 items-baseline gap-1 font-mono text-sm font-bold text-[#F8FAFC]"
+                            >
+                              {analysisView.blackAccLabel}
+                              {analysisView.status === "analyzed" &&
+                                analysisView.black.accCount > 0 &&
+                                analysisView.black.accCount < analysisView.black.totalMoves && (
+                                  <span className="text-[9px] font-medium text-[#94A3B8]">
+                                    {analysisView.black.accCount}/{analysisView.black.totalMoves}
+                                  </span>
+                                )}
+                            </span>
+                          </div>
+                          {analysisView.showBreakdownCounts && (
+                            <div
+                              data-testid="studio-black-errors"
+                              className="mt-1 flex items-center gap-2 font-mono text-[10px]"
+                            >
+                              <span className="text-[#F87171]">
+                                {analysisView.black.blunders} ??
+                              </span>
+                              <span className="text-orange-300">
+                                {analysisView.black.mistakes} ?
+                              </span>
+                              <span className="text-[#FBBF24]">
+                                {analysisView.black.inaccuracies} ?!
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
 
-                        {gameSummary.errorPlies.length > 0 && (
-                          <div className="mt-2 flex items-center justify-between border-t border-[#334155] pt-1.5">
-                            <span className="text-[11px] text-[#94A3B8]">
-                              {gameSummary.errorPlies.length} flagged{" "}
-                              {gameSummary.errorPlies.length === 1
-                                ? "move"
-                                : "moves"}
+                      {analysisView.showAnalyzePrimaryCta && (
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#334155]/70 pt-2">
+                          <span className="text-[11px] text-[#94A3B8]">
+                            Not yet analyzed
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="studio-analyze-game-primary-btn"
+                            onClick={() => void runFullGameAnalysis()}
+                            className="shrink-0 rounded-lg bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] max-lg:min-h-[44px]"
+                          >
+                            Analyze Game
+                          </button>
+                        </div>
+                      )}
+
+                      {analysisView.status === "analyzing" && (
+                        <div
+                          data-testid="studio-analysis-progress"
+                          className="mt-2 space-y-1.5 border-t border-[#334155]/70 pt-2"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono text-[#FBBF24]">
+                              {analysisView.progressLabel ?? "Analyzing game…"}
                             </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                const nextErr =
-                                  gameSummary.errorPlies.find(
-                                    (p) => p > currentPly,
-                                  ) ?? gameSummary.errorPlies[0];
-                                if (nextErr !== undefined) {
-                                  setCurrentPly(nextErr);
-                                }
-                              }}
-                              className="font-semibold text-[#FBBF24] hover:underline"
+                              onClick={() => void runFullGameAnalysis()}
+                              className="shrink-0 rounded border border-[#475569] bg-[#1E293B] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]"
                             >
-                              Jump to next error →
+                              Stop
                             </button>
                           </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1E293B]">
+                            <div
+                              className="h-full rounded-full bg-[#F59E0B] transition-all"
+                              style={{ width: `${analysisView.progressPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {analysisView.status === "analyzed" &&
+                        (analysisView.isCached || analysisView.showJumpToNextError) && (
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#334155] pt-1.5">
+                            <div className="flex items-center gap-2">
+                              {analysisView.isCached && (
+                                <span
+                                  data-testid="studio-cached-analysis-badge"
+                                  className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300"
+                                >
+                                  Cached analysis
+                                </span>
+                              )}
+                              {analysisView.showJumpToNextError && (
+                                <span className="text-[11px] text-[#94A3B8]">
+                                  {analysisView.errorPlies.length} flagged{" "}
+                                  {analysisView.errorPlies.length === 1
+                                    ? "move"
+                                    : "moves"}
+                                </span>
+                              )}
+                            </div>
+                            {analysisView.showJumpToNextError && (
+                              <button
+                                type="button"
+                                data-testid="studio-jump-next-error-btn"
+                                onClick={() => {
+                                  const nextErr =
+                                    analysisView.errorPlies.find(
+                                      (p) => p > currentPly,
+                                    ) ?? analysisView.errorPlies[0];
+                                  if (nextErr !== undefined) {
+                                    setCurrentPly(nextErr);
+                                  }
+                                }}
+                                className="font-semibold text-[#FBBF24] hover:underline"
+                              >
+                                Jump to next error →
+                              </button>
+                            )}
+                          </div>
                         )}
-                      </div>
-                    ) : (
-                      <p className="shrink-0 rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/55 px-3 py-1.5 text-[11px] text-[#94A3B8]">
-                        Run <strong className="text-[#FBBF24]">Analyze Game</strong> for move-by-move accuracy &amp; quality badges.
-                      </p>
-                    )}
+                    </div>
 
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#334155] bg-[#1E293B]">
                       <div className="grid shrink-0 grid-cols-[2.5rem_1fr_1fr] border-b border-[#334155] bg-[#0F172A] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">

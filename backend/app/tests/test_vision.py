@@ -66,3 +66,17 @@ def test_vision_analyze_detects_rook_battery_ray():
         b["from_square"] == "d1" and b["to_square"] == "d4"
         for b in data["battery_rays"]
     )
+
+
+def test_vision_analyze_excludes_untouched_corner_rooks():
+    start = chess.Board()
+    r_start = client.post("/api/v1/vision/analyze", json={"fen": start.fen()})
+    assert r_start.status_code == 200
+    assert r_start.json()["loose_pieces"] == []
+
+    after_e4 = chess.Board()
+    after_e4.push_san("e4")
+    r_e4 = client.post("/api/v1/vision/analyze", json={"fen": after_e4.fen()})
+    assert r_e4.status_code == 200
+    assert r_e4.json()["loose_pieces"] == []
+

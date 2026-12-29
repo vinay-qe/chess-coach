@@ -21,6 +21,9 @@ export interface ChessgroundBoardProps {
   autoShapes?: DrawShape[];
   clearShapesToken?: number;
   syncToken?: number;
+  viewOnly?: boolean;
+  selectableEnabled?: boolean;
+  onSelectSquare?: (square: Key) => void;
   onMove: (orig: Key, dest: Key) => void;
 }
 
@@ -42,15 +45,23 @@ export function ChessgroundBoard({
   autoShapes = [],
   clearShapesToken = 0,
   syncToken = 0,
+  viewOnly = false,
+  selectableEnabled = true,
+  onSelectSquare,
   onMove,
 }: ChessgroundBoardProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
   const onMoveRef = useRef(onMove);
+  const onSelectSquareRef = useRef(onSelectSquare);
 
   useEffect(() => {
     onMoveRef.current = onMove;
   }, [onMove]);
+
+  useEffect(() => {
+    onSelectSquareRef.current = onSelectSquare;
+  }, [onSelectSquare]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -62,9 +73,12 @@ export function ChessgroundBoard({
       turnColor,
       lastMove,
       check: inCheck ? turnColor : false,
+      viewOnly,
       coordinates: true,
       animation: { enabled: true, duration: 180 },
       highlight: { lastMove: true, check: true },
+      selectable: { enabled: selectableEnabled },
+      draggable: { enabled: !onSelectSquare || dests.size > 0 },
       movable: {
         free: false,
         color: turnColor,
@@ -73,6 +87,9 @@ export function ChessgroundBoard({
         events: {
           after: (orig, dest) => onMoveRef.current(orig, dest),
         },
+      },
+      events: {
+        select: (key) => onSelectSquareRef.current?.(key),
       },
       premovable: { enabled: false },
       drawable: {
@@ -103,6 +120,7 @@ export function ChessgroundBoard({
   const autoShapesKey = autoShapes
     .map((s) => `${s.orig}-${s.dest ?? ""}-${s.brush ?? ""}`)
     .join("|");
+  const hasSelectHandler = Boolean(onSelectSquare);
 
   useEffect(() => {
     const api = apiRef.current;
@@ -113,6 +131,9 @@ export function ChessgroundBoard({
       turnColor,
       lastMove,
       check: inCheck ? turnColor : false,
+      viewOnly,
+      selectable: { enabled: selectableEnabled },
+      draggable: { enabled: !hasSelectHandler || dests.size > 0 },
       movable: {
         free: false,
         color: turnColor,
@@ -122,9 +143,12 @@ export function ChessgroundBoard({
           after: (orig, dest) => onMoveRef.current(orig, dest),
         },
       },
+      events: {
+        select: (key) => onSelectSquareRef.current?.(key),
+      },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, orientation, turnColor, dests, lastMoveKey, inCheck, syncToken]);
+  }, [fen, orientation, turnColor, dests, lastMoveKey, inCheck, syncToken, viewOnly, selectableEnabled, hasSelectHandler]);
 
   useEffect(() => {
     const api = apiRef.current;

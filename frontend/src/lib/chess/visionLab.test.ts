@@ -14,6 +14,7 @@ import {
   extractPersonalVisionCandidates,
   generateLocalCoordinateSprint,
   isLightSquare,
+  isQualifyingMiddlegameSweepPosition,
   recordCoordinateSprintResult,
   recordSweepResult,
   type VisionAnalysisResult,
@@ -209,3 +210,68 @@ test("VisionLabStats persistence tracks best sprint score and sweep accuracy", (
   assert.equal(s3.sweepCorrectSquares, 3);
   assert.equal(s3.sweepTotalSquares, 4);
 });
+
+test("excludes untouched corner rooks and filters out starting / 1. e4 / early opening positions", () => {
+  const start = new Chess();
+  assert.deepEqual(computeLooseSquares(start.fen()), []);
+  assert.deepEqual(analyzeVisionPositionLocal(start.fen()).loosePieces, []);
+  assert.equal(isQualifyingMiddlegameSweepPosition(start.fen(), { ply: 0 }), false);
+
+  const afterE4 = new Chess();
+  afterE4.move("e4");
+  assert.deepEqual(computeLooseSquares(afterE4.fen()), []);
+  assert.deepEqual(analyzeVisionPositionLocal(afterE4.fen()).loosePieces, []);
+  assert.equal(isQualifyingMiddlegameSweepPosition(afterE4.fen(), { ply: 1 }), false);
+
+  const earlyDev = new Chess();
+  for (const san of ["e4", "e5", "Nf3", "Nc6"]) earlyDev.move(san);
+  assert.equal(
+    isQualifyingMiddlegameSweepPosition(earlyDev.fen(), {
+      ply: 4,
+      tacticalMotif: "opening_deviation",
+    }),
+    false,
+  );
+
+  const middlegame = new Chess();
+  for (const san of [
+    "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6",
+    "d4", "exd4", "cxd4", "Bb4+", "Nc3", "Nxe4",
+  ]) {
+    middlegame.move(san);
+  }
+  assert.equal(isQualifyingMiddlegameSweepPosition(middlegame.fen(), { ply: 14 }), true);
+
+  const filtered = extractPersonalVisionCandidates({
+    mistakes: [
+      {
+        id: "m-start",
+        title: "Opening start",
+        sourceType: "game",
+        sideToMove: "white",
+        fen: start.fen(),
+        ply: 0,
+      },
+      {
+        id: "m-e4",
+        title: "1. e4 deviation",
+        sourceType: "game",
+        sideToMove: "black",
+        fen: afterE4.fen(),
+        ply: 1,
+        tacticalMotif: "opening_deviation",
+      },
+      {
+        id: "m-mid",
+        title: "Italian center tension",
+        sourceType: "game",
+        sideToMove: "white",
+        fen: middlegame.fen(),
+        ply: 14,
+      },
+    ],
+  });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, "vision-mistake-m-mid");
+});
+

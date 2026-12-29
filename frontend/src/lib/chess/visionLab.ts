@@ -100,6 +100,8 @@ export interface VisionMistakeInput {
   sideToMove: "white" | "black";
   fen: string;
   moveNumber?: number;
+  ply?: number;
+  tacticalMotif?: string;
 }
 
 export interface PersonalVisionCandidate {
@@ -285,6 +287,56 @@ export async function fetchCoordinateSprintTargets(
   return { targets: generateLocalCoordinateSprint(count), source: "local" };
 }
 
+const CORNER_ROOK_META: Partial<
+  Record<Square, { color: Color; pawnSq: Square; castlingFlag: string; knightSq: Square }>
+> = {
+  a1: { color: "w", pawnSq: "a2", castlingFlag: "Q", knightSq: "b1" },
+  h1: { color: "w", pawnSq: "h2", castlingFlag: "K", knightSq: "g1" },
+  a8: { color: "b", pawnSq: "a7", castlingFlag: "q", knightSq: "b8" },
+  h8: { color: "b", pawnSq: "h7", castlingFlag: "k", knightSq: "g8" },
+};
+
+/**
+ * True for untouched starting-position corner rooks (a1/h1/a8/h8) sitting behind
+ * their home rook pawn with no attackers and either castling rights or a friendly
+ * adjacent piece on b1/g1/b8/g8.
+ */
+function isUntouchedCornerRook(
+  chess: Chess,
+  sq: Square,
+  piece: { type: PieceSymbol; color: Color },
+  attackers: number,
+): boolean {
+  if (piece.type !== "r" || attackers > 0) return false;
+  const meta = CORNER_ROOK_META[sq];
+  if (!meta || meta.color !== piece.color) return false;
+  const pawn = chess.get(meta.pawnSq);
+  if (!pawn || pawn.type !== "p" || pawn.color !== piece.color) return false;
+  const castling = chess.fen().split(" ")[2] ?? "-";
+  if (castling.includes(meta.castlingFlag)) return true;
+  const adj = chess.get(meta.knightSq);
+  return Boolean(adj && adj.color === piece.color);
+}
+
+/** Counts non-pawn, non-king pieces developed off their back rank (including traded pieces). */
+export function countDevelopedOffBackRank(chess: Chess): number {
+  const board = chess.board();
+  let offBackRank = 0;
+  let totalNonPawnNonKing = 0;
+  for (let r = 0; r < 8; r += 1) {
+    const rank = 8 - r;
+    for (let c = 0; c < 8; c += 1) {
+      const p = board[r][c];
+      if (!p || p.type === "p" || p.type === "k") continue;
+      totalNonPawnNonKing += 1;
+      const homeRank = p.color === "w" ? 1 : 8;
+      if (rank !== homeRank) offBackRank += 1;
+    }
+  }
+  const traded = Math.max(0, 14 - totalNonPawnNonKing);
+  return offBackRank + traded;
+}
+
 /** Detect non-pawn undefended (0 defenders) or overloaded (attackers > defenders) pieces. */
 export function computeLooseSquares(fen: string): Square[] {
   const chess = new Chess(fen);
@@ -298,6 +350,7 @@ export function computeLooseSquares(fen: string): Square[] {
       const enemy: Color = piece.color === "w" ? "b" : "w";
       const attackers = chess.attackers(sq, enemy).length;
       const defenders = chess.attackers(sq, piece.color).length;
+      if (isUntouchedCornerRook(chess, sq, piece, attackers)) continue;
       if (defenders === 0 || attackers > defenders) {
         loose.push(sq);
       }
@@ -446,7 +499,11 @@ export function analyzeVisionPositionLocal(
       const attackers = chess.attackers(sq, enemy).length;
       const defenders = chess.attackers(sq, piece.color).length;
 
-      if (piece.type !== "p" && (defenders === 0 || attackers > defenders)) {
+      if (
+        piece.type !== "p" &&
+        !isUntouchedCornerRook(chess, sq, piece, attackers) &&
+        (defenders === 0 || attackers > defenders)
+      ) {
         loosePieces.push({
           square: sq,
           piece: pieceDisplaySymbol(piece.type, piece.color),
@@ -599,6 +656,43 @@ export async function analyzeVisionPosition(
   return analyzeVisionPositionLocal(fen, lastMoveUci);
 }
 
+/**
+ * Strict gate ensuring Loose-Piece & Ray Sweep only loads real middlegame/tactical
+ * positions — never starting positions, 1. e4, ply <= 6, or early opening deviations.
+ */
+export function isQualifyingMiddlegameSweepPosition(
+  fen: string,
+  opts?: { ply?: number; moveNumber?: number; tacticalMotif?: string },
+): boolean {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isGameOver()) return false;
+    const parts = chess.fen().split(" ");
+    const turn = parts[1] === "b" ? "b" : "w";
+    const fullMove = Math.max(1, Number.parseInt(parts[5] ?? "1", 10) || 1);
+    const inferredPly =
+      typeof opts?.ply === "number" && Number.isFinite(opts.ply)
+        ? opts.ply
+        : typeof opts?.moveNumber === "number" && Number.isFinite(opts.moveNumber)
+          ? (opts.moveNumber - 1) * 2 + (turn === "b" ? 1 : 0)
+          : (fullMove - 1) * 2 + (turn === "b" ? 1 : 0);
+
+    if (inferredPly <= 6) return false;
+    const developed = countDevelopedOffBackRank(chess);
+    if (developed < 3) return false;
+    if (opts?.tacticalMotif === "opening_deviation" && inferredPly <= 8) return false;
+
+    const analysis = analyzeVisionPositionLocal(fen);
+    if (analysis.loosePieces.length < 1 || analysis.loosePieces.length > 6) return false;
+    const hasTacticalExposure =
+      analysis.loosePieces.some((lp) => lp.attackers > 0 || lp.attackers > lp.defenders) ||
+      analysis.batteryRays.length > 0;
+    return hasTacticalExposure;
+  } catch {
+    return false;
+  }
+}
+
 /** Extract deduplicated middlegame/tactical sweep candidates from the player's own games and studies. */
 export function extractPersonalVisionCandidates(params: {
   syncedGames?: VisionGameInput[];
@@ -610,12 +704,14 @@ export function extractPersonalVisionCandidates(params: {
   const seenFens = new Set<string>();
   const collected: PersonalVisionCandidate[] = [];
 
-  const tryPush = (candidate: Omit<PersonalVisionCandidate, "looseCount">): boolean => {
+  const tryPush = (
+    candidate: Omit<PersonalVisionCandidate, "looseCount">,
+    filterOpts?: { ply?: number; moveNumber?: number; tacticalMotif?: string },
+  ): boolean => {
     const key = candidate.fen.split(" ").slice(0, 2).join(" ");
     if (seenFens.has(key)) return false;
     try {
-      const chess = new Chess(candidate.fen);
-      if (chess.isGameOver()) return false;
+      if (!isQualifyingMiddlegameSweepPosition(candidate.fen, filterOpts)) return false;
       const looseCount = computeLooseSquares(candidate.fen).length;
       if (looseCount < 1 || looseCount > 6) return false;
       seenFens.add(key);
@@ -627,15 +723,18 @@ export function extractPersonalVisionCandidates(params: {
   };
 
   for (const m of params.mistakes ?? []) {
-    tryPush({
-      id: `vision-mistake-${m.id}`,
-      title: m.title || "Personal Mistake Scan",
-      orientation: m.sideToMove,
-      fen: m.fen,
-      lastMoveUci: null,
-      sourceLabel: m.sourceType === "study" ? "Your Study" : "Your Game",
-      sourceMeta: m.moveNumber ? `Move ${m.moveNumber} · from mistake queue` : "From mistake queue",
-    });
+    tryPush(
+      {
+        id: `vision-mistake-${m.id}`,
+        title: m.title || "Personal Mistake Scan",
+        orientation: m.sideToMove,
+        fen: m.fen,
+        lastMoveUci: null,
+        sourceLabel: m.sourceType === "study" ? "Your Study" : "Your Game",
+        sourceMeta: m.moveNumber ? `Move ${m.moveNumber} · from mistake queue` : "From mistake queue",
+      },
+      { ply: m.ply, moveNumber: m.moveNumber, tacticalMotif: m.tacticalMotif },
+    );
   }
 
   for (const game of params.syncedGames ?? []) {
@@ -652,7 +751,7 @@ export function extractPersonalVisionCandidates(params: {
         const mv = history[i];
         replay.move(mv);
         const ply = i + 1;
-        if (ply >= 12 && (ply - 12) % 4 === 0 && taken < 2) {
+        if (ply >= 12 && (ply - 12) % 2 === 0 && taken < 2) {
           const moveNum = Math.ceil(ply / 2);
           const opening = game.opening_name ? `${game.opening_name} · ` : "";
           const added = tryPush({
@@ -663,7 +762,7 @@ export function extractPersonalVisionCandidates(params: {
             lastMoveUci: `${mv.from}${mv.to}`,
             sourceLabel: "Your Game",
             sourceMeta: `${opening}Move ${moveNum} (${mv.san})`,
-          });
+          }, { ply, moveNumber: moveNum });
           if (added) taken += 1;
         }
       }
@@ -694,7 +793,7 @@ export function extractPersonalVisionCandidates(params: {
             lastMoveUci: nextNode.uci ?? null,
             sourceLabel: "Your Study",
             sourceMeta: `${study.name} · Move ${moveNum}${moveLabel}`,
-          });
+          }, { ply: nextNode.ply, moveNumber: moveNum });
           if (added) taken += 1;
         }
         cursor = nextNode;

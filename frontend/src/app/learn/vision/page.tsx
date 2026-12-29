@@ -69,6 +69,7 @@ export default function VisionLabPage() {
   const coverDrills = useMemo(() => buildCoverAndMoveDrills(), []);
   const [personalSweeps, setPersonalSweeps] = useState<LoosePieceSweepDrill[]>([]);
   const [personalSweepLoading, setPersonalSweepLoading] = useState(false);
+  const [hasPersonalSources, setHasPersonalSources] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Mode 1: Loose-Piece & Ray Sweep state
@@ -134,16 +135,27 @@ export default function VisionLabPage() {
       const syncData = loadCachedLichessSync();
       const studies = loadStoredStudies();
       const mistakes = getMistakeQueue();
+      const syncedGames = syncData?.recent_games ?? [];
+      if (!cancelled) {
+        setHasPersonalSources(
+          syncedGames.length > 0 || studies.length > 0 || mistakes.length > 0,
+        );
+      }
       const candidates = extractPersonalVisionCandidates({
-        syncedGames: syncData?.recent_games ?? [],
+        syncedGames,
         studies,
-        mistakes: mistakes.map((m) => ({
-          id: m.id,
-          title: m.opening && m.opening !== "—" ? `${m.opening} (${m.sourceGame})` : m.sourceGame,
-          sourceType: m.sourceType === "study" ? "study" : "game",
-          sideToMove: m.sideToMove,
-          fen: m.fen,
-        })),
+        mistakes: mistakes.map((m) => {
+          const fullMove = Number.parseInt(m.fen.split(" ")[5] ?? "1", 10);
+          return {
+            id: m.id,
+            title: m.opening && m.opening !== "—" ? `${m.opening} (${m.sourceGame})` : m.sourceGame,
+            sourceType: m.sourceType === "study" ? "study" : "game",
+            sideToMove: m.sideToMove,
+            fen: m.fen,
+            moveNumber: Number.isFinite(fullMove) && fullMove > 0 ? fullMove : undefined,
+            tacticalMotif: m.tacticalMotif,
+          };
+        }),
         maxItems: 8,
       });
       if (candidates.length === 0) {
@@ -234,8 +246,12 @@ export default function VisionLabPage() {
     setSweepRecorded(false);
   };
 
+  const sweepSolved =
+    activeSweep.looseSquares.length > 0 &&
+    foundLoose.length >= activeSweep.looseSquares.length;
+
   const handleSweepClick = (sq: Key) => {
-    if (raysRevealed) return;
+    if (sweepSolved) return;
     if (activeSweep.looseSquares.includes(sq as typeof activeSweep.looseSquares[number])) {
       if (!foundLoose.includes(sq)) {
         const nextFound = [...foundLoose, sq];
@@ -263,17 +279,8 @@ export default function VisionLabPage() {
   };
 
   const handleRevealRays = () => {
-    setRaysRevealed(true);
-    if (!sweepRecorded) {
-      setSweepRecorded(true);
-      setStatsOverride(
-        recordSweepResult(
-          foundLoose.length,
-          Math.max(activeSweep.looseSquares.length, foundLoose.length + sweepWrongClicks),
-          stats,
-        ),
-      );
-    }
+    // Strictly an optional visual hint: never auto-solves or disables clicking remaining squares
+    setRaysRevealed((v) => !v);
   };
 
   const handleWcFlash = () => {
@@ -390,12 +397,21 @@ export default function VisionLabPage() {
     mode === "what-changed" && !wcFlashPrev ? activeWc.lastMove : undefined;
 
   const autoShapes = useMemo<DrawShape[]>(() => {
-    if (mode === "sweep" && raysRevealed) {
-      return activeSweep.batteryRays.map((r) => ({
-        orig: r.orig as Key,
-        dest: r.dest as Key,
-        brush: r.brush,
+    if (mode === "sweep") {
+      const shapes: DrawShape[] = foundLoose.map((sq) => ({
+        orig: sq as Key,
+        brush: "green",
       }));
+      if (raysRevealed) {
+        shapes.push(
+          ...activeSweep.batteryRays.map((r) => ({
+            orig: r.orig as Key,
+            dest: r.dest as Key,
+            brush: r.brush,
+          })),
+        );
+      }
+      return shapes;
     }
     if (mode === "what-changed" && !wcFlashPrev) {
       return [
@@ -407,7 +423,7 @@ export default function VisionLabPage() {
       ];
     }
     return [];
-  }, [activeSweep, activeWc, mode, raysRevealed, wcFlashPrev]);
+  }, [activeSweep, activeWc, foundLoose, mode, raysRevealed, wcFlashPrev]);
 
   const orderedSquares = useMemo(
     () => getOrderedSquares(boardOrientation),
@@ -542,19 +558,29 @@ export default function VisionLabPage() {
                   inCheck={false}
                   theme={theme}
                   autoShapes={autoShapes}
+                  viewOnly={false}
+                  selectableEnabled={true}
+                  onSelectSquare={
+                    mode === "sweep"
+                      ? handleSweepClick
+                      : mode === "coordinate-sprint"
+                        ? handleSprintSquareClick
+                        : undefined
+                  }
                   onMove={() => undefined}
                 />
 
-                {/* Interactive Square Overlay for Sweep & Coordinate Sprint */}
+                {/* Non-blocking highlight overlay — clicks go directly to Chessground */}
                 {(mode === "sweep" || mode === "coordinate-sprint") && (
                   <div
-                    className="pointer-events-auto absolute inset-[6px] z-10 grid grid-cols-8 grid-rows-8"
-                    aria-label="Interactive square selector"
+                    role="grid"
+                    className="pointer-events-none absolute inset-[6px] z-10 grid grid-cols-8 grid-rows-8"
+                    aria-label="Square selection highlights"
                   >
                     {orderedSquares.map((sq) => {
                       const isFound = mode === "sweep" && foundLoose.includes(sq);
                       const isWrongSweep = mode === "sweep" && wrongFlashSq === sq;
-                      const isMissedReveal =
+                      const isHintedLoose =
                         mode === "sweep" &&
                         raysRevealed &&
                         activeSweep.looseSquares.includes(
@@ -571,24 +597,17 @@ export default function VisionLabPage() {
                         !sprintFlash.ok;
 
                       return (
-                        <button
+                        <div
                           key={sq}
-                          type="button"
                           data-square={sq}
-                          aria-label={`Square ${sq}`}
-                          onClick={() =>
-                            mode === "sweep"
-                              ? handleSweepClick(sq)
-                              : handleSprintSquareClick(sq)
-                          }
-                          className={`h-full w-full transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F59E0B] ${
+                          className={`h-full w-full transition-colors ${
                             isFound || isSprintHit
                               ? "bg-emerald-400/35 ring-2 ring-inset ring-emerald-400"
-                              : isMissedReveal
-                                ? "bg-amber-400/35 ring-2 ring-inset ring-amber-400"
+                              : isHintedLoose
+                                ? "bg-amber-400/25 ring-2 ring-inset ring-amber-400"
                                 : isWrongSweep || isSprintMiss
                                   ? "bg-rose-500/40 ring-2 ring-inset ring-rose-400"
-                                  : "hover:bg-white/10"
+                                  : ""
                           }`}
                         />
                       );
@@ -628,16 +647,18 @@ export default function VisionLabPage() {
             <BoardContainer
               asTrack
               chromeOffset="13.5rem"
-              className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2"
+              className="relative z-20 mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2"
             >
               {mode === "sweep" && (
                 <>
                   <button
                     type="button"
+                    data-testid="vision-reveal-rays-btn"
+                    aria-pressed={raysRevealed}
                     onClick={handleRevealRays}
                     className="rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#F59E0B]/60 hover:text-[#FBBF24]"
                   >
-                    Reveal Battery Rays
+                    {raysRevealed ? "Hide Battery Rays" : "Reveal Battery Rays"}
                   </button>
                   <button
                     type="button"
@@ -757,8 +778,13 @@ export default function VisionLabPage() {
                     </span>
                   </div>
                   {personalSweeps.length === 0 && !personalSweepLoading && (
-                    <div className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] leading-relaxed text-[#CBD5E1]">
-                      Showing starter drills because no synced games or studies were found.{" "}
+                    <div
+                      data-testid="vision-no-qualifying-msg"
+                      className="rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] leading-relaxed text-[#CBD5E1]"
+                    >
+                      {hasPersonalSources
+                        ? "No qualifying middlegame positions yet (requires ply > 6, 3+ developed pieces, and real hanging pieces or battery rays). Showing tactical starter drills instead."
+                        : "Showing tactical starter drills because no synced games or studies were found."}{" "}
                       <Link href="/settings?tab=accounts" className="font-semibold text-[#FBBF24] hover:underline">
                         Sync games
                       </Link>{" "}
@@ -772,7 +798,9 @@ export default function VisionLabPage() {
                   {raysRevealed && (
                     <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs leading-relaxed text-emerald-200">
                       <p className="font-bold text-emerald-300">
-                        Battery Rays Revealed
+                        {sweepSolved
+                          ? "All Loose Pieces Found · Battery Rays"
+                          : "Hint: Battery Rays Shown (Keep Clicking)"}
                       </p>
                       <p className="mt-1">{activeSweep.explanation}</p>
                       {activeSweep.batteryRays.length > 0 && (
