@@ -8,7 +8,6 @@ import { AppShell } from "@/components/shell/AppShell";
 import {
   GoldButton,
   PaginationBar,
-  SegmentedControl,
   SlateButton,
   StatusPill,
   VyuhamCard,
@@ -150,6 +149,7 @@ export default function OpponentPrepPage() {
   const [pgnFedId, setPgnFedId] = useState<string>("");
   const [pgnText, setPgnText] = useState("");
   const pgnFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pgnTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,15 +163,16 @@ export default function OpponentPrepPage() {
   );
   const [watchlistReadyOverride, setWatchlistReady] = useState(false);
   const [watchlistPage, setWatchlistPage] = useState(1);
-  const [searchDrawerOpenOverride, setSearchDrawerOpenRaw] = useState<boolean | undefined>(
-    undefined,
-  );
   const [isOnlineOverride, setIsOnline] = useState<boolean | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
   const [inlinePlatform, setInlinePlatform] = useState<"lichess" | "chesscom">("lichess");
   const [inlineHandleDraft, setInlineHandleDraft] = useState<{
     key: string;
     value: string;
+  } | null>(null);
+  const [handleOverrideOpenState, setHandleOverrideOpenState] = useState<{
+    key: string;
+    open: boolean;
   } | null>(null);
   const [fallbackOverride, setFallbackOverride] = useState<{
     key: string;
@@ -201,6 +202,12 @@ export default function OpponentPrepPage() {
     inlineHandleDraft && inlineHandleDraft.key === activeDossierKey
       ? inlineHandleDraft.value
       : "";
+  const handleOverrideOpen = Boolean(
+    report &&
+      handleOverrideOpenState &&
+      handleOverrideOpenState.key === activeDossierKey &&
+      handleOverrideOpenState.open,
+  );
   const fallbackEnabled = report
     ? fallbackOverride && fallbackOverride.key === activeDossierKey
       ? fallbackOverride.enabled
@@ -240,23 +247,12 @@ export default function OpponentPrepPage() {
         : [],
     [report],
   );
-  const searchDrawerOpen =
-    searchDrawerOpenOverride !== undefined
-      ? searchDrawerOpenOverride
-      : watchlistReady && watchlist.length === 0;
   const isOnline =
     isOnlineOverride !== undefined
       ? isOnlineOverride
       : isClient && typeof navigator !== "undefined"
         ? navigator.onLine
         : true;
-
-  function setSearchDrawerOpen(next: boolean | ((prev: boolean) => boolean)) {
-    setSearchDrawerOpenRaw((prev) => {
-      const current = prev !== undefined ? prev : watchlistReady && watchlist.length === 0;
-      return typeof next === "function" ? next(current) : next;
-    });
-  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -760,12 +756,12 @@ export default function OpponentPrepPage() {
       ]}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
-        {/* Header Bar (Wireframe 07) */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <main className="mx-auto max-w-7xl space-y-3 overflow-x-clip px-4 py-3.5 sm:px-6 lg:px-6 xl:max-w-[1760px] xl:px-8">
+        {/* Compact Header Bar */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
                 Pre-Round Tournament Prep &amp; Opponent Scout
               </h1>
               <div ref={offlinePopoverRef} className="relative inline-flex shrink-0">
@@ -807,21 +803,15 @@ export default function OpponentPrepPage() {
                 )}
               </div>
             </div>
-            <p className="mt-1 max-w-2xl text-xs text-[#94A3B8] sm:text-sm">
-              Look up pairings by Name, CFC ID, FIDE ID, online handle, or OTB PGN — saved locally for zero-Wi-Fi tournament halls.
+            <p className="mt-0.5 max-w-2xl text-xs text-[#94A3B8]">
+              Look up pairings by Name, CFC/FIDE ID, handle, or OTB PGN — pinned locally for zero-Wi-Fi halls.
             </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <SlateButton
-              active={searchDrawerOpen}
-              onClick={() => setSearchDrawerOpen((v) => !v)}
-            >
-              + Scout Opponent
-            </SlateButton>
             <Link
               href="/openings"
-              className="inline-flex min-h-[38px] shrink-0 items-center whitespace-nowrap rounded-xl border border-[#334155] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#475569] hover:bg-[#334155]"
+              className="inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#475569] hover:bg-[#334155]"
             >
               Opening Repertoire →
             </Link>
@@ -829,229 +819,22 @@ export default function OpponentPrepPage() {
         </div>
 
         {!isOnline && (
-          <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#E2E8F0]">
+          <div className="rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs text-[#E2E8F0]">
             <p className="font-bold text-[#FBBF24]">Offline Tournament Hall Mode</p>
             <p className="mt-0.5 text-[#CBD5E1]">
-              <strong className="text-[#F8FAFC]">Available Offline:</strong> Pinned Offline Watchlist dossiers, cached Opening Warm-Up drills, manual OTB SAN/PGN recording, and local engine analysis.{" "}
-              <strong className="text-[#F8FAFC]">Requires Network:</strong> Fresh FIDE/CFC lookups and live Lichess/Chess.com scouting.
+              <strong className="text-[#F8FAFC]">Offline:</strong> Pinned Watchlist dossiers, cached warm-up drills, manual OTB PGN recording, and local analysis.{" "}
+              <strong className="text-[#F8FAFC]">Online needed:</strong> Fresh FIDE/CFC and handle lookups.
             </p>
           </div>
         )}
 
         {/* Loading Skeleton while Watchlist hydrates */}
         {(!isClient || !watchlistReady) && !report && (
-          <div data-testid="prep-loading-skeleton" className="space-y-4" aria-busy="true">
-            <div className="h-36 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60" />
-            <div className="h-48 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/50" />
+          <div data-testid="prep-loading-skeleton" className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_268px] xl:grid-cols-[296px_minmax(0,1fr)_308px]" aria-busy="true">
+            <div className="h-56 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/60" />
+            <div className="h-72 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/50" />
+            <div className="h-56 animate-pulse rounded-2xl border border-[#334155]/70 bg-[#1E293B]/45" />
           </div>
-        )}
-
-        {/* Unified Multi-Mode Scout Bar */}
-        {searchDrawerOpen && (
-          <VyuhamCard className="space-y-4 p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <SegmentedControl
-                options={[
-                  { id: "directory", label: "Name / CFC / FIDE" },
-                  { id: "lichess", label: "Lichess" },
-                  { id: "chesscom", label: "Chess.com" },
-                  { id: "pgn", label: "OTB PGN" },
-                ]}
-                value={mode}
-                onChange={(next) => {
-                  setMode(next);
-                  setError(null);
-                }}
-              />
-              <span
-                title={
-                  mode === "directory"
-                    ? "Best when you only have the tournament pairing sheet"
-                    : mode === "pgn"
-                      ? "Upload/paste games from ChessBase, TWIC, or club broadcasts"
-                      : "Direct 30-day recency-weighted handle scan"
-                }
-                className="text-[11px] text-[#94A3B8]"
-              >
-                {mode === "directory"
-                  ? "Match from a pairing sheet"
-                  : mode === "pgn"
-                    ? "Upload/paste PGN games"
-                    : "30-day recency-weighted scan"}
-              </span>
-            </div>
-
-            {mode === "pgn" ? (
-              <form onSubmit={handlePgnScout} className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={pgnOpponentName}
-                    onChange={(e) => setPgnOpponentName(e.target.value)}
-                    placeholder="Opponent full name"
-                    className="min-h-[42px] rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
-                  <input
-                    type="number"
-                    value={pgnRating}
-                    onChange={(e) => setPgnRating(e.target.value)}
-                    placeholder="OTB Rating (optional)"
-                    className="min-h-[42px] rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 font-mono text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-xs"
-                  />
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={pgnFileInputRef}
-                      type="file"
-                      accept=".pgn,.txt"
-                      onChange={handlePgnFileChange}
-                      className="hidden"
-                    />
-                    <SlateButton
-                      onClick={() => pgnFileInputRef.current?.click()}
-                      className="w-full"
-                    >
-                      ↑ Upload .pgn File
-                    </SlateButton>
-                  </div>
-                </div>
-                <textarea
-                  rows={4}
-                  value={pgnText}
-                  onChange={(e) => setPgnText(e.target.value)}
-                  placeholder="Paste one or more PGN games featuring this opponent (White/Black headers matched automatically)..."
-                  className="w-full rounded-xl border border-[#475569] bg-[#0F172A] p-3 font-mono text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
-                />
-                <div className="flex justify-end">
-                  <GoldButton type="submit" disabled={busy}>
-                    {busy ? "Building Dossier…" : "Build OTB Repertoire Dossier →"}
-                  </GoldButton>
-                </div>
-              </form>
-            ) : (
-              <form
-                onSubmit={handleSearchSubmit}
-                className="flex flex-col gap-3 md:flex-row md:items-center"
-              >
-                <input
-                  type="text"
-                  value={queryInput}
-                  onChange={(e) => setQueryInput(e.target.value)}
-                  placeholder={
-                    mode === "directory"
-                      ? "Enter player name, CFC ID, or FIDE ID…"
-                      : mode === "lichess"
-                        ? "Enter Lichess username (no spaces)…"
-                        : "Enter Chess.com username (no spaces)…"
-                  }
-                  aria-label="Opponent search input"
-                  className="min-h-[42px] flex-1 rounded-xl border border-[#475569] bg-[#0F172A] px-3.5 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none sm:text-sm"
-                />
-                <GoldButton type="submit" disabled={busy}>
-                  {busy
-                    ? "Searching…"
-                    : mode === "directory"
-                      ? "Find Opponent →"
-                      : "Generate Dossier →"}
-                </GoldButton>
-              </form>
-            )}
-
-            {error && (
-              <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-[#F87171]">
-                {error}
-              </p>
-            )}
-
-            {/* Lookup Matches (FIDE/CFC Official Profiles + Possible Online Handles) */}
-            {lookupResult && (
-              <div className="space-y-4 border-t border-[#334155] pt-4">
-                {lookupResult.players.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                      Official Federation Profiles ({lookupResult.players.length})
-                    </p>
-                    <div className="grid gap-2.5 md:grid-cols-2">
-                      {lookupResult.players.map((pl) => (
-                        <div
-                          key={`${pl.source}-${pl.player_id}`}
-                          className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#334155] bg-[#0F172A]/80 p-3.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-[#F8FAFC]">
-                                {pl.title ? (
-                                  <span className="mr-1.5 rounded bg-[#F59E0B]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
-                                    {pl.title}
-                                  </span>
-                                ) : null}
-                                {pl.name}
-                              </p>
-                              <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
-                                {pl.source} #{pl.player_id}
-                                {pl.federation ? ` · ${pl.federation}` : ""}
-                                {pl.standard_rating
-                                  ? ` · Std ${pl.standard_rating}`
-                                  : ""}
-                                {pl.rapid_rating
-                                  ? ` · Rapid ${pl.rapid_rating}`
-                                  : ""}
-                                {pl.blitz_rating
-                                  ? ` · Blitz ${pl.blitz_rating}`
-                                  : ""}
-                              </p>
-                            </div>
-                            <StatusPill tone="slate">{pl.source}</StatusPill>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <GoldButton
-                              disabled={busy}
-                              onClick={() => void openFederationDossier(pl)}
-                              className="min-h-[34px] px-3 py-1"
-                            >
-                              {busy ? "Scouting…" : "Scout Dossier →"}
-                            </GoldButton>
-                            <SlateButton
-                              onClick={() => prefillPgnFromFederation(pl)}
-                              className="min-h-[34px] px-3 py-1"
-                            >
-                              + Add OTB PGN
-                            </SlateButton>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {lookupResult.handle_candidates.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
-                      Possible Online Handles (Verify Identity Before Scouting)
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {lookupResult.handle_candidates.map((cand) => (
-                        <button
-                          key={`${cand.platform}-${cand.username}`}
-                          type="button"
-                          onClick={() =>
-                            void scoutOnlineHandle(cand.platform, cand.username)
-                          }
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
-                        >
-                          <span className="text-[10px] uppercase text-[#94A3B8]">
-                            {cand.platform}
-                          </span>
-                          <span>@{cand.username}</span>
-                          <span className="text-[#F59E0B]">→</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </VyuhamCard>
         )}
 
         {/* Mobile Horizontal Watchlist Quick Toggle Pills */}
@@ -1081,175 +864,394 @@ export default function OpponentPrepPage() {
           </div>
         )}
 
-        {/* 2-Column Master-Detail Split-Pane (Wireframe v2) */}
-        <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left Column: Offline Tournament Watchlist */}
-          <div className="lg:col-span-4">
-            <p className="mb-2.5 text-sm font-bold text-[#F8FAFC]">
-              Offline Tournament Watchlist ({watchlist.length} Pinned)
-            </p>
-            <VyuhamCard className="flex flex-col justify-between p-4">
-              <div>
-                <div className="mb-3 flex items-center justify-between border-b border-[#334155] pb-2.5">
-                  <div>
-                    <p className="text-xs font-semibold text-[#F8FAFC]">
-                      Saved Dossiers
-                    </p>
-                    <p className="text-[11px] text-[#94A3B8]">
-                      Offline Ready · Cached on Device
-                    </p>
-                  </div>
-                </div>
-
-                {watchlist.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-4 py-6 text-center">
-                    <p className="text-xs font-semibold text-[#F8FAFC]">
-                      Watchlist empty
-                    </p>
-                    <p className="mt-1 text-xs text-[#94A3B8]">
-                      Search any opponent by Name, CFC/FIDE ID, or handle above and click{" "}
-                      <strong className="text-[#FBBF24]">Pin Offline</strong> for zero-Wi-Fi hall review.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {pagedWatchlist.map((entry) => {
-                      const isActive = currentWatchlistId === entry.id;
-                      const p = entry.payload as OpponentScoutResponse | null;
-                      const cachedRating =
-                        p?.ratings?.classical ??
-                        p?.ratings?.rapid ??
-                        p?.ratings?.blitz ??
-                        null;
-                      return (
-                        <div
-                          key={entry.id}
-                          className={`rounded-2xl border p-3 transition-all ${
-                            isActive
-                              ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/30"
-                              : "border-[#334155] bg-[#0F172A]/65 hover:border-[#475569]"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (entry.payload) {
-                                  setReport(
-                                    entry.payload as OpponentScoutResponse,
-                                  );
-                                }
-                              }}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                                {formatOpponentDisplayName(entry.platform, entry.opponentName)}
-                                {cachedRating ? (
-                                  <span className="ml-1 font-mono font-normal text-[#94A3B8]">
-                                    ({cachedRating})
-                                  </span>
-                                ) : null}
-                              </p>
-                              <p className="mt-0.5 truncate text-[11px] text-[#94A3B8]">
-                                {entry.platform === "otb"
-                                  ? p?.federation
-                                    ? `${p.federation} OTB`
-                                    : "OTB Dossier"
-                                  : entry.platform === "lichess"
-                                    ? "Lichess"
-                                    : "Chess.com"}{" "}
-                                · {formatAge(entry.cachedAt)}
-                              </p>
-                            </button>
-
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <StatusPill tone="success" className="py-0.5 text-[10px]">
-                                ✓ Ready
-                              </StatusPill>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void removeFromWatchlist(
-                                    entry.id,
-                                    entry.opponentName,
-                                  )
-                                }
-                                title="Remove from watchlist"
-                                aria-label={`Remove ${entry.opponentName}`}
-                                className="rounded-lg px-1.5 py-0.5 text-xs text-[#94A3B8] hover:bg-[#334155] hover:text-[#F87171]"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <PaginationBar
-                  page={watchlistPage}
-                  totalPages={totalWatchlistPages}
-                  onPageChange={setWatchlistPage}
-                />
+        {/* 3-Column Pre-Round Tournament Brief */}
+        <div
+          data-testid="prep-brief-grid"
+          className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)_268px] xl:grid-cols-[296px_minmax(0,1fr)_308px]"
+        >
+          {/* Left Rail: Compact Search + Pinned Offline Watchlist */}
+          <div data-testid="prep-left-rail" className="min-w-0 space-y-3">
+            {/* Compact Multi-Mode Scout Card */}
+            <VyuhamCard data-testid="prep-search-card" className="min-w-0 space-y-2.5 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                  Scout Opponent
+                </p>
+                <span className="truncate text-[10px] text-[#94A3B8]">
+                  {mode === "directory"
+                    ? "Name / CFC / FIDE"
+                    : mode === "pgn"
+                      ? "Paste / upload PGN"
+                      : "30-day weighted"}
+                </span>
               </div>
 
-              <p className="mt-4 border-t border-[#334155] pt-3 text-[11px] text-[#94A3B8]">
-                {watchlist.length} dossier{watchlist.length === 1 ? "" : "s"} cached locally · Zero-Wi-Fi hall access
+              <div className="grid grid-cols-4 gap-0.5 rounded-lg border border-[#334155] bg-[#0F172A] p-0.5 text-[10.5px] font-semibold">
+                {(
+                  [
+                    { id: "directory", label: "Name/ID" },
+                    { id: "lichess", label: "Lichess" },
+                    { id: "chesscom", label: "Chess.com" },
+                    { id: "pgn", label: "OTB PGN" },
+                  ] as const
+                ).map((opt) => {
+                  const active = mode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setMode(opt.id);
+                        setError(null);
+                      }}
+                      className={`min-h-[30px] truncate rounded-md px-1 py-1 transition-colors ${
+                        active
+                          ? "bg-[#F59E0B] text-[#0F172A]"
+                          : "text-[#94A3B8] hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {mode === "pgn" ? (
+                <form onSubmit={handlePgnScout} className="space-y-2">
+                  <input
+                    type="text"
+                    value={pgnOpponentName}
+                    onChange={(e) => setPgnOpponentName(e.target.value)}
+                    placeholder="Opponent full name"
+                    aria-label="Opponent full name"
+                    className="min-h-[34px] w-full min-w-0 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  <div className="flex min-w-0 gap-1.5">
+                    <input
+                      type="number"
+                      value={pgnRating}
+                      onChange={(e) => setPgnRating(e.target.value)}
+                      placeholder="Rating"
+                      aria-label="OTB Rating"
+                      className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 font-mono text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                    />
+                    <input
+                      ref={pgnFileInputRef}
+                      type="file"
+                      accept=".pgn,.txt"
+                      onChange={handlePgnFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => pgnFileInputRef.current?.click()}
+                      className="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                    >
+                      ↑ .pgn
+                    </button>
+                  </div>
+                  <textarea
+                    ref={pgnTextareaRef}
+                    rows={3}
+                    value={pgnText}
+                    onChange={(e) => setPgnText(e.target.value)}
+                    placeholder="Paste PGN games featuring this opponent..."
+                    className="w-full min-w-0 rounded-lg border border-[#475569] bg-[#0F172A] p-2 font-mono text-[11px] text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  <GoldButton
+                    type="submit"
+                    disabled={busy}
+                    className="min-h-[34px] w-full px-3 py-1.5"
+                  >
+                    {busy ? "Building…" : "Build OTB Dossier →"}
+                  </GoldButton>
+                </form>
+              ) : (
+                <form
+                  onSubmit={handleSearchSubmit}
+                  className="flex min-w-0 items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={queryInput}
+                    onChange={(e) => setQueryInput(e.target.value)}
+                    placeholder={
+                      mode === "directory"
+                        ? "Name, CFC or FIDE ID…"
+                        : mode === "lichess"
+                          ? "Lichess handle…"
+                          : "Chess.com handle…"
+                    }
+                    aria-label="Opponent search input"
+                    className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  <GoldButton
+                    type="submit"
+                    disabled={busy}
+                    className="min-h-[36px] shrink-0 whitespace-nowrap px-3 py-1.5"
+                  >
+                    {busy ? "…" : mode === "directory" ? "Find" : "Scout"}
+                  </GoldButton>
+                </form>
+              )}
+
+              {error && (
+                <p className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] font-medium leading-snug text-[#F87171]">
+                  {error}
+                </p>
+              )}
+
+              {/* Compact Lookup Results */}
+              {lookupResult && (
+                <div className="space-y-2 border-t border-[#334155] pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                      Matches ({lookupResult.players.length + lookupResult.handle_candidates.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLookupResult(null)}
+                      className="text-[10px] font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="max-h-60 space-y-2 overflow-y-auto pr-0.5">
+                    {lookupResult.players.map((pl) => (
+                      <div
+                        key={`${pl.source}-${pl.player_id}`}
+                        className="rounded-xl border border-[#334155] bg-[#0F172A]/85 p-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                              {pl.title ? (
+                                <span className="mr-1 rounded bg-[#F59E0B]/20 px-1 py-0.5 font-mono text-[9px] font-bold text-[#FBBF24]">
+                                  {pl.title}
+                                </span>
+                              ) : null}
+                              {pl.name}
+                            </p>
+                            <p className="mt-0.5 truncate text-[10px] tabular-nums text-[#94A3B8]">
+                              {pl.source} #{pl.player_id}
+                              {pl.standard_rating ? ` · Std ${pl.standard_rating}` : ""}
+                              {pl.rapid_rating ? ` · R ${pl.rapid_rating}` : ""}
+                            </p>
+                          </div>
+                          <StatusPill tone="slate" className="shrink-0 px-1.5 py-0.5 text-[9px]">
+                            {pl.source}
+                          </StatusPill>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <GoldButton
+                            disabled={busy}
+                            onClick={() => void openFederationDossier(pl)}
+                            className="min-h-[28px] px-2.5 py-0.5 text-[11px]"
+                          >
+                            {busy ? "…" : "Scout →"}
+                          </GoldButton>
+                          <SlateButton
+                            onClick={() => {
+                              prefillPgnFromFederation(pl);
+                              window.setTimeout(() => pgnTextareaRef.current?.focus(), 0);
+                            }}
+                            className="min-h-[28px] px-2.5 py-0.5 text-[11px]"
+                          >
+                            + PGN
+                          </SlateButton>
+                        </div>
+                      </div>
+                    ))}
+                    {lookupResult.handle_candidates.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                          Possible Handles
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {lookupResult.handle_candidates.map((cand) => (
+                            <button
+                              key={`${cand.platform}-${cand.username}`}
+                              type="button"
+                              onClick={() =>
+                                void scoutOnlineHandle(cand.platform, cand.username)
+                              }
+                              className="inline-flex min-h-[28px] max-w-full items-center gap-1 rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1 text-[10.5px] font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                            >
+                              <span className="shrink-0 text-[9px] uppercase text-[#94A3B8]">
+                                {cand.platform === "chesscom" ? "cc" : "li"}
+                              </span>
+                              <span className="truncate">@{cand.username}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </VyuhamCard>
+
+            {/* Pinned Offline Watchlist Card */}
+            <VyuhamCard data-testid="prep-watchlist-card" className="min-w-0 p-3">
+              <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#334155] pb-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                    Offline Watchlist
+                  </p>
+                  <p className="truncate text-[10.5px] text-[#94A3B8]">
+                    Cached on device · Zero-Wi-Fi
+                  </p>
+                </div>
+                <StatusPill tone="slate" className="shrink-0 px-2 py-0.5 text-[10px] tabular-nums">
+                  {watchlist.length} Pinned
+                </StatusPill>
+              </div>
+
+              {watchlist.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#334155] bg-[#0F172A]/60 px-3 py-5 text-center">
+                  <p className="text-xs font-semibold text-[#F8FAFC]">
+                    Watchlist empty
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
+                    Scout an opponent above and click{" "}
+                    <strong className="text-[#FBBF24]">Pin Offline</strong> for zero-Wi-Fi review.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {pagedWatchlist.map((entry) => {
+                    const isActive = currentWatchlistId === entry.id;
+                    const p = entry.payload as OpponentScoutResponse | null;
+                    const cachedRating =
+                      p?.ratings?.classical ??
+                      p?.ratings?.rapid ??
+                      p?.ratings?.blitz ??
+                      null;
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`rounded-xl border p-2.5 transition-all ${
+                          isActive
+                            ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-1 ring-[#F59E0B]/30"
+                            : "border-[#334155] bg-[#0F172A]/65 hover:border-[#475569]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (entry.payload) {
+                                setReport(
+                                  entry.payload as OpponentScoutResponse,
+                                );
+                              }
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                              {formatOpponentDisplayName(entry.platform, entry.opponentName)}
+                              {cachedRating ? (
+                                <span className="ml-1 font-mono text-[11px] font-normal text-[#94A3B8]">
+                                  ({cachedRating})
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="mt-0.5 truncate text-[10.5px] text-[#94A3B8]">
+                              {entry.platform === "otb"
+                                ? p?.federation
+                                  ? `${p.federation} OTB`
+                                  : "OTB"
+                                : entry.platform === "lichess"
+                                  ? "Lichess"
+                                  : "Chess.com"}{" "}
+                              · {formatAge(entry.cachedAt)}
+                            </p>
+                          </button>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <StatusPill tone="success" className="px-1.5 py-0.5 text-[9.5px]">
+                              ✓
+                            </StatusPill>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void removeFromWatchlist(
+                                  entry.id,
+                                  entry.opponentName,
+                                )
+                              }
+                              title="Remove from watchlist"
+                              aria-label={`Remove ${entry.opponentName}`}
+                              className="rounded-md px-1 py-0.5 text-[11px] text-[#94A3B8] hover:bg-[#334155] hover:text-[#F87171]"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <PaginationBar
+                page={watchlistPage}
+                totalPages={totalWatchlistPages}
+                onPageChange={setWatchlistPage}
+              />
+
+              <p className="mt-2.5 border-t border-[#334155] pt-2 text-[10.5px] text-[#94A3B8]">
+                {watchlist.length} dossier{watchlist.length === 1 ? "" : "s"} cached locally
               </p>
             </VyuhamCard>
           </div>
 
-          {/* Right Column: Opponent Dossier */}
-          <div className="lg:col-span-8">
-            <p className="mb-2.5 text-sm font-bold text-[#F8FAFC]">
-              Opponent Dossier
-            </p>
+          {/* Center Column: Opponent Dossier + Merged Fallback + White/Black Repertoire */}
+          <div data-testid="prep-center-dossier" className="min-w-0">
             {!report ? (
-              <VyuhamCard className="px-6 py-12 text-center">
+              <VyuhamCard className="px-5 py-10 text-center">
                 <p className="text-base font-bold text-[#F8FAFC]">
                   Ready to Scout Your Next Pairing
                 </p>
                 <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#94A3B8]">
-                  Search by <strong>Player Name, CFC ID, or FIDE ID</strong> when you only have the pairing sheet — or switch to <strong>Lichess</strong>, <strong>Chess.com</strong>, or <strong>OTB PGN</strong> to map their White &amp; Black repertoire.
+                  Use the left panel to search by <strong>Player Name, CFC ID, or FIDE ID</strong> — or switch to <strong>Lichess</strong>, <strong>Chess.com</strong>, or <strong>OTB PGN</strong> to map their White &amp; Black repertoire.
                 </p>
               </VyuhamCard>
             ) : (
-              <VyuhamCard className="space-y-5 p-5 sm:p-6">
+              <VyuhamCard className="min-w-0 space-y-3.5 p-4">
                 {/* Dossier Header */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-extrabold tracking-tight text-[#F8FAFC] sm:text-xl">
+                <div className="flex flex-wrap items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-lg font-extrabold tracking-tight text-[#F8FAFC]">
                       {formatOpponentDisplayName(report.platform, report.username)}
                       {primaryRating ? (
-                        <span className="ml-2 font-mono text-base font-bold tabular-nums text-[#FBBF24]">
+                        <span className="ml-2 font-mono text-sm font-bold tabular-nums text-[#FBBF24]">
                           ({primaryRating}
                           {report.federation ? ` ${report.federation}` : ""})
                         </span>
                       ) : null}
                     </h2>
-                    <p className="mt-0.5 text-xs text-[#94A3B8]">
+                    <p className="mt-0.5 text-[11.5px] text-[#94A3B8]">
                       {report.federation && report.federation_id
                         ? `${report.federation} #${report.federation_id} · `
                         : ""}
                       {report.total_games_sampled} Games Parsed
                       {report.recent_30d_games > 0
-                        ? ` · ${report.recent_30d_games} in Last 30 Days (3× Weighted)`
+                        ? ` · ${report.recent_30d_games} in 30d`
                         : ""}
                       {report.avg_acpl !== null
-                        ? ` · Avg ACPL ${report.avg_acpl}`
+                        ? ` · ACPL ${report.avg_acpl}`
                         : ""}
                       {report.blunder_rate_per_game !== null
-                        ? ` · ${report.blunder_rate_per_game.toFixed(1)} blunders/game`
+                        ? ` · ${report.blunder_rate_per_game.toFixed(1)} bl/g`
                         : ""}
                     </p>
                     {fallbackPlan && fallbackPlan.ratingBreakdown.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {fallbackPlan.ratingBreakdown.map((item) => (
                           <span
                             key={item.label}
-                            className="inline-flex items-center rounded-md border border-[#334155] bg-[#0F172A]/85 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#E2E8F0]"
+                            className="inline-flex items-center rounded-md border border-[#334155] bg-[#0F172A]/85 px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-[#E2E8F0]"
                           >
                             {item.label === "Standard" ? "Std" : item.label} {item.value}
                           </span>
@@ -1258,13 +1260,413 @@ export default function OpponentPrepPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     {isSavedInWatchlist ? (
-                      <StatusPill tone="success">✓ Pinned Offline</StatusPill>
+                      <StatusPill tone="success" className="py-1 text-[11px]">
+                        ✓ Pinned Offline
+                      </StatusPill>
                     ) : (
-                      <GoldButton onClick={() => void saveCurrentToWatchlist()}>
+                      <GoldButton
+                        onClick={() => void saveCurrentToWatchlist()}
+                        className="min-h-[34px] px-3 py-1"
+                      >
                         Pin Offline
                       </GoldButton>
+                    )}
+                    {(report.total_games_sampled === 0 || report.platform === "otb") && (
+                      <SlateButton
+                        data-testid="link-handle-toggle"
+                        active={handleOverrideOpen}
+                        aria-expanded={handleOverrideOpen}
+                        onClick={() =>
+                          setHandleOverrideOpenState({
+                            key: activeDossierKey,
+                            open: !handleOverrideOpen,
+                          })
+                        }
+                        className="min-h-[34px] whitespace-nowrap px-2.5 py-1 text-[11px]"
+                      >
+                        {handleOverrideOpen ? "Hide handle" : "Link handle"}
+                      </SlateButton>
+                    )}
+                  </div>
+                </div>
+
+                {/* Collapsed Handle Override Form (only visible after clicking "Link handle") */}
+                {handleOverrideOpen &&
+                  (report.total_games_sampled === 0 || report.platform === "otb") && (
+                    <form
+                      onSubmit={(e) => void linkHandleToCurrentReport(e)}
+                      className="flex flex-col gap-2 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 p-2.5 sm:flex-row sm:items-center"
+                    >
+                      <select
+                        aria-label="Online handle platform"
+                        value={inlinePlatform}
+                        onChange={(e) =>
+                          setInlinePlatform(
+                            e.target.value === "chesscom" ? "chesscom" : "lichess",
+                          )
+                        }
+                        className="min-h-[34px] shrink-0 rounded-lg border border-[#475569] bg-[#0F172A] px-2 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
+                      >
+                        <option value="lichess">Lichess</option>
+                        <option value="chesscom">Chess.com</option>
+                      </select>
+                      <input
+                        type="text"
+                        data-testid="inline-handle-override-input"
+                        value={inlineHandleValue}
+                        onChange={(e) =>
+                          setInlineHandleDraft({
+                            key: activeDossierKey,
+                            value: e.target.value,
+                          })
+                        }
+                        placeholder="Known Lichess / Chess.com handle..."
+                        className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="inline-handle-override-submit"
+                        disabled={busy}
+                        className="inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[#F59E0B]/60 bg-[#0F172A] px-3 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] disabled:opacity-60"
+                      >
+                        {busy ? "Linking…" : "Link & Scan →"}
+                      </button>
+                    </form>
+                  )}
+
+                {/* 30-Day Recent Form Strip (when games are parsed) */}
+                {report.total_games_sampled > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3 py-2 text-xs">
+                    <StatusPill tone="gold" className="py-0.5 text-[10.5px]">
+                      30-Day Form
+                    </StatusPill>
+                    <span className="font-semibold tabular-nums text-[#F8FAFC]">
+                      {report.recent_form.wins}W–{report.recent_form.draws}D–
+                      {report.recent_form.losses}L ({report.recent_form.win_rate}%)
+                    </span>
+                    {report.style_notes[0] && (
+                      <span className="min-w-0 text-[11.5px] text-[#E2E8F0]">
+                        · {report.style_notes[0]}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Merged Compact Rating-Band Fallback + Core Lines + Coaching Bullets Card */}
+                {report.total_games_sampled === 0 && fallbackPlan && (
+                  <div
+                    data-testid="rating-band-fallback-panel"
+                    className="space-y-2.5 rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <h3 className="text-xs font-bold text-[#F8FAFC]">
+                          Rating-Band Fallback
+                        </h3>
+                        <StatusPill tone="gold" className="px-2 py-0.5 text-[10px]">
+                          {fallbackPlan.bandLabel}
+                        </StatusPill>
+                        <StatusPill tone="slate" className="px-2 py-0.5 text-[10px]">
+                          Maia {fallbackPlan.maiaElo}
+                        </StatusPill>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="rating-band-fallback-toggle"
+                        aria-pressed={fallbackEnabled}
+                        onClick={() =>
+                          setFallbackOverride({
+                            key: activeDossierKey,
+                            enabled: !fallbackEnabled,
+                          })
+                        }
+                        className={`inline-flex shrink-0 items-center rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition-colors ${
+                          fallbackEnabled
+                            ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
+                            : "border-[#475569] bg-[#1E293B] text-[#E2E8F0] hover:border-[#F59E0B]"
+                        }`}
+                      >
+                        Fallback: {fallbackEnabled ? "On" : "Off"}
+                      </button>
+                    </div>
+
+                    {fallbackEnabled && (
+                      <>
+                        <p className="text-[11.5px] leading-snug text-[#CBD5E1]">
+                          {fallbackPlan.ratingSpreadNote}
+                        </p>
+
+                        <div className="grid gap-2.5 border-t border-[#334155]/80 pt-2.5 sm:grid-cols-2">
+                          <div className="min-w-0 space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                              Your Core Lines
+                            </p>
+                            {coreLines.length > 0 ? (
+                              <div className="space-y-1">
+                                {coreLines.map((node) => (
+                                  <Link
+                                    key={node.id}
+                                    href="/openings?mode=drill"
+                                    className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[#334155] bg-[#1E293B]/75 px-2.5 py-1.5 text-[11px] transition-colors hover:border-[#F59E0B]/60"
+                                  >
+                                    <span className="min-w-0 truncate font-semibold text-[#F8FAFC]">
+                                      <span className="mr-1 font-mono text-[#FBBF24]">
+                                        {node.eco}
+                                      </span>
+                                      {node.name}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[10px] text-[#94A3B8]">
+                                      {Math.round(node.masteryPct)}%
+                                    </span>
+                                  </Link>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-[#94A3B8]">
+                                No focus lines yet.{" "}
+                                <Link
+                                  href="/openings"
+                                  className="font-semibold text-[#FBBF24] hover:underline"
+                                >
+                                  Configure →
+                                </Link>
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                              Coaching Focus
+                            </p>
+                            <ul className="space-y-1 text-[11px] leading-snug text-[#CBD5E1]">
+                              {fallbackPlan.prepChecklist.map((item) => (
+                                <li key={item} className="flex items-start gap-1.5">
+                                  <span className="mt-px shrink-0 text-[#FBBF24]">•</span>
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* White & Black Repertoire Grid */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                  {/* White Repertoire */}
+                  <div className="vyuham-subcard min-w-0 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <h3 className="truncate text-xs font-bold text-[#F8FAFC]">
+                          ♔ White Repertoire
+                        </h3>
+                        {report.total_games_sampled === 0 && (
+                          <StatusPill tone="slate" className="px-1.5 py-0.5 text-[9.5px]">
+                            Unverified · 0
+                          </StatusPill>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-[10.5px] text-[#94A3B8]">
+                        You play Black
+                      </span>
+                    </div>
+                    {report.as_white.length === 0 ? (
+                      <p className="py-2 text-[11px] leading-snug text-[#94A3B8]">
+                        0 games parsed — unverified. Use Link handle, Attach PGN, or Fallback above.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {report.as_white.slice(0, 4).map((line) => (
+                          <div
+                            key={`w-${line.eco}-${line.name}`}
+                            className="rounded-lg border border-[#334155] bg-[#1E293B]/75 p-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-[11.5px] font-bold text-[#F8FAFC]">
+                                  <span className="mr-1 font-mono text-[#FBBF24]">
+                                    {line.eco}
+                                  </span>
+                                  {line.name}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10.5px] tabular-nums text-[#94A3B8]">
+                                  {line.weighted_share_pct}% · {line.games}g · {line.win_rate}% score
+                                </p>
+                              </div>
+                              <Link
+                                href={buildWarmupUrl({
+                                  eco: line.eco,
+                                  moves: line.sample_moves_san,
+                                  color: line.warmup_color_for_you,
+                                })}
+                                className="shrink-0 rounded-md bg-[#F59E0B]/15 px-2 py-0.5 text-[10.5px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                              >
+                                ⚡ Drill
+                              </Link>
+                            </div>
+                            {line.sample_moves_san.length > 0 && (
+                              <p className="mt-1 truncate font-mono text-[10px] text-[#94A3B8]">
+                                {line.sample_moves_san.slice(0, 8).join(" ")}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Black Repertoire */}
+                  <div className="vyuham-subcard min-w-0 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <h3 className="truncate text-xs font-bold text-[#F8FAFC]">
+                          ♚ Black Repertoire
+                        </h3>
+                        {report.total_games_sampled === 0 && (
+                          <StatusPill tone="slate" className="px-1.5 py-0.5 text-[9.5px]">
+                            Unverified · 0
+                          </StatusPill>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-[10.5px] text-[#94A3B8]">
+                        You play White
+                      </span>
+                    </div>
+                    {report.as_black.length === 0 ? (
+                      <p className="py-2 text-[11px] leading-snug text-[#94A3B8]">
+                        0 games parsed — unverified. Use Link handle, Attach PGN, or Fallback above.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {report.as_black.slice(0, 4).map((line) => (
+                          <div
+                            key={`b-${line.eco}-${line.name}`}
+                            className="rounded-lg border border-[#334155] bg-[#1E293B]/75 p-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-[11.5px] font-bold text-[#F8FAFC]">
+                                  <span className="mr-1 font-mono text-[#FBBF24]">
+                                    {line.eco}
+                                  </span>
+                                  {line.name}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10.5px] tabular-nums text-[#94A3B8]">
+                                  {line.weighted_share_pct}% · {line.games}g · {line.win_rate}% score
+                                </p>
+                              </div>
+                              <Link
+                                href={buildWarmupUrl({
+                                  eco: line.eco,
+                                  moves: line.sample_moves_san,
+                                  color: line.warmup_color_for_you,
+                                })}
+                                className="shrink-0 rounded-md bg-[#F59E0B]/15 px-2 py-0.5 text-[10.5px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B] hover:text-[#0F172A]"
+                              >
+                                ⚡ Drill
+                              </Link>
+                            </div>
+                            {line.sample_moves_san.length > 0 && (
+                              <p className="mt-1 truncate font-mono text-[10px] text-[#94A3B8]">
+                                {line.sample_moves_san.slice(0, 8).join(" ")}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </VyuhamCard>
+            )}
+          </div>
+
+          {/* Right Rail: Warm-Up / Sparring + Export + Hall Notes + Public Lookup Links */}
+          <aside data-testid="prep-right-rail" className="min-w-0 space-y-3">
+            {!report ? (
+              <VyuhamCard className="p-3.5">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                  Pre-Round Toolkit
+                </p>
+                <p className="mt-1.5 text-[11.5px] leading-snug text-[#94A3B8]">
+                  Select a pinned opponent or scout a pairing to unlock targeted Maia sparring, Markdown dossier export, hall notes, and federation lookups.
+                </p>
+              </VyuhamCard>
+            ) : (
+              <>
+                {/* Card 1: Warm-Up, Sparring & Export */}
+                <VyuhamCard data-testid="prep-actions-card" className="min-w-0 space-y-2 p-3.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                    Warm-Up &amp; Sparring
+                  </p>
+
+                  {primaryWarmupLine ? (
+                    <>
+                      <div className="rounded-xl border border-[#F59E0B]/40 bg-gradient-to-br from-amber-950/35 to-[#0F172A] p-2.5">
+                        <p className="truncate font-mono text-xs font-bold text-[#F8FAFC]">
+                          {primaryWarmupLine.eco} · {primaryWarmupLine.name}
+                        </p>
+                        {primaryWarmupLine.sample_moves_san.length > 0 && (
+                          <p className="mt-0.5 truncate font-mono text-[10.5px] text-[#94A3B8]">
+                            {primaryWarmupLine.sample_moves_san.slice(0, 8).join(" ")}
+                          </p>
+                        )}
+                      </div>
+                      <Link
+                        href={buildWarmupUrl({
+                          eco: primaryWarmupLine.eco,
+                          moves: primaryWarmupLine.sample_moves_san,
+                          color: primaryWarmupLine.warmup_color_for_you,
+                        })}
+                        className="flex min-h-[38px] w-full items-center justify-center rounded-xl bg-[#F59E0B] px-3 py-2 text-center text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                      >
+                        ⚡ Practice This Line (10 Min)
+                      </Link>
+                      {fallbackPlan && (
+                        <Link
+                          href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
+                          className="flex min-h-[36px] w-full items-center justify-center rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-center text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                        >
+                          Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
+                        </Link>
+                      )}
+                    </>
+                  ) : fallbackPlan ? (
+                    <>
+                      <Link
+                        href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
+                        className="flex min-h-[38px] w-full items-center justify-center rounded-xl bg-[#F59E0B] px-3 py-2 text-center text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                      >
+                        ⚡ Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
+                      </Link>
+                      <Link
+                        href={`/openings?mode=spar&elo=${fallbackPlan.maiaElo}`}
+                        className="flex min-h-[36px] w-full items-center justify-center rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-center text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
+                      >
+                        Spar My Repertoire (Maia {fallbackPlan.maiaElo}) →
+                      </Link>
+                    </>
+                  ) : null}
+
+                  <div className="space-y-1.5 border-t border-[#334155] pt-2">
+                    {(report.platform === "otb" || report.total_games_sampled === 0) && (
+                      <SlateButton
+                        onClick={() => {
+                          setPgnOpponentName(report.username);
+                          setPgnRating(primaryRating ? String(primaryRating) : "");
+                          setPgnFed(report.federation ?? "");
+                          setPgnFedId(report.federation_id ?? "");
+                          setMode("pgn");
+                          window.setTimeout(() => pgnTextareaRef.current?.focus(), 0);
+                        }}
+                        className="min-h-[34px] w-full justify-center px-3 py-1.5"
+                      >
+                        + Attach OTB PGN
+                      </SlateButton>
                     )}
                     <SlateButton
                       onClick={() => {
@@ -1286,460 +1688,73 @@ export default function OpponentPrepPage() {
                         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                         showToast(`Exported dossier-${slug}.md`);
                       }}
+                      className="min-h-[34px] w-full justify-center px-3 py-1.5"
                     >
-                      Export Dossier
+                      Export Dossier (.md)
                     </SlateButton>
-                    {report.platform === "otb" && (
-                      <SlateButton
-                        onClick={() => {
-                          setPgnOpponentName(report.username);
-                          setPgnRating(primaryRating ? String(primaryRating) : "");
-                          setPgnFed(report.federation ?? "");
-                          setPgnFedId(report.federation_id ?? "");
-                          setMode("pgn");
-                          setSearchDrawerOpen(true);
-                        }}
-                      >
-                        + Attach OTB PGN
-                      </SlateButton>
-                    )}
-                    {report.profile_url && (
-                      <a
-                        href={report.profile_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-[38px] items-center rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC]"
-                      >
-                        Profile ↗
-                      </a>
-                    )}
                   </div>
-                </div>
+                </VyuhamCard>
 
-                {/* 30-Day Recent Form / OTB Profile + Inline Handle Override Strip */}
-                <div className="space-y-3 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                      <StatusPill tone="gold">
-                        {report.total_games_sampled > 0
-                          ? "30-Day Recent Form"
-                          : "OTB Profile"}
-                      </StatusPill>
-                      {report.total_games_sampled > 0 && (
-                        <span className="font-semibold text-[#F8FAFC] tabular-nums">
-                          {report.recent_form.wins}W–{report.recent_form.draws}D–
-                          {report.recent_form.losses}L ({report.recent_form.win_rate}% score)
-                        </span>
-                      )}
-                      {report.style_notes[0] && (
-                        <span className="text-[#E2E8F0]">
-                          {report.total_games_sampled > 0 ? "· " : ""}
-                          {report.style_notes[0]}
-                        </span>
-                      )}
-                    </div>
-                    {report.total_games_sampled === 0 && (
-                      <button
-                        type="button"
-                        data-testid="rating-band-fallback-toggle"
-                        aria-pressed={fallbackEnabled}
-                        onClick={() =>
-                          setFallbackOverride({
-                            key: activeDossierKey,
-                            enabled: !fallbackEnabled,
-                          })
-                        }
-                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                          fallbackEnabled
-                            ? "border-[#F59E0B] bg-[#F59E0B] text-[#0F172A]"
-                            : "border-[#475569] bg-[#0F172A] text-[#E2E8F0] hover:border-[#F59E0B]"
-                        }`}
-                      >
-                        Rating-Band Fallback: {fallbackEnabled ? "On" : "Off"}
-                      </button>
-                    )}
-                  </div>
-
-                  {(report.total_games_sampled === 0 || report.platform === "otb") && (
-                    <form
-                      onSubmit={(e) => void linkHandleToCurrentReport(e)}
-                      className="flex flex-col gap-2 border-t border-[#F59E0B]/20 pt-2.5 sm:flex-row sm:items-center"
+                {/* Card 2: Compact Hall Notes */}
+                <VyuhamCard data-testid="prep-hall-notes-card" className="min-w-0 space-y-2 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="scout-hall-notes"
+                      className="text-[10.5px] font-bold uppercase tracking-wider text-[#94A3B8]"
                     >
-                      <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                        Handle Override
-                      </span>
-                      <select
-                        aria-label="Online handle platform"
-                        value={inlinePlatform}
-                        onChange={(e) =>
-                          setInlinePlatform(
-                            e.target.value === "chesscom" ? "chesscom" : "lichess",
-                          )
-                        }
-                        className="min-h-[36px] shrink-0 rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none"
-                      >
-                        <option value="lichess">Lichess</option>
-                        <option value="chesscom">Chess.com</option>
-                      </select>
-                      <input
-                        type="text"
-                        data-testid="inline-handle-override-input"
-                        value={inlineHandleValue}
-                        onChange={(e) =>
-                          setInlineHandleDraft({
-                            key: activeDossierKey,
-                            value: e.target.value,
-                          })
-                        }
-                        placeholder="Link known Lichess / Chess.com handle..."
-                        className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-3 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        data-testid="inline-handle-override-submit"
-                        disabled={busy}
-                        className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-[#F59E0B]/60 bg-[#0F172A] px-3 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#F59E0B] hover:text-[#0F172A] disabled:opacity-60"
-                      >
-                        {busy ? "Linking…" : "Link & Scan →"}
-                      </button>
-                    </form>
-                  )}
-                </div>
-
-                {/* Rating-Band Fallback Prep Plan (shown when 0 games parsed & toggle is On) */}
-                {report.total_games_sampled === 0 && fallbackEnabled && fallbackPlan && (
-                  <div
-                    data-testid="rating-band-fallback-panel"
-                    className="space-y-4 rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4"
+                      Hall Notes
+                    </label>
+                    <span className="text-[10px] text-[#64748B]">Offline saved</span>
+                  </div>
+                  <textarea
+                    id="scout-hall-notes"
+                    data-testid="hall-notes-input"
+                    rows={2}
+                    value={hallNotesValue}
+                    onChange={(e) =>
+                      setHallNotesDraft({
+                        key: activeDossierKey,
+                        value: e.target.value,
+                      })
+                    }
+                    placeholder="Round #, board #, crosstable notes..."
+                    className="w-full min-w-0 resize-none rounded-lg border border-[#475569] bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
+                  />
+                  <SlateButton
+                    data-testid="hall-notes-save"
+                    onClick={() => void saveHallNotes()}
+                    className="min-h-[32px] w-full justify-center px-3 py-1 text-[11px]"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-[#F8FAFC]">
-                            Rating-Band Fallback Prep Plan
-                          </h3>
-                          <StatusPill tone="gold">{fallbackPlan.bandLabel}</StatusPill>
-                          <StatusPill tone="slate">Maia {fallbackPlan.maiaElo}</StatusPill>
-                        </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#CBD5E1]">
-                          {fallbackPlan.ratingSpreadNote}
-                        </p>
-                      </div>
-                    </div>
+                    Save Note
+                  </SlateButton>
+                </VyuhamCard>
 
-                    {/* Sparring & OTB Actions */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#F59E0B] px-3.5 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
-                      >
-                        ⚡ Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
-                      </Link>
-                      <Link
-                        href={`/openings?mode=spar&elo=${fallbackPlan.maiaElo}`}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[#475569] bg-[#1E293B] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
-                      >
-                        Spar My Repertoire (Maia {fallbackPlan.maiaElo}) →
-                      </Link>
-                      <SlateButton
-                        onClick={() => {
-                          setPgnOpponentName(report.username);
-                          setPgnRating(primaryRating ? String(primaryRating) : "");
-                          setPgnFed(report.federation ?? "");
-                          setPgnFedId(report.federation_id ?? "");
-                          setMode("pgn");
-                          setSearchDrawerOpen(true);
-                        }}
-                      >
-                        + Attach OTB PGN
-                      </SlateButton>
-                    </div>
-
-                    {/* Dynamic Core Lines to Prep */}
-                    <div className="space-y-2 border-t border-[#334155] pt-3">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                        Your Core Lines to Prep
-                      </p>
-                      {coreLines.length > 0 ? (
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {coreLines.map((node) => (
-                            <Link
-                              key={node.id}
-                              href="/openings?mode=drill"
-                              className="flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#1E293B]/70 px-3 py-2 text-xs transition-colors hover:border-[#F59E0B]/60"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-[#F8FAFC]">
-                                  <span className="mr-1.5 font-mono text-[#FBBF24]">
-                                    {node.eco}
-                                  </span>
-                                  {node.name}
-                                </p>
-                                <p className="text-[10px] capitalize text-[#94A3B8]">
-                                  {node.color} · {Math.round(node.masteryPct)}% mastery
-                                </p>
-                              </div>
-                              <span className="shrink-0 text-[11px] font-bold text-[#FBBF24]">
-                                Drill →
-                              </span>
-                            </Link>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-[#94A3B8]">
-                          No focus openings configured yet.{" "}
-                          <Link
-                            href="/openings"
-                            className="font-semibold text-[#FBBF24] hover:underline"
-                          >
-                            Configure Focus Openings →
-                          </Link>
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Checklist */}
-                    <ul className="space-y-1 border-t border-[#334155] pt-3 text-xs text-[#CBD5E1]">
-                      {fallbackPlan.prepChecklist.map((item) => (
-                        <li key={item} className="flex items-start gap-2">
-                          <span className="mt-0.5 text-[#FBBF24]">•</span>
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    {/* Public OTB Context & Lookup Links */}
-                    {publicLookupLinks.length > 0 && (
-                      <div className="space-y-2 border-t border-[#334155] pt-3">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                          Public OTB Context &amp; Lookup Links
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {publicLookupLinks.map((lnk) => (
-                            <a
-                              key={lnk.label}
-                              href={lnk.href}
-                              target="_blank"
-                              rel="noreferrer"
-                              title={lnk.hint}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
-                            >
-                              {lnk.label} ↗
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Hall Notes */}
-                    <div className="space-y-2 border-t border-[#334155] pt-3">
-                      <label
-                        htmlFor="scout-hall-notes"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]"
-                      >
-                        Hall Notes (Saved with Pinned Offline Dossier)
-                      </label>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <textarea
-                          id="scout-hall-notes"
-                          data-testid="hall-notes-input"
-                          rows={2}
-                          value={hallNotesValue}
-                          onChange={(e) =>
-                            setHallNotesDraft({
-                              key: activeDossierKey,
-                              value: e.target.value,
-                            })
-                          }
-                          placeholder="Round #, board #, recent crosstable notes, or reminders for the hall..."
-                          className="min-w-0 flex-1 rounded-xl border border-[#475569] bg-[#1E293B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8] focus:border-[#F59E0B] focus:outline-none"
-                        />
-                        <SlateButton
-                          data-testid="hall-notes-save"
-                          onClick={() => void saveHallNotes()}
-                          className="self-start sm:self-end"
+                {/* Card 3: Public Lookup Links */}
+                {publicLookupLinks.length > 0 && (
+                  <VyuhamCard data-testid="prep-lookup-links-card" className="min-w-0 space-y-2 p-3.5">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      Public Lookup Links
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {publicLookupLinks.map((lnk) => (
+                        <a
+                          key={lnk.label}
+                          href={lnk.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={lnk.hint}
+                          className="inline-flex min-w-0 items-center justify-between gap-1 rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-semibold text-[#E2E8F0] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
                         >
-                          Save Note
-                        </SlateButton>
-                      </div>
+                          <span className="truncate">{lnk.label}</span>
+                          <span className="shrink-0 text-[#94A3B8]">↗</span>
+                        </a>
+                      ))}
                     </div>
-                  </div>
+                  </VyuhamCard>
                 )}
-
-                {/* Side-by-Side White & Black Repertoire Cards */}
-                <div className="grid gap-4 md:grid-cols-2">
-                  {/* White Repertoire */}
-                  <div className="vyuham-subcard p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-[#F8FAFC]">
-                          ♔ White Repertoire
-                        </h3>
-                        {report.total_games_sampled === 0 && (
-                          <StatusPill tone="slate" className="py-0.5 text-[10px]">
-                            Unverified · 0 Games
-                          </StatusPill>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-[#94A3B8]">
-                        You play Black
-                      </span>
-                    </div>
-                    {report.as_white.length === 0 ? (
-                      <p className="py-4 text-xs text-[#94A3B8]">
-                        0 games parsed — treat as unverified. Link a handle above, attach OTB PGNs, or prep your own core lines via Rating-Band Fallback.
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {report.as_white.slice(0, 4).map((line) => (
-                          <div
-                            key={`w-${line.eco}-${line.name}`}
-                            className="rounded-xl border border-[#334155] bg-[#1E293B]/75 p-3"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                                  <span className="mr-1.5 font-mono text-[#FBBF24]">
-                                    {line.eco}
-                                  </span>
-                                  {line.name}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
-                                  {line.weighted_share_pct}% share · {line.games}{" "}
-                                  games · {line.win_rate}% score
-                                </p>
-                              </div>
-                              <Link
-                                href={buildWarmupUrl({
-                                  eco: line.eco,
-                                  moves: line.sample_moves_san,
-                                  color: line.warmup_color_for_you,
-                                })}
-                                className="shrink-0 rounded-lg bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B] hover:text-[#0F172A]"
-                              >
-                                ⚡ Warm-Up
-                              </Link>
-                            </div>
-                            {line.sample_moves_san.length > 0 && (
-                              <p className="mt-1.5 truncate font-mono text-[11px] text-[#94A3B8]">
-                                {line.sample_moves_san.slice(0, 8).join(" ")}
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Black Repertoire */}
-                  <div className="vyuham-subcard p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-[#F8FAFC]">
-                          ♚ Black Repertoire
-                        </h3>
-                        {report.total_games_sampled === 0 && (
-                          <StatusPill tone="slate" className="py-0.5 text-[10px]">
-                            Unverified · 0 Games
-                          </StatusPill>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-[#94A3B8]">
-                        You play White
-                      </span>
-                    </div>
-                    {report.as_black.length === 0 ? (
-                      <p className="py-4 text-xs text-[#94A3B8]">
-                        0 games parsed — treat as unverified. Link a handle above, attach OTB PGNs, or prep your own core lines via Rating-Band Fallback.
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {report.as_black.slice(0, 4).map((line) => (
-                          <div
-                            key={`b-${line.eco}-${line.name}`}
-                            className="rounded-xl border border-[#334155] bg-[#1E293B]/75 p-3"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-bold text-[#F8FAFC]">
-                                  <span className="mr-1.5 font-mono text-[#FBBF24]">
-                                    {line.eco}
-                                  </span>
-                                  {line.name}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-[#94A3B8] tabular-nums">
-                                  {line.weighted_share_pct}% share · {line.games}{" "}
-                                  games · {line.win_rate}% score
-                                </p>
-                              </div>
-                              <Link
-                                href={buildWarmupUrl({
-                                  eco: line.eco,
-                                  moves: line.sample_moves_san,
-                                  color: line.warmup_color_for_you,
-                                })}
-                                className="shrink-0 rounded-lg bg-[#F59E0B]/15 px-2.5 py-1 text-[11px] font-bold text-[#FBBF24] ring-1 ring-[#F59E0B]/35 hover:bg-[#F59E0B] hover:text-[#0F172A]"
-                              >
-                                ⚡ Warm-Up
-                              </Link>
-                            </div>
-                            {line.sample_moves_san.length > 0 && (
-                              <p className="mt-1.5 truncate font-mono text-[11px] text-[#94A3B8]">
-                                {line.sample_moves_san.slice(0, 8).join(" ")}
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Compact Hall Notes display when games are parsed and notes exist */}
-                {report.total_games_sampled > 0 && hallNotesValue.trim().length > 0 && (
-                  <div className="rounded-xl border border-[#334155] bg-[#0F172A]/70 px-3.5 py-2.5 text-xs">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
-                      Saved Hall Notes
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap text-[#E2E8F0]">
-                      {hallNotesValue}
-                    </p>
-                  </div>
-                )}
-
-                {/* Bottom Pre-Game Warm-Up Recommendation Banner */}
-                {primaryWarmupLine && (
-                  <div className="flex flex-col gap-3 rounded-2xl border border-[#F59E0B]/55 bg-gradient-to-r from-amber-950/40 via-[#1E293B] to-[#1E293B] p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                        Pre-Game Warm-Up Recommendation
-                      </p>
-                      <p className="mt-1 truncate font-mono text-sm font-bold text-[#F8FAFC]">
-                        {primaryWarmupLine.eco} · {primaryWarmupLine.name}
-                      </p>
-                      {primaryWarmupLine.sample_moves_san.length > 0 && (
-                        <p className="mt-0.5 truncate font-mono text-xs text-[#94A3B8]">
-                          {primaryWarmupLine.sample_moves_san
-                            .slice(0, 10)
-                            .join(" ")}
-                        </p>
-                      )}
-                    </div>
-                    <Link
-                      href={buildWarmupUrl({
-                        eco: primaryWarmupLine.eco,
-                        moves: primaryWarmupLine.sample_moves_san,
-                        color: primaryWarmupLine.warmup_color_for_you,
-                      })}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#F59E0B] px-5 py-2.5 text-xs font-bold text-[#0F172A] shadow-sm transition-colors hover:bg-[#D97706]"
-                    >
-                      ⚡ Practice This Line Now (10 Min)
-                    </Link>
-                  </div>
-                )}
-              </VyuhamCard>
+              </>
             )}
-          </div>
+          </aside>
         </div>
 
         {toast && (
