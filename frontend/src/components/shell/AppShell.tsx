@@ -55,7 +55,9 @@ import {
   PROFILE_UPDATED_EVENT,
   emitProfileUpdated,
   loadAccountSettings,
+  loadActiveViewMode,
   saveAccountSettings,
+  saveActiveViewMode,
   type UserAccountRole,
 } from "@/lib/settings/accountSettings";
 import {
@@ -178,6 +180,7 @@ export function AppShell({
   const pathname = usePathname();
   const isClient = useIsClient();
   const [roleOverride, setRoleOverride] = useState<UserAccountRole | undefined>(undefined);
+  const [activeViewModeOverride, setActiveViewModeOverride] = useState<UserAccountRole | null | undefined>(undefined);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [navPendingPath, setNavPendingPath] = useState<string | null>(null);
@@ -498,12 +501,28 @@ export function AppShell({
             ? md.chesscom_username.trim()
             : "";
 
-        // Also check public.profiles if the table exists
-        const { data: profileRow } = await supabase
+        // Also check public.profiles if the table exists (including authoritative account_role)
+        let profileRow: {
+          display_name?: string | null;
+          lichess_handles?: string[] | null;
+          chesscom_handles?: string[] | null;
+          account_role?: string | null;
+        } | null = null;
+        const primaryProfile = await supabase
           .from("profiles")
-          .select("display_name, lichess_handles, chesscom_handles")
+          .select("display_name, lichess_handles, chesscom_handles, account_role")
           .eq("user_id", user.id)
           .maybeSingle();
+        if (!primaryProfile.error) {
+          profileRow = primaryProfile.data;
+        } else {
+          const fallbackProfile = await supabase
+            .from("profiles")
+            .select("display_name, lichess_handles, chesscom_handles")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          profileRow = fallbackProfile.data;
+        }
 
         if (!active) return;
 
@@ -515,13 +534,21 @@ export function AppShell({
           resolvedChesscom = profileRow.chesscom_handles[0];
         }
 
-        if (metadataRole === "coach") {
-          const currentSettings = loadAccountSettings();
-          if (currentSettings.role !== "coach") {
-            saveAccountSettings({ ...currentSettings, role: "coach" });
-          }
+        const authoritativeRole: UserAccountRole =
+          profileRow?.account_role === "coach" || profileRow?.account_role === "player"
+            ? profileRow.account_role
+            : metadataRole === "coach"
+              ? "coach"
+              : "player";
+        const currentSettings = loadAccountSettings();
+        if (currentSettings.role !== authoritativeRole) {
+          saveAccountSettings({ ...currentSettings, role: authoritativeRole });
         }
-        setRoleOverride(metadataRole);
+        if (authoritativeRole !== "coach") {
+          saveActiveViewMode(null);
+          setActiveViewModeOverride(null);
+        }
+        setRoleOverride(authoritativeRole);
 
         cachedChesscomHandle = resolvedChesscom;
         cachedProfileCheckedAt = Date.now();
@@ -631,6 +658,7 @@ export function AppShell({
         setHandleOverride(updated.lichessHandle);
       }
       setRoleOverride(loadAccountSettings().role);
+      setActiveViewModeOverride(loadActiveViewMode());
       const latestSync = loadCachedLichessSync();
       if (latestSync) setSyncDataOverride(latestSync);
       setLocalTick((t) => t + 1);
@@ -742,7 +770,11 @@ export function AppShell({
     cachedChesscomHandle = "";
     resetCloudSyncCooldown();
     clearCachedShellProfile();
+    saveActiveViewMode(null);
+    setRoleOverride(undefined);
+    setActiveViewModeOverride(undefined);
     clearUserSessionLocalCache({ preserveForUserId: previousUserId });
+    emitProfileUpdated();
     disableGuestDemoCookie();
     await createClient().auth.signOut();
     router.replace("/login");
@@ -861,25 +893,36 @@ export function AppShell({
     return loadAccountSettings().role;
   }, [isClient, localTick, roleOverride]);
 
+  const isCoachAccount = accountRole === "coach";
+  const activeViewMode: UserAccountRole = useMemo(() => {
+    void localTick;
+    if (!isCoachAccount) return "player";
+    if (activeViewModeOverride) return activeViewModeOverride;
+    if (!isClient) return "coach";
+    return loadActiveViewMode() ?? "coach";
+  }, [activeViewModeOverride, isClient, isCoachAccount, localTick]);
+
   const isCoachMode =
     mode === "coach" ||
-    (mode === undefined && (Boolean(pathname?.startsWith("/coach")) || accountRole === "coach"));
+    (mode === undefined &&
+      (Boolean(pathname?.startsWith("/coach")) ||
+        (isCoachAccount && activeViewMode === "coach")));
 
   const handleSwitchRole = useCallback(
-    (nextRole: UserAccountRole) => {
-      const current = loadAccountSettings();
-      saveAccountSettings({ ...current, role: nextRole });
-      setRoleOverride(nextRole);
+    (nextView: UserAccountRole) => {
+      if (!isCoachAccount && nextView === "coach") return;
+      saveActiveViewMode(nextView);
+      setActiveViewModeOverride(nextView);
       emitProfileUpdated();
       setProfileMenuOpen(false);
       setMobileDrawerOpen(false);
-      if (nextRole === "coach") {
+      if (nextView === "coach") {
         router.push(isGuestMode ? "/coach?demo=1" : "/coach");
       } else {
         router.push(isGuestMode ? "/studio?demo=1" : "/dashboard");
       }
     },
-    [isGuestMode, router],
+    [isCoachAccount, isGuestMode, router],
   );
 
   const showGate0Nav = useMemo(() => {
@@ -1547,7 +1590,7 @@ export function AppShell({
                 </button>
               )}
 
-              {/* Role Toggle Pill (Coach Mode badge or quick switch for Coach accounts) */}
+              {/* Role Toggle Pill (Coach accounts only, or Coach route preview) */}
               {isCoachMode ? (
                 <button
                   type="button"
@@ -1559,7 +1602,7 @@ export function AppShell({
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" aria-hidden="true" />
                   <span>Coach</span>
                 </button>
-              ) : accountRole === "coach" ? (
+              ) : isCoachAccount ? (
                 <button
                   type="button"
                   data-testid="coach-role-pill"
@@ -1668,18 +1711,20 @@ export function AppShell({
                       )}
                     </div>
                     <div className="my-1 border-t border-[#334155]" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="profile-switch-role-btn"
-                      onClick={() => handleSwitchRole(isCoachMode ? "player" : "coach")}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#334155]"
-                    >
-                      <span className="truncate">
-                        {isCoachMode ? "Switch to Player Mode" : "Switch to Coach Mode"}
-                      </span>
-                      <span className="shrink-0 text-[10px]">⇄</span>
-                    </button>
+                    {isCoachAccount && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="profile-switch-role-btn"
+                        onClick={() => handleSwitchRole(isCoachMode ? "player" : "coach")}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#FBBF24] transition-colors hover:bg-[#334155]"
+                      >
+                        <span className="truncate">
+                          {isCoachMode ? "Switch to Player Mode" : "Switch to Coach Mode"}
+                        </span>
+                        <span className="shrink-0 text-[10px]">⇄</span>
+                      </button>
+                    )}
                     <Link
                       href="/settings"
                       role="menuitem"

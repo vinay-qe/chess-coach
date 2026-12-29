@@ -25,8 +25,10 @@ import {
   emitProfileUpdated,
   getDefaultAccountSettings,
   saveAccountSettings,
+  saveActiveViewMode,
   type UserAccountRole,
 } from "@/lib/settings/accountSettings";
+import { getLastActiveUserId } from "@/lib/training/userVault";
 import { sanitizeNextPath } from "@/lib/auth/pkce";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -314,17 +316,42 @@ export default function LoginPage() {
     setBusy(false);
 
     if (error) return setBanner({ kind: "error", text: error.message });
-    if (isSignUp) {
-      const defaults = getDefaultAccountSettings();
-      saveAccountSettings({ ...defaults, role: signupRole });
-      emitProfileUpdated();
-      if (signupOtb) saveOtbConfig(signupOtb);
-    }
-    const resolvedRole: UserAccountRole = isSignUp
+
+    let resolvedRole: UserAccountRole = isSignUp
       ? signupRole
       : data.user?.user_metadata?.account_role === "coach"
         ? "coach"
         : "player";
+
+    if (!isSignUp && data.user?.id) {
+      try {
+        const { data: profileRow, error: profileErr } = await supabase
+          .from("profiles")
+          .select("account_role")
+          .eq("user_id", data.user.id)
+          .maybeSingle();
+        if (!profileErr && profileRow?.account_role === "coach") {
+          resolvedRole = "coach";
+        } else if (!profileErr && profileRow?.account_role === "player") {
+          resolvedRole = "player";
+        }
+      } catch {
+        // Fallback to auth metadata
+      }
+      const prevUserId = getLastActiveUserId();
+      if (prevUserId && prevUserId !== data.user.id) {
+        clearUserSessionLocalCache({ skipSnapshot: true });
+      }
+    }
+
+    const defaults = getDefaultAccountSettings();
+    saveAccountSettings({ ...defaults, role: resolvedRole });
+    saveActiveViewMode(null);
+    emitProfileUpdated();
+    if (isSignUp && signupOtb) {
+      saveOtbConfig(signupOtb);
+    }
+
     if (data.session) {
       disableGuestDemoCookie();
       router.replace(nextPath || (resolvedRole === "coach" ? "/coach" : "/dashboard"));

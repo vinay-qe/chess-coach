@@ -28,6 +28,7 @@ import {
   getDefaultAccountSettings,
   loadAccountSettings,
   saveAccountSettings,
+  saveActiveViewMode,
   type AccountSettingsState,
   type CoachAccessScope,
   type CoachConsentRecord,
@@ -271,11 +272,27 @@ export default function SettingsPage() {
             ? md.chesscom_username.trim()
             : "";
 
-        const { data: profileRow } = await supabase
+        let profileRow: {
+          display_name?: string | null;
+          lichess_handles?: string[] | null;
+          chesscom_handles?: string[] | null;
+          account_role?: string | null;
+        } | null = null;
+        const primaryProfile = await supabase
           .from("profiles")
-          .select("display_name, lichess_handles, chesscom_handles")
+          .select("display_name, lichess_handles, chesscom_handles, account_role")
           .eq("user_id", user.id)
           .maybeSingle();
+        if (!primaryProfile.error) {
+          profileRow = primaryProfile.data;
+        } else {
+          const fallbackProfile = await supabase
+            .from("profiles")
+            .select("display_name, lichess_handles, chesscom_handles")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          profileRow = fallbackProfile.data;
+        }
         if (!active) return;
         if (profileRow?.display_name) nextDisplay = profileRow.display_name;
         if (
@@ -295,23 +312,32 @@ export default function SettingsPage() {
         if (nextLichess) setLichessHandle(nextLichess);
         if (nextChesscom) setChesscomHandle(nextChesscom);
 
+        const authoritativeRole: UserAccountRole =
+          profileRow?.account_role === "coach" || profileRow?.account_role === "player"
+            ? profileRow.account_role
+            : metadataRole === "coach"
+              ? "coach"
+              : "player";
+
         const cloudConsents = await fetchPlayerCoachConsentsFromCloud(user.id);
         if (!active) return;
         setAccountState((prev) => {
-          const nextRole =
-            metadataRole === "coach" ? "coach" : prev.role;
           const nextCoaches =
             cloudConsents !== null
               ? cloudConsents
               : prev.coaches;
           const merged: AccountSettingsState = {
             ...prev,
-            role: nextRole,
+            role: authoritativeRole,
             coaches: nextCoaches,
           };
           saveAccountSettings(merged);
           return merged;
         });
+        if (authoritativeRole !== "coach") {
+          saveActiveViewMode(null);
+        }
+        emitProfileUpdated();
       } catch {
         // Offline or unconfigured Supabase — keep local values
       }
@@ -366,7 +392,6 @@ export default function SettingsPage() {
           supabase.auth.updateUser({
             data: {
               display_name: cleanName,
-              account_role: accountState.role,
             },
           }),
           supabase.from("profiles").upsert(
@@ -381,8 +406,8 @@ export default function SettingsPage() {
       setNotice({
         tone: "ok",
         text: userId
-          ? "Profile and role saved."
-          : "Profile and role saved locally on this device.",
+          ? "Profile saved."
+          : "Profile saved locally on this device.",
       });
     } catch {
       setNotice({
@@ -813,56 +838,25 @@ export default function SettingsPage() {
 
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-[#E2E8F0]">
-                    Workspace Role
+                    Account Role
                   </p>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {(
-                      [
-                        {
-                          id: "player" as UserAccountRole,
-                          title: "Player",
-                          desc: "Opening gates, Mistake Queue, Threat Lab & OTB review.",
-                        },
-                        {
-                          id: "coach" as UserAccountRole,
-                          title: "Coach",
-                          desc: "Prepare shared studies, review student queues & Blunder DNA.",
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const selected = accountState.role === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          data-testid={`settings-role-${opt.id}`}
-                          aria-pressed={selected}
-                          onClick={() =>
-                            setAccountState((prev) => ({
-                              ...prev,
-                              role: opt.id,
-                            }))
-                          }
-                          className={`rounded-xl border p-3.5 text-left transition-colors ${
-                            selected
-                              ? "border-[#F59E0B] bg-[#F59E0B]/12 text-[#F8FAFC]"
-                              : "border-[#334155] bg-[#0F172A]/70 text-[#CBD5E1] hover:border-[#475569]"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold">{opt.title}</span>
-                            {selected && (
-                              <span className="rounded-full bg-[#F59E0B] px-2 py-0.5 text-[10px] font-bold text-[#0F172A]">
-                                Active
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-[11px] text-[#94A3B8]">
-                            {opt.desc}
-                          </p>
-                        </button>
-                      );
-                    })}
+                  <div
+                    data-testid="settings-account-role-readonly"
+                    className="rounded-xl border border-[#334155] bg-[#0F172A]/75 p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#F8FAFC]">
+                        {isCoachRole ? "Coach" : "Player"}
+                      </span>
+                      <span className="rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[#FBBF24]">
+                        {isCoachRole ? "Coach Account" : "Player Account"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#94A3B8]">
+                      {isCoachRole
+                        ? "Registered as a Coach account. Manage student consents and drill queues from Coach View."
+                        : "Registered as a Player account. Opening gates, Mistake Queue, Threat Lab, and OTB review are tailored for your own games."}
+                    </p>
                   </div>
                 </div>
 

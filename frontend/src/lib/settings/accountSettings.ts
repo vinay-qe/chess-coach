@@ -91,3 +91,30 @@ export function emitProfileUpdated(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(PROFILE_UPDATED_EVENT));
 }
+
+export const ACTIVE_VIEW_MODE_STORAGE_KEY = "vyuham.activeViewMode.v1";
+
+export function loadActiveViewMode(): UserAccountRole | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_VIEW_MODE_STORAGE_KEY);
+    if (raw === "coach" || raw === "player") return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveViewMode(mode: UserAccountRole | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (mode === null) {
+      window.localStorage.removeItem(ACTIVE_VIEW_MODE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(ACTIVE_VIEW_MODE_STORAGE_KEY, mode);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+

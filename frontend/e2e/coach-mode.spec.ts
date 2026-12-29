@@ -319,3 +319,35 @@ test("Settings Coach tab shows unclipped Coach Access & Consent for Players with
   }
 });
 
+test("Player accounts never see Coach pill, Switch to Coach Mode, or editable role toggle", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "vyuham.accountSettings.v1",
+      JSON.stringify({
+        role: "player",
+        primaryPlatform: "lichess",
+        coaches: [],
+        showGate0Foundation: false,
+      }),
+    );
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${BASE_URL}/studio?demo=1`, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle").catch(() => {});
+
+  await expect(page.locator('[data-testid="coach-role-pill"]')).toHaveCount(0);
+  await page.locator("#profile-menu-btn").click();
+  await expect(page.locator("#profile-menu-dropdown")).toBeVisible();
+  await expect(page.locator('[data-testid="profile-switch-role-btn"]')).toHaveCount(0);
+
+  await page.goto(`${BASE_URL}/settings?demo=1`, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle").catch(() => {});
+
+  await expect(page.locator('[data-testid="coach-role-pill"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="settings-account-role-readonly"]')).toContainText("Player Account");
+  await expect(page.locator('[data-testid="settings-role-coach"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="settings-role-player"]')).toHaveCount(0);
+});
+
+
