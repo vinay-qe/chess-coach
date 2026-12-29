@@ -331,20 +331,28 @@ export default function GamesAndScoresheetsPage() {
 
   return (
     <AppShell section="games" breadcrumb="Games Ledger" surface="dark">
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-5 px-4 py-5 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-2 sm:items-end">
+          <div className="min-w-0">
             <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
               Games Ledger
             </h1>
-            <p className="mt-0.5 text-xs text-[#94A3B8] sm:text-sm">
+            <p className="mt-0.5 hidden text-xs text-[#94A3B8] sm:block sm:text-sm">
               {syncedHandle
                 ? `Online games from @${syncedHandle}, Study chapters, and recorded OTB scoresheets kept clearly separated.`
                 : "Connect your Lichess handle in the top bar to sync online games, import Studies from any platform, or record OTB scoresheets."}
             </p>
           </div>
-          <span className="font-mono text-xs text-[#94A3B8] tabular-nums">
+          <span className="hidden shrink-0 font-mono text-xs text-[#94A3B8] tabular-nums sm:inline">
             Showing {pagedRows.length} of {unifiedRows.length} games
+          </span>
+          <span
+            data-testid="games-mobile-count-pill"
+            className="shrink-0 rounded-full border border-[#334155] bg-[#1E293B] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#CBD5E1] tabular-nums sm:hidden"
+          >
+            {syncData && syncData.total_games > onlineGames.length && (filter === "online" || filter === "all")
+              ? `${pagedRows.length}/${unifiedRows.length} · ${onlineGames.length}/${syncData.total_games} online`
+              : `${pagedRows.length}/${unifiedRows.length} games`}
           </span>
         </div>
 
@@ -420,7 +428,7 @@ export default function GamesAndScoresheetsPage() {
                 ))}
               </div>
               {syncData && syncData.total_games > onlineGames.length && (
-                <span className="text-[#94A3B8]">
+                <span className="hidden text-[#94A3B8] sm:inline">
                   Showing latest {onlineGames.length} of {syncData.total_games} online games
                 </span>
               )}

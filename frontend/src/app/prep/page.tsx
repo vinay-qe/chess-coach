@@ -756,7 +756,7 @@ export default function OpponentPrepPage() {
       ]}
       surface="dark"
     >
-      <main className="mx-auto max-w-7xl space-y-3 overflow-x-clip px-4 py-3.5 sm:px-6 lg:px-6 xl:max-w-[1760px] xl:px-8">
+      <main className="mx-auto max-w-7xl space-y-3 overflow-x-clip px-4 py-3.5 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-6 xl:max-w-[1760px] xl:px-8">
         {/* Compact Header Bar */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">

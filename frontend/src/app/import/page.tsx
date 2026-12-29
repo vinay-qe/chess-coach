@@ -13,7 +13,7 @@ export default function ImportPage() {
       breadcrumb="Analysis Studio"
       subBreadcrumb="OTB OCR / PGN Import"
     >
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-4xl px-4 py-6 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6">
         <ImportScanModal
           open
           inline

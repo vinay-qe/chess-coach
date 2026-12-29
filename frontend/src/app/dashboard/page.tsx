@@ -126,6 +126,8 @@ export default function DashboardPage() {
     timeControl: "all",
   });
   const [mobileTab, setMobileTab] = useState<MobileSubTab>("focus");
+  const [showAllStrengths, setShowAllStrengths] = useState(false);
+  const [showAllWeaknesses, setShowAllWeaknesses] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [otbOverride, setOtb] = useState<OtbRatingConfig | null>(null);
@@ -832,7 +834,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell section="dashboard" breadcrumb="Dashboard" surface="dark">
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] space-y-4 px-4 py-4 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
         {/* (1) Country-Aware Executive KPI Bar (Wireframe v2 / Sprint 1 / Task 1.3) */}
         <ExecutiveKpiBar
           fideRating={fideEntry.rating}
@@ -1073,45 +1075,59 @@ export default function DashboardPage() {
         {/* (2) Hero Module: Player Strengths, Weaknesses & Focus Areas (Wireframe 03 / Sprint 1) */}
         <div className={mobileTab === "focus" ? "block" : "hidden md:block"}>
           <VyuhamCard className="p-4 sm:p-6">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
+            <div className="mb-4 flex items-start justify-between gap-2.5 sm:items-center">
+              <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
                   </svg>
                 </span>
-                <h1 className="text-base font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+                <h1 className="min-w-0 break-words text-base font-bold leading-tight tracking-tight text-[#F8FAFC] sm:text-lg">
                   Player Strengths, Weaknesses &amp; Focus Areas
                 </h1>
               </div>
 
-              <SegmentedControl
-                options={[
-                  { id: "all", label: "All Games" },
-                  { id: "otb", label: "OTB Games" },
-                  { id: "online", label: "Online" },
-                ]}
+              <select
+                data-testid="dashboard-scope-select"
+                aria-label="Filter games scope"
                 value={scope}
-                onChange={setScope}
-              />
+                onChange={(e) => setScope(e.target.value as DataScope)}
+                className="shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-[#F8FAFC] focus:border-[#F59E0B] focus:outline-none sm:hidden"
+              >
+                <option value="all">All Games</option>
+                <option value="otb">OTB Games</option>
+                <option value="online">Online</option>
+              </select>
+
+              <div className="hidden sm:block">
+                <SegmentedControl
+                  options={[
+                    { id: "all", label: "All Games" },
+                    { id: "otb", label: "OTB Games" },
+                    { id: "online", label: "Online" },
+                  ]}
+                  value={scope}
+                  onChange={setScope}
+                />
+              </div>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {/* Column 1: Core Strengths */}
-              <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
-                <h2 className="text-sm font-bold text-[#F8FAFC]">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
                   Core Strengths
                 </h2>
                 <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
-                  <li className="flex items-start gap-2">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Top Phase:</strong> {topPhase}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span className="min-w-0 break-words">
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Highest-Scoring Opening:</strong>{" "}
                       {chessDiagnostics.bestOpening ? (
                         <>
@@ -1136,38 +1152,46 @@ export default function DashboardPage() {
                       )}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className={`${showAllStrengths ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Stronger Color:</strong>{" "}
                       {chessDiagnostics.strongerSide}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className={`${showAllStrengths ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">✓</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Cleanest Tactical Area:</strong>{" "}
                       {chessDiagnostics.cleanestMotif.label} (lowest error rate)
                     </span>
                   </li>
                 </ul>
+                <button
+                  type="button"
+                  data-testid="strengths-show-all-btn"
+                  onClick={() => setShowAllStrengths((v) => !v)}
+                  className="mt-2.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 sm:hidden"
+                >
+                  {showAllStrengths ? "Show less" : "Show all (4)"}
+                </button>
               </div>
 
               {/* Column 2: Primary Weaknesses */}
-              <div className="rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
-                <h2 className="text-sm font-bold text-[#F8FAFC]">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+                <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
                   Primary Weaknesses
                 </h2>
                 <ul className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#E2E8F0]">
-                  <li className="flex items-start gap-2">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Weakest Phase:</strong> {weakestPhase}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className="flex min-w-0 items-start gap-2 overflow-hidden">
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span className="min-w-0 break-words">
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Toughest Opening:</strong>{" "}
                       {chessDiagnostics.toughestOpening ? (
                         <>
@@ -1185,18 +1209,18 @@ export default function DashboardPage() {
                       )}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className={`${showAllWeaknesses ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Top Root-Cause Family:</strong>{" "}
                       {blunderDna.topFamilies[0]
                         ? `${blunderDna.topFamilies[0].label} · ${blunderDna.topFamilies[0].rootCauseTag}`
                         : "Sync games to isolate recurring root causes"}
                     </span>
                   </li>
-                  <li className="flex items-start gap-2">
+                  <li className={`${showAllWeaknesses ? "flex" : "hidden sm:flex"} min-w-0 items-start gap-2 overflow-hidden`}>
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
                       {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
                       {chessDiagnostics.blunderRate !== null
@@ -1205,22 +1229,30 @@ export default function DashboardPage() {
                     </span>
                   </li>
                 </ul>
+                <button
+                  type="button"
+                  data-testid="weaknesses-show-all-btn"
+                  onClick={() => setShowAllWeaknesses((v) => !v)}
+                  className="mt-2.5 text-[11px] font-semibold text-[#FBBF24] hover:text-[#FDE68A] sm:hidden"
+                >
+                  {showAllWeaknesses ? "Show less" : "Show all (4)"}
+                </button>
               </div>
 
               {/* Column 3: Today's 3 Focus Actions */}
-              <div className="rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 md:col-span-2 xl:col-span-1">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 md:col-span-2 xl:col-span-1">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   Today&apos;s 3 Focus Actions
                 </h2>
                 <div className="mt-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
                     <p
                       title={
                         unresolvedMistakes.length > 0
                           ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
                           : "1. All Blunders Cleared (Due Today)"
                       }
-                      className="min-w-0 truncate text-xs font-medium text-[#F8FAFC]"
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-[#F8FAFC]"
                     >
                       {unresolvedMistakes.length > 0
                         ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
@@ -1234,14 +1266,14 @@ export default function DashboardPage() {
                     </Link>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
                     <p
                       title={
                         nextOpeningToDrill
                           ? `2. Drill ${nextOpeningToDrill.eco} ${nextOpeningToDrill.name}`
                           : "2. Drill Opening Repertoire"
                       }
-                      className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]"
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-[#E2E8F0]"
                     >
                       2.{" "}
                       {nextOpeningToDrill
@@ -1256,14 +1288,14 @@ export default function DashboardPage() {
                     </Link>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
                     <p
                       title={
                         primaryOpponent
                           ? `3. Prep vs @${primaryOpponent.opponentName}`
                           : "3. Scout Upcoming Tournament Opponent"
                       }
-                      className="min-w-0 truncate text-xs font-medium text-[#E2E8F0]"
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-[#E2E8F0]"
                     >
                       3.{" "}
                       {primaryOpponent
@@ -1688,7 +1720,7 @@ export default function DashboardPage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
                 Learn &amp; Board-Vision
               </p>
-              <p className="text-xs font-semibold text-[#F8FAFC]">
+              <p className="hidden text-xs font-semibold text-[#F8FAFC] sm:block">
                 Socratic Track, Endgames &amp; Coordinate Reflexes
               </p>
             </div>

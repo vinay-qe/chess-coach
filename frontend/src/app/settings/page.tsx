@@ -513,7 +513,7 @@ export default function SettingsPage() {
         <SettingsTabSync onTabChange={setActiveTab} />
       </Suspense>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">

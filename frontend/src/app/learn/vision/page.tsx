@@ -434,7 +434,7 @@ export default function VisionLabPage() {
         { label: "Board-Vision Lab" },
       ]}
     >
-      <div className="space-y-2 px-2 py-1.5 sm:px-4 lg:px-6">
+      <div className="space-y-2 px-2 py-1.5 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-4 lg:px-6">
         {/* Top Mode Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Board-Vision Lab modes">

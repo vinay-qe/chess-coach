@@ -1636,7 +1636,7 @@ function MistakeQueueContent() {
       <main
         data-testid="mistakes-workspace"
         data-layout={activeLayout}
-        className={`mx-auto max-w-7xl space-y-4 px-2 py-2 sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2 ${
+        className={`mx-auto max-w-7xl space-y-4 px-2 py-2 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:space-y-2.5 xl:py-2 ${
           activeLayout === "queue" ? "xl:max-w-[1760px]" : "xl:max-w-[1560px]"
         }`}
       >
@@ -2083,7 +2083,7 @@ function MistakeQueueContent() {
                   <h1 className="text-xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-2xl">
                     All Due Mistakes Cleared
                   </h1>
-                  <p className="mx-auto max-w-lg text-xs leading-relaxed text-[#94A3B8]">
+                  <p className="mx-auto hidden max-w-lg text-xs leading-relaxed text-[#94A3B8] sm:block">
                     {allItems.length > 0
                       ? "Every personal mistake in your due queue is handled. Keep your momentum going with targeted continuation drills:"
                       : "Your personal due queue is clear. Warm up in the stepped-up Transfer Bank, spar a matched bot, or sync your games to build a personal queue."}
@@ -2111,8 +2111,11 @@ function MistakeQueueContent() {
                       <h2 className="text-sm font-bold text-[#F8FAFC]">
                         Review Flagged / Low-Confidence
                       </h2>
-                      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                      <p className="hidden text-[11px] leading-relaxed text-[#94A3B8] sm:block">
                         Revisit positions solved with hints, revealed solutions, or more than 1 attempt.
+                      </p>
+                      <p className="text-[11px] text-[#94A3B8] sm:hidden">
+                        Revisit hinted or multi-attempt solves.
                       </p>
                     </div>
                     <span className="mt-3 text-xs font-bold text-[#FBBF24]">
@@ -2135,8 +2138,11 @@ function MistakeQueueContent() {
                       <h2 className="text-sm font-bold text-[#F8FAFC]">
                         Adaptive Transfer Bank
                       </h2>
-                      <p className="text-[11px] leading-relaxed text-[#CBD5E1]">
+                      <p className="hidden text-[11px] leading-relaxed text-[#CBD5E1] sm:block">
                         Step Motif Elo up by +100 or pivot to an adjacent motif in the verified Lichess CC0 bank (excludes recently solved IDs).
+                      </p>
+                      <p className="text-[11px] text-[#CBD5E1] sm:hidden">
+                        Step up +100 Elo on verified Lichess motifs.
                       </p>
                     </div>
                     <span className="mt-3 text-xs font-bold text-[#FBBF24]">
@@ -2157,7 +2163,7 @@ function MistakeQueueContent() {
                       <h2 className="text-sm font-bold text-[#F8FAFC]">
                         Practice vs. Bot
                       </h2>
-                      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                      <p className="line-clamp-1 text-[11px] leading-relaxed text-[#94A3B8] sm:line-clamp-none">
                         {recentBlunder
                           ? `Spar directly from your recent ${recentBlunder.opening} blunder position.`
                           : weakestOp

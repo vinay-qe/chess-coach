@@ -180,15 +180,15 @@ export function TrapVsSafeDrill({
   return (
     <div
       data-testid="trap-safe-drill"
-      className="mx-auto max-w-[1160px] space-y-2.5 xl:flex xl:h-[calc(100dvh-118px)] xl:flex-col xl:overflow-hidden"
+      className="mx-auto max-w-[1160px] space-y-1.5 sm:space-y-2.5 xl:flex xl:h-[calc(100dvh-118px)] xl:flex-col xl:overflow-hidden"
     >
       {/* Compact Top Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-2.5 py-1.5 sm:px-3 sm:py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
             Trap vs. Safe
           </span>
-          <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1]">
+          <span className="hidden rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1] sm:inline-flex">
             {current.sourceLabel}
           </span>
           <span className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
@@ -213,6 +213,7 @@ export function TrapVsSafeDrill({
               chromeOffset="14.5rem"
               fitBreakpoint="xl"
               testId="trap-safe-board-wrap"
+              className="max-sm:max-w-[min(100%,calc(100dvh-21.5rem))]"
             >
               <ChessgroundBoard
                 fen={displayFen}
@@ -230,8 +231,8 @@ export function TrapVsSafeDrill({
           </BoardStage>
         </div>
 
-        <div className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-[#334155] bg-[#1E293B] p-3.5 sm:p-4 xl:overflow-y-auto">
-          <div className="space-y-3">
+        <div className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 sm:gap-3 sm:p-4 xl:overflow-y-auto">
+          <div className="space-y-2 sm:space-y-3">
             <div>
               <p className="text-[11px] font-semibold text-[#FBBF24]">
                 {current.eco ? `${current.eco} · ` : ""}
@@ -241,7 +242,7 @@ export function TrapVsSafeDrill({
               <h2 className="mt-1 text-base font-extrabold text-[#F8FAFC]">
                 Which move avoids the trap?
               </h2>
-              <p className="mt-0.5 text-xs text-[#94A3B8]">
+              <p className="mt-0.5 hidden text-xs text-[#94A3B8] sm:block">
                 {current.orientation === "white" ? "White" : "Black"} to move. Compare both candidates carefully before tapping.
               </p>
             </div>

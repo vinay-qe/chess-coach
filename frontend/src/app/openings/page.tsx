@@ -2077,7 +2077,7 @@ export default function OpeningTreePage() {
       <main
         data-testid="openings-workspace"
         data-layout={openingsViewMode}
-        className={`mx-auto max-w-7xl xl:max-w-[1760px] px-2 sm:px-6 lg:px-8 ${
+        className={`mx-auto max-w-7xl xl:max-w-[1760px] px-2 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 ${
           openingsViewMode === "spar"
             ? "space-y-2 py-2 xl:space-y-1.5 xl:py-1.5"
             : "space-y-4 py-3 xl:space-y-2 xl:py-2"
@@ -2272,7 +2272,7 @@ export default function OpeningTreePage() {
             <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
               Opening Tree &amp; Warm-Up
             </h1>
-            <p className="mt-0.5 text-sm text-[#94A3B8]">
+            <p className="mt-0.5 hidden text-sm text-[#94A3B8] sm:block">
               Smart Memory Review for your opening repertoire, Tournament Gold
               mastery, pre-round warm-ups, and offline tournament-hall practice.
             </p>
@@ -2358,13 +2358,17 @@ export default function OpeningTreePage() {
               <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
                 Active Focus (2–4 Openings)
               </span>
-              <span className="text-[#94A3B8]">
+              <span className="hidden text-[#94A3B8] sm:inline">
                 {nodes.filter((n) => n.canonicalSource !== "warmup").length} of{" "}
                 {Math.max(
                   allCanonicalOptions.length,
                   nodes.filter((n) => n.canonicalSource !== "warmup").length,
                 )}{" "}
                 canonical lines active · Gate 1 Mainline → Gate 2 Variations → Gate 3+ Deep
+              </span>
+              <span className="text-[#94A3B8] sm:hidden">
+                {nodes.filter((n) => n.canonicalSource !== "warmup").length}{" "}
+                {nodes.filter((n) => n.canonicalSource !== "warmup").length === 1 ? "line" : "lines"} · Gate {activeTarget?.gate ?? 1}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -2522,10 +2526,13 @@ export default function OpeningTreePage() {
                 <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
                   No Openings Ready for SM-2 Yet
                 </h2>
-                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
+                <p className="mx-auto mt-1.5 hidden max-w-md text-xs leading-relaxed text-[#CBD5E1] sm:block">
                   Unstarted <span className="font-mono text-[#F8FAFC]">0%</span> lines stay in{" "}
                   <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong> until you complete your first Gate 1 drill.
                   Pass Gate 1 (≥85%) or begin remediation to enter spaced repetition.
+                </p>
+                <p className="mx-auto mt-1.5 text-xs text-[#CBD5E1] sm:hidden">
+                  Pass Gate 1 (≥85%) to unlock SM-2 reviews.
                 </p>
               </>
             ) : (
@@ -2536,7 +2543,7 @@ export default function OpeningTreePage() {
                 <h2 className="mt-3 text-lg font-bold text-[#F8FAFC]">
                   0 Lines Due for Review Today
                 </h2>
-                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#CBD5E1]">
+                <p className="mx-auto mt-1.5 hidden max-w-md text-xs leading-relaxed text-[#CBD5E1] sm:block">
                   Lines not yet due stay scheduled by SM-2 and remain available anytime for free study in{" "}
                   <strong className="text-[#F8FAFC]">Opening Tree &amp; Gates</strong>.
                 </p>
@@ -2786,7 +2793,7 @@ export default function OpeningTreePage() {
                         aria-label="Search openings or ECO codes"
                         className="min-w-0 flex-1 rounded-xl border border-[#334155] bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#F59E0B] focus:outline-none"
                       />
-                      <div className="inline-flex shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] p-0.5 text-[10px] font-semibold">
+                      <div className="hidden shrink-0 rounded-xl border border-[#334155] bg-[#0F172A] p-0.5 text-[10px] font-semibold sm:inline-flex">
                         {(["all", "white", "black"] as const).map((side) => (
                           <button
                             key={side}
@@ -2803,10 +2810,66 @@ export default function OpeningTreePage() {
                         ))}
                       </div>
                     </div>
+                    {/* Mobile (<640px): single horizontally scrollable chip bar for color + source */}
+                    <div
+                      data-testid="openings-mobile-filter-chips"
+                      className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:hidden"
+                    >
+                      {(["all", "white", "black"] as const).map((side) => (
+                        <button
+                          key={`m-side-${side}`}
+                          type="button"
+                          onClick={() => setColorFilter(side)}
+                          className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold capitalize transition-colors ${
+                            colorFilter === side
+                              ? "bg-[#F59E0B] text-[#0F172A]"
+                              : "border border-[#334155] bg-[#0F172A] text-[#CBD5E1]"
+                          }`}
+                        >
+                          {side === "all" ? "All Sides" : side}
+                        </button>
+                      ))}
+                      {openingsViewMode !== "pinned" && (
+                        <>
+                          <span className="h-4 w-px shrink-0 bg-[#334155]" aria-hidden="true" />
+                          {(
+                            [
+                              { id: "all", label: `All (${nodes.length})` },
+                              { id: "study", label: `Lichess Study (${sourceCounts.study})` },
+                              {
+                                id: "master_mainline",
+                                label: `Master Mainline (${sourceCounts.master_mainline})`,
+                              },
+                              ...(sourceCounts.warmup > 0
+                                ? [
+                                    {
+                                      id: "warmup" as const,
+                                      label: `Warm-Up (${sourceCounts.warmup})`,
+                                    },
+                                  ]
+                                : []),
+                            ] as const
+                          ).map((chip) => (
+                            <button
+                              key={`m-src-${chip.id}`}
+                              type="button"
+                              onClick={() => setSourceFilter(chip.id)}
+                              className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                                sourceFilter === chip.id
+                                  ? "bg-[#F59E0B] text-[#0F172A]"
+                                  : "bg-[#0F172A] text-[#CBD5E1] ring-1 ring-[#334155]"
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </div>
                     {openingsViewMode !== "pinned" && (
                     <div
                       data-testid="openings-source-filter-pills"
-                      className="flex flex-wrap items-center gap-1"
+                      className="hidden flex-wrap items-center gap-1 sm:flex"
                     >
                       {(
                         [
@@ -3136,6 +3199,21 @@ export default function OpeningTreePage() {
                     : "flex min-h-0 flex-1 w-full min-w-0 flex-col"
                 }
               >
+              {!activeTarget.isWarmupMode && !sparringActive && !activeTrap && (
+                <div
+                  data-testid="openings-gold-compact-strip"
+                  className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5 text-[11px] sm:hidden"
+                >
+                  <span className="shrink-0 font-bold uppercase tracking-wider text-[#FBBF24]">
+                    Gate {activeTarget.gate ?? 1}
+                    {(activeTarget.gate ?? 1) >= 3 ? "+" : ""}
+                  </span>
+                  <span className="truncate font-mono tabular-nums text-[#E2E8F0]">
+                    {activeTargetSm2Node?.masteryPct ?? 0}% / ≥{GOLD_MASTERY_THRESHOLD}% · {activeTarget.verifiedCleanGames ?? 0} clean {(activeTarget.verifiedCleanGames ?? 0) === 1 ? "game" : "games"}
+                  </span>
+                </div>
+              )}
+
               {sparringActive && sparringDerived ? (
                 <BoardContainer
                   asTrack
@@ -3695,7 +3773,7 @@ export default function OpeningTreePage() {
 
                     {/* Tournament Gold Verification Gate Status */}
                     {!activeTarget.isWarmupMode && (
-                      <div className="mt-4 rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3 text-xs xl:hidden">
+                      <div className="mt-4 hidden rounded-xl border border-[#334155] bg-[#0F172A]/80 p-3 text-xs sm:block xl:hidden">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold uppercase tracking-wider text-[#FBBF24]">
                             Tournament Gold Verification Gate

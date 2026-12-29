@@ -35,6 +35,7 @@ import {
   setStudioHandoff,
   type LichessSyncPayload,
 } from "@/lib/training/hub";
+import { partitionMistakeQueue } from "@/lib/training/mistakeQueueGating";
 import {
   disableGuestDemoCookie,
   enableGuestDemoCookie,
@@ -250,7 +251,7 @@ export function AppShell({
       email: cachedProfile?.email ?? null,
       lichessHandle: cachedProfile?.lichessHandle || cachedSync?.username || "",
       syncData: cachedSync,
-      mistakeCount: getMistakeQueue().filter((m) => !m.solved).length,
+      mistakeCount: partitionMistakeQueue(getMistakeQueue({ onlyMine: true, impactGatedOnly: true })).dueItems.length,
       queueSummary,
       pendingQueueItems,
       backendState: cachedBackendState,
@@ -1050,7 +1051,7 @@ export function AppShell({
 
       {/* Main Column with Sticky Top Bar & Safe-Area Bottom Clearance (TC-UX-03) */}
       <div
-        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col overflow-x-clip transition-[padding] duration-200 md:pb-0 md:pl-[72px] xl:pl-0`}
       >
         <header
           className={`sticky top-0 z-40 overflow-visible border-b pt-[env(safe-area-inset-top)] backdrop-blur-md ${
@@ -1809,23 +1810,19 @@ export function AppShell({
           );
         })}
 
-        {/* Elevated Central Gold Scan OTB Button */}
-        <div className="flex flex-col items-center justify-center">
-          <Link
-            href="/import"
-            data-testid="mobile-scan-otb-link"
-            aria-label="Scan OTB Scoresheet"
-            className="-mt-6 flex h-12 w-12 items-center justify-center rounded-full bg-[#F59E0B] text-[#0F172A] shadow-lg shadow-amber-950/60 ring-4 ring-[#0B1222] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] active:scale-95"
-          >
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.3" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 0 1 2-2h2l1.5-2h7L17 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" />
-              <circle cx="12" cy="13" r="3.5" />
-            </svg>
-          </Link>
-          <span className="mt-0.5 text-[10px] font-bold text-[#FBBF24]">
-            Scan OTB
-          </span>
-        </div>
+        {/* Aligned Central Gold Scan OTB Button (44px grid cell, zero vertical bleed) */}
+        <Link
+          href="/import"
+          data-testid="mobile-scan-otb-link"
+          aria-label="Scan OTB Scoresheet"
+          className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-xl bg-[#F59E0B] px-1 py-1 text-[10px] font-bold text-[#0F172A] shadow-xs transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B] active:scale-95"
+        >
+          <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.3" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 0 1 2-2h2l1.5-2h7L17 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" />
+            <circle cx="12" cy="13" r="3.5" />
+          </svg>
+          <span className="leading-none">Scan OTB</span>
+        </Link>
 
         {mobileRightHubs.map((item) => {
           const active = section === item.id;

@@ -719,6 +719,7 @@ function StudioContent({
   const [tab, setTab] = useState<StudioTab>("moves");
   const [mobileInspectorTab, setMobileInspectorTab] =
     useState<MobileInspectorTab>("scoresheet");
+  const [mobileControlsExpanded, setMobileControlsExpanded] = useState(false);
   const initialMaiaElo: MaiaEloTier = (() => {
     const parsed = Number(eloParam);
     return (MAIA_ELO_TIERS as readonly number[]).includes(parsed)
@@ -2491,16 +2492,16 @@ function StudioContent({
       breadcrumb="Analysis Studio"
       subBreadcrumb={meta.title !== "Analysis Scratchpad" ? meta.title : undefined}
     >
-      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 sm:px-6 lg:px-8 xl:py-2">
+      <main className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:py-2">
         <div
           data-testid="studio-standalone-toolbar"
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 xl:hidden"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 sm:mb-5 sm:gap-3 xl:hidden"
         >
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
+            <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl">
               Analysis Studio
             </h1>
-            <p className="mt-0.5 text-sm text-[#94A3B8]">
+            <p className="mt-0.5 hidden text-sm text-[#94A3B8] sm:block">
               Interactive 8×8 Chessground board with legal move validation, arrow sketching, and PGN inspection.
             </p>
           </div>
@@ -2828,8 +2829,71 @@ function StudioContent({
             data-testid="studio-board-section"
             className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[#334155] bg-[#1E293B] p-1.5 shadow-2xs sm:p-3 min-[712px]:row-span-2 xl:col-span-1 xl:row-span-1 xl:h-full xl:overflow-hidden xl:p-2.5"
           >
-            {/* Mobile Compact Engine Header Strip */}
-            <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 xl:hidden">
+            {/* Mobile (<640px): single compact collapsible Stockfish 19 + Practice vs. Bot bar */}
+            <div
+              data-testid="studio-mobile-controls-bar"
+              className="mb-1.5 flex items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1.5 sm:hidden"
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    !engineEnabled
+                      ? "bg-[#475569]"
+                      : sfError
+                        ? "bg-rose-500"
+                        : sfAnalyzing
+                          ? "animate-pulse bg-[#F59E0B]"
+                          : "bg-emerald-500"
+                  }`}
+                />
+                <span className="truncate text-[11px] font-bold text-[#F8FAFC]">
+                  SF19
+                </span>
+                <span className="rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                  {!engineEnabled
+                    ? "Off"
+                    : activeSfResult
+                      ? `d${activeSfResult.depth}`
+                      : "…"}
+                </span>
+                {engineEnabled && activeSfResult && (
+                  <span className="rounded bg-[#0B0F1A] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
+                    {formatEvalLabel(activeSfResult.score)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setEngineEnabled((v) => !v)}
+                  className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                    engineEnabled
+                      ? "bg-[#F59E0B] text-[#0F172A]"
+                      : "bg-[#1E293B] text-[#CBD5E1] ring-1 ring-[#475569]"
+                  }`}
+                >
+                  {engineEnabled ? "On" : "Off"}
+                </button>
+              </div>
+              <button
+                type="button"
+                data-testid="studio-mobile-controls-toggle"
+                aria-expanded={mobileControlsExpanded}
+                onClick={() => setMobileControlsExpanded((v) => !v)}
+                className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${
+                  studioMaiaStatus === "ready"
+                    ? "border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FBBF24]"
+                    : "border-[#334155] bg-[#1E293B] text-[#CBD5E1]"
+                }`}
+              >
+                {mobileControlsExpanded
+                  ? "Hide ▴"
+                  : studioMaiaStatus === "ready"
+                    ? `Bot · ${getMaiaBotPersona(studioMaiaElo).name}`
+                    : "Practice vs. Bot ▾"}
+              </button>
+            </div>
+
+            {/* Tablet Compact Engine Header Strip (640–1279px) */}
+            <div className="mb-2.5 hidden items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-3 py-2 sm:flex xl:hidden">
               <div className="flex min-w-0 items-center gap-2">
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
@@ -2875,7 +2939,9 @@ function StudioContent({
             <div
               data-testid="studio-maia-bar"
               data-maia-status={studioMaiaStatus}
-              className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1 text-[10px]"
+              className={`mb-1.5 shrink-0 flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-1 text-[10px] ${
+                mobileControlsExpanded ? "flex" : "hidden sm:flex"
+              }`}
             >
               <div className="flex items-center gap-1.5">
                 <button
@@ -3043,7 +3109,7 @@ function StudioContent({
               <div
                 data-testid="studio-board-grid"
                 style={{ "--board-chrome": "13rem" } as CSSProperties}
-                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 md:max-w-[min(100%,calc(100dvh-var(--board-chrome,13rem)+2.375rem))] xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
+                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 max-sm:max-w-[min(100%,calc(100dvh-16.5rem))] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 md:max-w-[min(100%,calc(100dvh-var(--board-chrome,13rem)+2.375rem))] xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
               >
                 <EvalBar
                   score={activeEval}
@@ -3705,7 +3771,7 @@ function StudioContent({
                 {movePairs.length === 0 ? (
                   <div
                     data-testid="studio-empty-analysis-card"
-                    className="mt-2 flex min-h-[96px] flex-1 flex-col overflow-y-auto rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155]"
+                    className="mt-2 hidden min-h-[96px] flex-1 flex-col overflow-y-auto rounded-2xl bg-[#0F172A]/80 px-4 py-4 text-center ring-1 ring-[#334155] sm:flex"
                   >
                     <div className="my-auto space-y-1.5">
                       <p
@@ -4104,10 +4170,19 @@ function StudioContent({
 
               <p
                 data-testid="studio-coach-explanation"
-                className="max-h-[4.25rem] overflow-y-auto text-[11.5px] leading-snug text-[#E2E8F0]"
+                className={`max-h-[4.25rem] overflow-y-auto text-[11.5px] leading-snug text-[#E2E8F0] ${
+                  currentPly <= 0 ? "hidden sm:block" : ""
+                }`}
               >
                 {activeCoachClassification.explanation}
               </p>
+              {currentPly <= 0 && (
+                <p className="truncate text-[11.5px] leading-snug text-[#E2E8F0] sm:hidden">
+                  {movePairs.length > 0
+                    ? "Tap a move in Moves for coaching."
+                    : "Play a move or load PGN for coaching."}
+                </p>
+              )}
 
               {activeCoachClassification.bestLine && (
                 <div

@@ -71,36 +71,38 @@ export function RecommendedNextStepCard({
       }
     >
       {summaryPill ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
           <div
             data-testid="react-primary-focus"
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+            className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2"
           >
-            <span className="shrink-0 rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-              Recommended Next Step
-            </span>
-            <h2 className="min-w-0 truncate text-xs font-bold text-[#F8FAFC]">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="shrink-0 rounded-full bg-[#F59E0B]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
+                Recommended Next Step
+              </span>
+              {alignmentTag && (
+                <span
+                  data-testid="react-focus-alignment-tag"
+                  title={alignmentTag.title}
+                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${alignmentTag.className}`}
+                >
+                  {alignmentTag.label}
+                </span>
+              )}
+            </div>
+            <h2 className="min-w-0 line-clamp-2 text-xs font-bold text-[#F8FAFC] sm:line-clamp-none sm:truncate">
               {focus.title}
             </h2>
-            {alignmentTag && (
-              <span
-                data-testid="react-focus-alignment-tag"
-                title={alignmentTag.title}
-                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${alignmentTag.className}`}
-              >
-                {alignmentTag.label}
-              </span>
-            )}
-            <span className="shrink-0 rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+            <span className="hidden shrink-0 rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1] sm:inline-flex">
               {observation.baseline.label}
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto">
             <Link
               href={focus.ctaHref}
               data-testid="react-primary-cta"
-              className="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+              className="inline-flex min-h-[40px] w-full items-center justify-center whitespace-nowrap rounded-lg bg-[#F59E0B] px-3 py-1.5 text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706] sm:min-h-0 sm:w-auto sm:py-1"
             >
               {focus.ctaLabel}
             </Link>
@@ -109,7 +111,7 @@ export function RecommendedNextStepCard({
               data-testid="react-telemetry-toggle"
               aria-expanded={telemetryOpen}
               onClick={() => setTelemetryOpen((v) => !v)}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24]"
+              className="hidden items-center gap-1 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24] sm:inline-flex"
             >
               <span>{telemetryOpen ? "Hide Trace" : "ReAct Trace"}</span>
               {plan.suppressedClutterCount > 0 && !telemetryOpen && (
@@ -144,7 +146,7 @@ export function RecommendedNextStepCard({
                 >
                   {focus.stage}
                 </span>
-                <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                <span className="hidden rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1] sm:inline-flex">
                   {observation.baseline.label}
                 </span>
                 <span className="rounded-full border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[10px] text-[#94A3B8]">
@@ -177,7 +179,7 @@ export function RecommendedNextStepCard({
                 data-testid="react-telemetry-toggle"
                 aria-expanded={telemetryOpen}
                 onClick={() => setTelemetryOpen((v) => !v)}
-                className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24]"
+                className="hidden min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24] sm:inline-flex"
               >
                 <span>{telemetryOpen ? "Hide Coach Trace" : "ReAct Trace"}</span>
                 {plan.suppressedClutterCount > 0 && !telemetryOpen && (

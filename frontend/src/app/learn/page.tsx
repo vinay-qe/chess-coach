@@ -124,7 +124,7 @@ function LearnHubContent() {
       breadcrumb="Learn"
       breadcrumbSegments={breadcrumbSegments}
     >
-      <div className="space-y-3">
+      <div className="space-y-3 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))]">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#334155] bg-[#1E293B] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Learning labs">
             <button

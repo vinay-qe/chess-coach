@@ -1249,7 +1249,7 @@ export default function StudiesPage() {
       <main
         data-testid="studies-mode-indicator"
         data-mode={mode}
-        className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 sm:px-6 lg:px-8 xl:py-2"
+        className="mx-auto max-w-7xl xl:max-w-[1760px] px-2 py-2 max-md:pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:py-2"
       >
         {/* Header (Mobile / Tablet only; Desktop uses compact toolbar) */}
         <div
