@@ -130,4 +130,33 @@ describe("Task 4.2 — Browser Maia Chess ONNX Sparring Bot", () => {
     assert.equal(res.reason, "worker-unavailable");
     client.dispose();
   });
+
+  it("reports honest engine badge and status metadata for ONNX vs fallback states", async () => {
+    const { getMaiaEngineDisplayMeta } = await import("./maiaSparring.ts");
+    assert.deepEqual(getMaiaEngineDisplayMeta("ready", "onnx"), {
+      badgeLabel: "Maia ONNX",
+      statusLabel: "ONNX Ready",
+      isFallback: false,
+    });
+    assert.deepEqual(getMaiaEngineDisplayMeta("idle", "fallback"), {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "Idle · Click to Spar",
+      isFallback: true,
+    });
+    assert.deepEqual(getMaiaEngineDisplayMeta("loading", "fallback"), {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "Checking ONNX…",
+      isFallback: true,
+    });
+    assert.deepEqual(getMaiaEngineDisplayMeta("unavailable", "fallback"), {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "ONNX Unavailable · Heuristic",
+      isFallback: true,
+    });
+    assert.deepEqual(getMaiaEngineDisplayMeta("ready", "fallback"), {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "Heuristic Ready",
+      isFallback: true,
+    });
+  });
 });

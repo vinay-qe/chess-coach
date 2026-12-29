@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
@@ -195,6 +195,7 @@ function MistakeQueueContent() {
   const [enduranceRunsOverride, setEnduranceRunsOverride] = useState<
     EnduranceRunRecord[] | null
   >(null);
+  const enduranceTimeoutLoggedRef = useRef(false);
   const [syncToken, setSyncToken] = useState(0);
   const [rampDrillOverride, setRampDrillOverride] = useState<{
     anchorId: string;
@@ -819,6 +820,7 @@ function MistakeQueueContent() {
   );
 
   const resetEndurancePuzzle = useCallback((nextIdx?: number) => {
+    enduranceTimeoutLoggedRef.current = false;
     if (typeof nextIdx === "number") {
       setEnduranceIdx(nextIdx);
     }
@@ -853,42 +855,54 @@ function MistakeQueueContent() {
     return [prev.uci.slice(0, 2) as Key, prev.uci.slice(2, 4) as Key];
   }, [activeEndurancePuzzle, endurancePlyIdx]);
 
-  // 90s Endurance Countdown Clock
+  // 90s Endurance Countdown Clock (pure updater — side-effects run in timeout effect below)
   useEffect(() => {
     if (labMode !== "endurance" || enduranceStatus !== "running") return;
     const timer = window.setInterval(() => {
-      setEnduranceSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setEnduranceStatus("timeout");
-          const saved = recordEnduranceRun({
-            id: `end-${Date.now()}`,
-            puzzleId: activeEndurancePuzzle.id,
-            moveNumber: activeEndurancePuzzle.moveNumber,
-            isPostMove22: activeEndurancePuzzle.isPostMove22,
-            totalPlies: activeEndurancePuzzle.totalPlies,
-            pliesReached: endurancePlyIdx,
-            solved: false,
-            timedOut: true,
-            calculationCutoff: detectCalculationCutoff({
-              solved: false,
-              pliesReached: endurancePlyIdx,
-              timedOut: true,
-            }),
-            elapsedSec: ENDURANCE_CLOCK_SECONDS,
-            cctUnlockedSec: enduranceCctUnlockedSec,
-            recordedAt: new Date().toISOString(),
-          });
-          setEnduranceRunsOverride(saved);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setEnduranceSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
+  }, [enduranceStatus, labMode]);
+
+  // Record Endurance timeout exactly once when the clock hits 0 (StrictMode-safe)
+  useEffect(() => {
+    if (
+      labMode !== "endurance" ||
+      enduranceStatus !== "running" ||
+      enduranceSecondsLeft !== 0
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (enduranceTimeoutLoggedRef.current) return;
+      enduranceTimeoutLoggedRef.current = true;
+      setEnduranceStatus("timeout");
+      const saved = recordEnduranceRun({
+        id: `end-${Date.now()}`,
+        puzzleId: activeEndurancePuzzle.id,
+        moveNumber: activeEndurancePuzzle.moveNumber,
+        isPostMove22: activeEndurancePuzzle.isPostMove22,
+        totalPlies: activeEndurancePuzzle.totalPlies,
+        pliesReached: endurancePlyIdx,
+        solved: false,
+        timedOut: true,
+        calculationCutoff: detectCalculationCutoff({
+          solved: false,
+          pliesReached: endurancePlyIdx,
+          timedOut: true,
+        }),
+        elapsedSec: ENDURANCE_CLOCK_SECONDS,
+        cctUnlockedSec: enduranceCctUnlockedSec,
+        recordedAt: new Date().toISOString(),
+      });
+      setEnduranceRunsOverride(saved);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
     activeEndurancePuzzle,
     enduranceCctUnlockedSec,
     endurancePlyIdx,
+    enduranceSecondsLeft,
     enduranceStatus,
     labMode,
   ]);
@@ -1371,9 +1385,11 @@ function MistakeQueueContent() {
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 font-mono text-sm font-black tabular-nums ${
                   enduranceStatus === "solved"
                     ? "border-emerald-500/50 bg-emerald-950/50 text-emerald-300"
-                    : enduranceSecondsLeft < 15
-                      ? "animate-pulse border-rose-500/60 bg-rose-950/60 text-rose-300"
-                      : "border-[#F59E0B]/50 bg-[#0F172A] text-[#FBBF24]"
+                    : enduranceStatus === "timeout"
+                      ? "border-rose-500/60 bg-rose-950/60 text-rose-300"
+                      : enduranceSecondsLeft < 15
+                        ? "animate-pulse border-rose-500/60 bg-rose-950/60 text-rose-300"
+                        : "border-[#F59E0B]/50 bg-[#0F172A] text-[#FBBF24]"
                 }`}
               >
                 <span
@@ -1381,7 +1397,8 @@ function MistakeQueueContent() {
                   className={`h-2 w-2 rounded-full ${
                     enduranceStatus === "solved"
                       ? "bg-emerald-400"
-                      : enduranceSecondsLeft < 15
+                      : enduranceStatus === "timeout" ||
+                          (enduranceStatus === "running" && enduranceSecondsLeft < 15)
                         ? "bg-rose-400"
                         : "bg-[#F59E0B]"
                   }`}
@@ -1466,7 +1483,8 @@ function MistakeQueueContent() {
                       ? enduranceCctChecks.filter((x) => x !== san)
                       : [...enduranceCctChecks, san];
                     const isSharedCapture =
-                      activeEndurancePuzzle.cct.captureCandidates.includes(san);
+                      activeEndurancePuzzle.cct.checks.includes(san) &&
+                      activeEndurancePuzzle.cct.captures.includes(san);
                     const nextCaptures = isSharedCapture
                       ? removing
                         ? enduranceCctCaptures.filter((x) => x !== san)
@@ -1498,7 +1516,8 @@ function MistakeQueueContent() {
                       ? enduranceCctCaptures.filter((x) => x !== san)
                       : [...enduranceCctCaptures, san];
                     const isSharedCheck =
-                      activeEndurancePuzzle.cct.checkCandidates.includes(san);
+                      activeEndurancePuzzle.cct.captures.includes(san) &&
+                      activeEndurancePuzzle.cct.checks.includes(san);
                     const nextChecks = isSharedCheck
                       ? removing
                         ? enduranceCctChecks.filter((x) => x !== san)

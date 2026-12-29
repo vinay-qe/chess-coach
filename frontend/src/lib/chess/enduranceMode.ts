@@ -178,6 +178,15 @@ function uniqueSorted(items: string[]): string[] {
   return [...new Set(items)].sort((a, b) => a.localeCompare(b));
 }
 
+const DECOY_PIECE_PRIORITY: Record<PieceSymbol, number> = {
+  q: 0,
+  r: 1,
+  b: 2,
+  n: 3,
+  p: 4,
+  k: 5,
+};
+
 export function computeCctRequirement(
   fen: string,
   threatNote: string,
@@ -194,11 +203,33 @@ export function computeCctRequirement(
     legal.filter((m) => Boolean(m.captured)).map((m) => m.san),
   );
 
+  // Add deterministic quiet non-forcing legal moves as decoys so candidate
+  // chips don't simply reveal the exact solution set.
+  const quietMoves = [...new Map(
+    legal
+      .filter(
+        (m) =>
+          !m.san.includes("+") && !m.san.includes("#") && !m.captured,
+      )
+      .map((m) => [m.san, m]),
+  ).values()]
+    .sort((a, b) => {
+      const pa = DECOY_PIECE_PRIORITY[a.piece] ?? 9;
+      const pb = DECOY_PIECE_PRIORITY[b.piece] ?? 9;
+      return pa - pb || a.san.localeCompare(b.san);
+    })
+    .map((m) => m.san);
+
+  const checkDecoys = checks.length > 0 ? quietMoves.slice(0, 2) : [];
+  const captureDecoyPool =
+    quietMoves.length >= 4 ? quietMoves.slice(2, 4) : quietMoves.slice(0, 2);
+  const captureDecoys = captures.length > 0 ? captureDecoyPool : [];
+
   return {
     checks,
     captures,
-    checkCandidates: checks,
-    captureCandidates: captures,
+    checkCandidates: uniqueSorted([...checks, ...checkDecoys]),
+    captureCandidates: uniqueSorted([...captures, ...captureDecoys]),
     threatNote,
   };
 }

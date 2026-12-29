@@ -32,23 +32,66 @@ describe("Task 3.9 — Deep-Calculation Endurance Mode & CCT Lock", () => {
     assert.equal(puzzles.filter((p) => !p.isPostMove22).length, 1);
   });
 
-  it("extracts exact legal checks and captures for CCT Lock", () => {
+  it("extracts exact legal checks and captures with quiet legal decoy candidates for CCT Lock", () => {
     const puzzles = buildEndurancePuzzles();
     const backrank = puzzles.find((p) => p.id === "backrank-m25")!;
     const cct = computeCctRequirement(backrank.startFen, backrank.cct.threatNote);
     assert.deepEqual(cct.checks, ["Qxd8+", "Qxg7+"]);
     assert.deepEqual(cct.captures, ["Bxe7", "Qxd8+", "Qxg7+"]);
-    assert.deepEqual(cct.checkCandidates, cct.checks);
-    assert.deepEqual(cct.captureCandidates, cct.captures);
+
     for (const p of puzzles) {
+      const legalSans = new Set(new Chess(p.startFen).moves());
+      const checkSet = new Set(p.cct.checks);
+      const captureSet = new Set(p.cct.captures);
+
       assert.ok(
-        p.cct.checkCandidates.every((san) => san.includes("+") || san.includes("#")),
-        `${p.id} checkCandidates must contain only checks`,
+        p.cct.checkCandidates.every((san) => legalSans.has(san)),
+        `${p.id} checkCandidates must all be legal moves`,
       );
       assert.ok(
-        p.cct.captureCandidates.every((san) => san.includes("x")),
-        `${p.id} captureCandidates must contain only captures`,
+        p.cct.captureCandidates.every((san) => legalSans.has(san)),
+        `${p.id} captureCandidates must all be legal moves`,
       );
+      assert.ok(
+        p.cct.checks.every((san) => p.cct.checkCandidates.includes(san)),
+        `${p.id} checkCandidates must include all real checks`,
+      );
+      assert.ok(
+        p.cct.captures.every((san) => p.cct.captureCandidates.includes(san)),
+        `${p.id} captureCandidates must include all real captures`,
+      );
+
+      if (p.cct.checks.length > 0) {
+        const checkDecoys = p.cct.checkCandidates.filter((san) => !checkSet.has(san));
+        assert.ok(
+          checkDecoys.length > 0,
+          `${p.id} checkCandidates must include at least one non-check decoy`,
+        );
+        const evalRes = evaluateCctSelection(
+          p.cct,
+          [...p.cct.checks, checkDecoys[0]],
+          p.cct.captures,
+          true,
+        );
+        assert.equal(evalRes.unlocked, false);
+        assert.equal(evalRes.wrongChecks, 1);
+      }
+
+      if (p.cct.captures.length > 0) {
+        const captureDecoys = p.cct.captureCandidates.filter((san) => !captureSet.has(san));
+        assert.ok(
+          captureDecoys.length > 0,
+          `${p.id} captureCandidates must include at least one non-capture decoy`,
+        );
+        const evalRes = evaluateCctSelection(
+          p.cct,
+          p.cct.checks,
+          [...p.cct.captures, captureDecoys[0]],
+          true,
+        );
+        assert.equal(evalRes.unlocked, false);
+        assert.equal(evalRes.wrongCaptures, 1);
+      }
     }
   });
 

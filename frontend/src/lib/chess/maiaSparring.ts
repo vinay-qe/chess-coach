@@ -260,6 +260,51 @@ export function resolveMaiaInitTransition(
   };
 }
 
+export interface MaiaEngineDisplayMeta {
+  badgeLabel: string;
+  statusLabel: string;
+  isFallback: boolean;
+}
+
+export function getMaiaEngineDisplayMeta(
+  status: MaiaStatus,
+  mode: "onnx" | "fallback",
+): MaiaEngineDisplayMeta {
+  if (status === "ready" && mode === "onnx") {
+    return {
+      badgeLabel: "Maia ONNX",
+      statusLabel: "ONNX Ready",
+      isFallback: false,
+    };
+  }
+  if (status === "loading") {
+    return {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "Checking ONNX…",
+      isFallback: true,
+    };
+  }
+  if (status === "unavailable") {
+    return {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "ONNX Unavailable · Heuristic",
+      isFallback: true,
+    };
+  }
+  if (status === "ready") {
+    return {
+      badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+      statusLabel: "Heuristic Ready",
+      isFallback: true,
+    };
+  }
+  return {
+    badgeLabel: "Calibrated Heuristic (ONNX Pending)",
+    statusLabel: "Idle · Click to Spar",
+    isFallback: true,
+  };
+}
+
 export class MaiaSparringClient {
   private worker: Worker | null = null;
   private elo: MaiaEloTier = 1500;

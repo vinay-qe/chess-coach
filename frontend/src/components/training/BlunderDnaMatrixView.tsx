@@ -2,16 +2,28 @@
 
 import { useMemo, useState } from "react";
 import {
+  BLUNDER_DNA_TOOLTIPS,
   HOPE_CHESS_LABELS,
   MISTAKE_FAMILY_LABELS,
   ROOT_CAUSE_TAGS,
   SEVERITY_TIER_META,
   SEVERITY_TIER_ORDER,
+  buildBlunderDnaReport,
   type BlunderClassificationResult,
+  type CalibrationBadgeKind,
   type MistakeFamily,
   type SeverityTier,
 } from "@/lib/chess/blunderTaxonomy";
 import type { MistakePuzzleItem } from "@/lib/training/hub";
+
+const CALIBRATION_BADGE_CLASS: Record<CalibrationBadgeKind, string> = {
+  "Forcing Discipline":
+    "border-[#F59E0B]/45 bg-[#F59E0B]/15 text-[#FBBF24]",
+  "Quiet Pace": "border-sky-500/40 bg-sky-500/15 text-sky-300",
+  Calibrated: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+  "No Clock Data": "border-[#475569] bg-[#0F172A] text-[#CBD5E1]",
+  "Low Sample": "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#FCD34D]",
+};
 
 interface BlunderDnaMatrixViewProps {
   items: MistakePuzzleItem[];
@@ -78,6 +90,11 @@ export function BlunderDnaMatrixView({
       (item) => classificationsById.get(item.id)?.severityTier === severityFilter,
     );
   }, [baseFiltered, classificationsById, severityFilter]);
+
+  const calibrationReport = useMemo(
+    () => buildBlunderDnaReport(filtered, undefined, { window: "all" }),
+    [filtered],
+  );
 
   const { familyCards, trapCount, overpressCount } = useMemo(() => {
     let traps = 0;
@@ -233,6 +250,55 @@ export function BlunderDnaMatrixView({
             ← Back to Queue
           </button>
         </div>
+      </div>
+
+      {/* Decision Calibration Summary Strip (aligned with Dashboard BlunderDnaCard) */}
+      <div
+        data-testid="dna-decision-calibration-bar"
+        className="space-y-1.5 rounded-2xl border border-[#334155] bg-[#1E293B]/90 px-4 py-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
+              Decision Calibration
+            </span>
+            <span
+              data-testid="dna-calibration-badge"
+              title={BLUNDER_DNA_TOOLTIPS.decisionCalibration}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${CALIBRATION_BADGE_CLASS[calibrationReport.calibrationBadge]}`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+              <span>{calibrationReport.calibrationBadge}</span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+            <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[#CBD5E1]">
+              Over-Trusted Intuition:{" "}
+              <strong className="font-mono text-[#FBBF24]">
+                {calibrationReport.calibrationCounts.over_trusted_intuition}
+              </strong>
+            </span>
+            <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[#CBD5E1]">
+              Over-Calculating:{" "}
+              <strong className="font-mono text-sky-300">
+                {calibrationReport.calibrationCounts.over_calculating}
+              </strong>
+            </span>
+            <span className="rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-0.5 text-[#CBD5E1]">
+              Calibrated:{" "}
+              <strong className="font-mono text-emerald-300">
+                {calibrationReport.calibrationCounts.calibrated}
+              </strong>
+            </span>
+          </div>
+        </div>
+        <p
+          data-testid="dna-calibration-note"
+          className="text-[11px] leading-snug text-[#CBD5E1]"
+        >
+          {calibrationReport.calibrationNote}
+        </p>
       </div>
 
       {/* Severity, Source & Side Filter Strip */}

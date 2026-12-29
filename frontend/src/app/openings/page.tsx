@@ -63,10 +63,16 @@ import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
 import {
   MAIA_ELO_TIERS,
   MaiaSparringClient,
-  selectCalibratedMaiaMove,
+  getMaiaEngineDisplayMeta,
   type MaiaEloTier,
   type MaiaMoveResult,
+  type MaiaStatus,
 } from "@/lib/chess/maiaSparring";
+import {
+  StockfishWorkerEngine,
+  type StockfishEvalResult,
+} from "@/lib/chess/stockfishWorker";
+import { formatEvalLabel } from "@/components/board/EvalBar";
 import {
   flushPendingOpeningSync,
   hydrateOpeningsFromOfflineAndCloud,
@@ -191,7 +197,6 @@ export default function OpeningTreePage() {
   const [openingsViewMode, setOpeningsViewMode] = useState<OpeningsViewMode>("tree");
   const [openingsSearchQuery, setOpeningsSearchQuery] = useState("");
   const pinnedForcedRef = useRef(false);
-  const sparAutoStartedRef = useRef(false);
   const [hydrationDone, setHydrationDone] = useState(false);
 
   const [nodesOverride, setNodes] = useState<OpeningMasteryNode[] | null>(null);
@@ -224,6 +229,8 @@ export default function OpeningTreePage() {
   const [trapMissedOnce, setTrapMissedOnce] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [maiaElo, setMaiaElo] = useState<MaiaEloTier>(1500);
+  const [maiaStatus, setMaiaStatus] = useState<MaiaStatus>("idle");
+  const [maiaEngineMode, setMaiaEngineMode] = useState<"onnx" | "fallback">("fallback");
   const [sparringActive, setSparringActive] = useState(false);
   const [activeSparElo, setActiveSparElo] = useState<MaiaEloTier | null>(null);
   const [sparringFen, setSparringFen] = useState<string>(DEFAULT_POSITION);
@@ -231,9 +238,17 @@ export default function OpeningTreePage() {
   const [sparringThinking, setSparringThinking] = useState(false);
   const [sparringLastMoveInfo, setSparringLastMoveInfo] = useState<MaiaMoveResult | null>(null);
   const [sparringTopLinesVisible, setSparringTopLinesVisible] = useState(false);
+  const [sparringSfHint, setSparringSfHint] = useState<{
+    fen: string;
+    result: StockfishEvalResult | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
   const [sparringMovesPlayed, setSparringMovesPlayed] = useState(0);
   const [sparringStatusText, setSparringStatusText] = useState("");
   const maiaClientRef = useRef<MaiaSparringClient | null>(null);
+  const maiaSessionGenRef = useRef(0);
+  const sfHintEngineRef = useRef<StockfishWorkerEngine | null>(null);
 
   // URL-targeted `?eco=&moves=` Warm-Up Mode state
   const [warmupSpecOverride, setWarmupSpec] = useState<WarmupSpec | null | undefined>(
@@ -319,9 +334,13 @@ export default function OpeningTreePage() {
       : initialClientSnapshot.isOnline;
 
   useEffect(() => {
+    const genRef = maiaSessionGenRef;
     return () => {
+      genRef.current += 1;
       maiaClientRef.current?.dispose();
       maiaClientRef.current = null;
+      sfHintEngineRef.current?.terminate();
+      sfHintEngineRef.current = null;
     };
   }, []);
 
@@ -912,31 +931,113 @@ export default function OpeningTreePage() {
     [activeTarget?.eco, activeTarget?.keyLinePgn, activeTarget?.name],
   );
 
+  const maiaDisplay = useMemo(
+    () => getMaiaEngineDisplayMeta(maiaStatus, maiaEngineMode),
+    [maiaEngineMode, maiaStatus],
+  );
+
   const sparringDerived = useMemo(() => {
     if (!sparringActive) return null;
     try {
       const chess = new Chess(sparringFen);
       const turnColor: Color = chess.turn() === "w" ? "white" : "black";
       const isUsersTurn = !chess.isGameOver() && turnColor === userColor;
-      const hintMove = sparringTopLinesVisible && isUsersTurn
-        ? selectCalibratedMaiaMove(sparringFen, 2200)
-        : null;
       return {
         turnColor,
         isUsersTurn,
         isGameOver: chess.isGameOver(),
         inCheck: chess.inCheck(),
         dests: isUsersTurn && !sparringThinking ? toDests(chess) : new Map<Key, Key[]>(),
-        hintMove,
       };
     } catch {
       return null;
     }
-  }, [sparringActive, sparringFen, sparringThinking, sparringTopLinesVisible, userColor]);
+  }, [sparringActive, sparringFen, sparringThinking, userColor]);
 
-  // Trigger Maia reply automatically when it's Maia's turn during Spar Your Opening
+  const activeSfHintState =
+    sparringSfHint && sparringSfHint.fen === sparringFen ? sparringSfHint : null;
+  const activeSfHintLine = activeSfHintState?.result?.lines[0] ?? null;
+
+  // Run real Stockfish 19 WASM analysis when the user toggles Top Lines Hint
   useEffect(() => {
-    if (!sparringActive || !sparringDerived || sparringDerived.isGameOver || sparringDerived.isUsersTurn) {
+    if (
+      !sparringActive ||
+      !sparringTopLinesVisible ||
+      !sparringDerived?.isUsersTurn ||
+      sparringDerived.isGameOver
+    ) {
+      sfHintEngineRef.current?.stop();
+      return;
+    }
+    const targetFen = sparringFen;
+    let cancelled = false;
+    const kickTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      setSparringSfHint((prev) =>
+        prev && prev.fen === targetFen && prev.result
+          ? prev
+          : { fen: targetFen, result: null, loading: true, error: null },
+      );
+      try {
+        if (!sfHintEngineRef.current) {
+          sfHintEngineRef.current = new StockfishWorkerEngine({
+            topLines: 2,
+            onError: (msg) => {
+              if (!cancelled) {
+                setSparringSfHint({
+                  fen: targetFen,
+                  result: null,
+                  loading: false,
+                  error: msg || "Stockfish 19 worker unavailable",
+                });
+              }
+            },
+          });
+        }
+        sfHintEngineRef.current.evaluate(targetFen, {
+          depth: 12,
+          onUpdate: (res) => {
+            if (cancelled || res.fen !== targetFen) return;
+            setSparringSfHint({
+              fen: targetFen,
+              result: res,
+              loading: !res.isComplete,
+              error: null,
+            });
+          },
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setSparringSfHint({
+            fen: targetFen,
+            result: null,
+            loading: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Stockfish 19 worker unavailable",
+          });
+        }
+      }
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(kickTimer);
+      sfHintEngineRef.current?.stop();
+    };
+  }, [sparringActive, sparringDerived?.isGameOver, sparringDerived?.isUsersTurn, sparringFen, sparringTopLinesVisible]);
+
+  // Trigger opponent reply automatically after initWithStatus finishes (ONNX or calibrated heuristic fallback)
+  useEffect(() => {
+    if (
+      !sparringActive ||
+      !sparringDerived ||
+      sparringDerived.isGameOver ||
+      sparringDerived.isUsersTurn ||
+      maiaStatus === "idle" ||
+      maiaStatus === "loading"
+    ) {
       return;
     }
     let cancelled = false;
@@ -946,9 +1047,6 @@ export default function OpeningTreePage() {
       try {
         if (!maiaClientRef.current) {
           maiaClientRef.current = new MaiaSparringClient(maiaElo);
-          await maiaClientRef.current.init(maiaElo);
-        } else if (maiaClientRef.current.getElo() !== maiaElo) {
-          await maiaClientRef.current.init(maiaElo);
         }
         const reply = await maiaClientRef.current.chooseMove(sparringFen);
         if (cancelled || !reply) return;
@@ -963,8 +1061,12 @@ export default function OpeningTreePage() {
         setSparringLastMove([applied.from as Key, applied.to as Key]);
         setSparringLastMoveInfo(reply);
         setSparringMovesPlayed((c) => c + 1);
+        const actorLabel =
+          reply.source === "onnx"
+            ? `Maia (${maiaElo})`
+            : `Heuristic (${maiaElo})`;
         setSparringStatusText(
-          `Maia (${maiaElo}) played ${formatFigurineSan(applied.san)} — your move.`,
+          `${actorLabel} played ${formatFigurineSan(applied.san)} — your move.`,
         );
         setSyncToken((t) => t + 1);
       } finally {
@@ -976,7 +1078,7 @@ export default function OpeningTreePage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [maiaElo, sparringActive, sparringDerived, sparringFen]);
+  }, [maiaElo, maiaStatus, sparringActive, sparringDerived, sparringFen]);
 
   // Start response timer whenever it becomes the player's turn on a new ply
   useEffect(() => {
@@ -1115,11 +1217,15 @@ export default function OpeningTreePage() {
 
   const autoShapes: DrawShape[] = useMemo(() => {
     if (sparringActive) {
-      if (sparringDerived?.hintMove) {
+      if (
+        sparringTopLinesVisible &&
+        activeSfHintLine?.bestMoveUci &&
+        activeSfHintLine.bestMoveUci.length >= 4
+      ) {
         return [
           {
-            orig: sparringDerived.hintMove.from as Key,
-            dest: sparringDerived.hintMove.to as Key,
+            orig: activeSfHintLine.bestMoveUci.slice(0, 2) as Key,
+            dest: activeSfHintLine.bestMoveUci.slice(2, 4) as Key,
             brush: "green",
           },
         ];
@@ -1150,11 +1256,12 @@ export default function OpeningTreePage() {
     if (!hintMove || isCompleted) return [];
     return [{ orig: hintMove.orig, dest: hintMove.dest, brush: "green" }];
   }, [
+    activeSfHintLine,
     activeTrap,
     hintMove,
     isCompleted,
     sparringActive,
-    sparringDerived,
+    sparringTopLinesVisible,
     trapDrillStatus,
     trapHintVisible,
   ]);
@@ -1480,9 +1587,28 @@ export default function OpeningTreePage() {
     setSyncToken((t) => t + 1);
   }, []);
 
+  const resetMaiaSparring = useCallback(() => {
+    maiaSessionGenRef.current += 1;
+    maiaClientRef.current?.dispose();
+    maiaClientRef.current = null;
+    sfHintEngineRef.current?.stop();
+    setSparringActive(false);
+    setActiveSparElo(null);
+    setSparringThinking(false);
+    setSparringTopLinesVisible(false);
+    setSparringSfHint(null);
+    setMaiaStatus("idle");
+    setMaiaEngineMode("fallback");
+    setSparringStatusText("");
+  }, []);
+
   const handleStartMaiaSparring = useCallback(() => {
     const startFen =
       steps.length > 0 ? steps[steps.length - 1].fenAfter : DEFAULT_POSITION;
+    const targetElo = maiaElo;
+    const gen = ++maiaSessionGenRef.current;
+
+    sfHintEngineRef.current?.stop();
     setActiveTrap(null);
     setTrapDrillStatus("idle");
     setTrapHintVisible(false);
@@ -1490,14 +1616,45 @@ export default function OpeningTreePage() {
     setSparringLastMove(undefined);
     setSparringLastMoveInfo(null);
     setSparringTopLinesVisible(false);
+    setSparringSfHint(null);
     setSparringMovesPlayed(0);
     setSparringThinking(false);
-    setSparringStatusText(
-      `Sparring vs. Maia (${maiaElo}) from end of ${activeTarget?.eco ?? "opening"} line.`,
-    );
     setSparringActive(true);
-    setActiveSparElo(maiaElo);
+    setActiveSparElo(targetElo);
+    setMaiaStatus("loading");
+    setMaiaEngineMode("fallback");
+    setSparringStatusText(
+      `Checking Maia ONNX (${targetElo})…`,
+    );
     setSyncToken((t) => t + 1);
+
+    if (!maiaClientRef.current) {
+      maiaClientRef.current = new MaiaSparringClient(targetElo);
+    }
+    void maiaClientRef.current
+      .initWithStatus(targetElo, 4500)
+      .then((res) => {
+        if (maiaSessionGenRef.current !== gen) return;
+        setMaiaStatus(res.status);
+        setMaiaEngineMode(res.mode);
+        if (res.status === "ready" && res.mode === "onnx") {
+          setSparringStatusText(
+            `Maia ONNX (${targetElo}) ready from end of ${activeTarget?.eco ?? "opening"} line.`,
+          );
+        } else {
+          setSparringStatusText(
+            `Calibrated Heuristic (${targetElo}) active — ONNX weights pending.`,
+          );
+        }
+      })
+      .catch(() => {
+        if (maiaSessionGenRef.current !== gen) return;
+        setMaiaStatus("unavailable");
+        setMaiaEngineMode("fallback");
+        setSparringStatusText(
+          `Calibrated Heuristic (${targetElo}) active — ONNX weights pending.`,
+        );
+      });
   }, [activeTarget?.eco, maiaElo, steps]);
 
   const handleOpeningsQueryChange = useCallback(
@@ -1523,27 +1680,11 @@ export default function OpeningTreePage() {
         setSourceFilter("all");
       }
       if (next.viewMode !== "spar") {
-        sparAutoStartedRef.current = false;
-        setSparringActive(false);
-        setActiveSparElo(null);
-        setSparringThinking(false);
-        setSparringTopLinesVisible(false);
+        resetMaiaSparring();
       }
     },
-    [],
+    [resetMaiaSparring],
   );
-
-  useEffect(() => {
-    if (
-      openingsViewMode === "spar" &&
-      activeTarget &&
-      !sparringActive &&
-      !sparAutoStartedRef.current
-    ) {
-      sparAutoStartedRef.current = true;
-      handleStartMaiaSparring();
-    }
-  }, [activeTarget, handleStartMaiaSparring, openingsViewMode, sparringActive]);
 
   const handleSparInStudio = useCallback(() => {
     if (!activeTarget) return;
@@ -1765,7 +1906,7 @@ export default function OpeningTreePage() {
                   onChange={(e) => {
                     const found = nodes.find((n) => n.id === e.target.value);
                     if (found) {
-                      sparAutoStartedRef.current = false;
+                      if (sparringActive) resetMaiaSparring();
                       selectOpeningNode(found, { clearWarmupUrl: true });
                     }
                   }}
@@ -2893,11 +3034,18 @@ export default function OpeningTreePage() {
                     className="w-full rounded-xl border border-[#F59E0B]/40 bg-[#0F172A]/90 px-2.5 py-1.5 text-xs"
                   >
                     <p className="truncate text-[11px] font-semibold text-[#F8FAFC]">
-                      {sparringStatusText || `Playing Maia (${maiaElo}) from leaf node.`}
+                      {sparringStatusText || maiaDisplay.statusLabel}
                     </p>
-                    {sparringTopLinesVisible && sparringDerived?.hintMove && (
-                      <p className="mt-0.5 truncate font-mono text-[10px] text-emerald-300">
-                        Top Lines Hint: {formatFigurineSan(sparringDerived.hintMove.san)} ({sparringDerived.hintMove.uci})
+                    {sparringTopLinesVisible && (
+                      <p
+                        data-testid="openings-maia-hint-line"
+                        className="mt-0.5 truncate font-mono text-[10px] text-emerald-300"
+                      >
+                        {activeSfHintState?.error
+                          ? `Stockfish 19 unavailable: ${activeSfHintState.error}`
+                          : activeSfHintLine
+                            ? `SF19 d${activeSfHintLine.depth}: ${formatEvalLabel(activeSfHintLine.score)} ${activeSfHintLine.pvSan.slice(0, 4).join(" ")}`
+                            : "Analyzing with Stockfish 19…"}
                       </p>
                     )}
                     <div className="mt-1.5 flex w-full flex-nowrap items-center gap-1.5">
@@ -2920,17 +3068,33 @@ export default function OpeningTreePage() {
                       <button
                         type="button"
                         data-testid="exit-maia-spar-btn"
-                        onClick={() => {
-                          setSparringActive(false);
-                          setActiveSparElo(null);
-                          setSparringThinking(false);
-                          setSparringTopLinesVisible(false);
-                        }}
+                        onClick={resetMaiaSparring}
                         className="ml-auto shrink-0 whitespace-nowrap text-[10px] font-semibold text-[#CBD5E1] hover:text-[#FBBF24] hover:underline"
                       >
                         Exit Spar
                       </button>
                     </div>
+                  </div>
+                ) : openingsViewMode === "spar" && !activeTrap ? (
+                  <div
+                    data-testid="openings-spar-idle-cta"
+                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#334155] bg-[#0F172A]/90 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#F8FAFC]">
+                        Ready to spar {activeTarget.eco} · {maiaElo} Elo
+                      </p>
+                      <p className="truncate text-[10px] text-[#94A3B8]">
+                        {maiaDisplay.badgeLabel} · Click to initialize engine
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStartMaiaSparring}
+                      className="shrink-0 whitespace-nowrap rounded-lg bg-[#F59E0B] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
+                    >
+                      Start Sparring (Maia {maiaElo})
+                    </button>
                   </div>
                 ) : activeTrap ? (
                   <div
@@ -3312,12 +3476,43 @@ export default function OpeningTreePage() {
                   data-testid="openings-maia-card"
                   className="rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
                       Spar Your Opening
                     </h2>
-                    <span className="rounded bg-[#0F172A] px-1.5 py-px font-mono text-[9px] font-bold text-[#FBBF24]">
-                      Maia ONNX
+                    <span
+                      data-testid="openings-maia-badge"
+                      className={`rounded px-1.5 py-px font-mono text-[9px] font-bold ${
+                        maiaDisplay.isFallback
+                          ? "border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
+                          : "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
+                      }`}
+                    >
+                      {maiaDisplay.badgeLabel}
+                    </span>
+                  </div>
+                  <div
+                    data-testid="openings-maia-status"
+                    data-maia-status={maiaStatus}
+                    className="mt-1 flex items-center justify-between gap-2 text-[10px] text-[#94A3B8]"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          maiaStatus === "ready"
+                            ? "bg-emerald-400"
+                            : maiaStatus === "loading"
+                              ? "animate-pulse bg-[#F59E0B]"
+                              : maiaStatus === "unavailable"
+                                ? "bg-amber-400"
+                                : "bg-[#64748B]"
+                        }`}
+                      />
+                      <span className="truncate">{maiaDisplay.statusLabel}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-[#64748B]">
+                      {maiaStatus}
                     </span>
                   </div>
                   <div className="mt-1.5 grid grid-cols-4 gap-1">
