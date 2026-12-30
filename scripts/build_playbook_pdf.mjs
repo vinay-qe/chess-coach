@@ -626,7 +626,7 @@ function buildDocumentHtml(bodyHtml) {
 
     <div class="cover-footer">
       <div><strong>Vyuham Chess</strong> · For Players &amp; Coaches</div>
-      <div>Open Beta — December 2026</div>
+      <div>Open Beta — Jan 2027</div>
     </div>
   </section>
 

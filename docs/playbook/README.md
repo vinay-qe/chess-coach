@@ -178,6 +178,6 @@ Keep your annotated lessons and personal repertoire cleanly organized, then rehe
 
 ## Need Help / Feedback?
 
-**Vyuham Chess · Open Beta — December 2026**
+**Vyuham Chess · Open Beta — Jan 2027**
 
 Questions, bug reports, or ideas to improve training for players and coaches are welcome anytime. Use the feedback option in **Account & Settings** inside the app to share notes, attach context from a position, or suggest new features during the Open Beta.

@@ -2719,11 +2719,11 @@ export default function OpeningTreePage() {
               }`}
             >
               <div className="shrink-0 space-y-2 pb-2.5">
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div
                     role="tablist"
                     aria-label="Opening workspace views"
-                    className="inline-flex min-w-0 items-center rounded-lg border border-[#334155] bg-[#0F172A]/85 p-0.5 text-[10px] font-bold"
+                    className="inline-flex shrink-0 items-center rounded-lg border border-[#334155] bg-[#0F172A]/85 p-0.5 text-[10px] font-bold"
                   >
                     <button
                       type="button"
@@ -3850,7 +3850,7 @@ export default function OpeningTreePage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="min-w-0 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                    Memory Review &amp; Drill Status
+                    Memory &amp; Drill Status
                   </h2>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {pendingSyncCount > 0 && (
