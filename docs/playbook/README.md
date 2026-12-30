@@ -18,10 +18,10 @@ Instead of drowning you in long engine lists, Vyuham pinpoints your highest-impa
 
 ## Guest Mode vs. Free Account
 
-You can explore Vyuham immediately with zero sign-up, or create a free account to sync your personal games and track long-term progress.
+You can explore Vyuham immediately with zero sign-up, or create a free Player or Coach account to sync your personal games and track long-term progress.
 
-- **Guest Mode (No Sign-Up Required):** Try the **Opening Repertoire** and **Practice vs. Bot**, **Learn & Labs**, **Tournament Prep**, **Analysis Studio**, **OTB Scoresheet / PGN Import**, and local **Account & Settings** right away. Personal sections show a gentle lock badge with a **"Sign in to unlock"** option whenever you are ready.
-- **Free Account (Open Beta):** Unlocks your **Dashboard** and Adaptive Next Step, linked online game sync, personal **Mistake Queue** and **Blunder DNA**, **Studies**, **Games Ledger**, and portable progress tracking across sessions.
+- **Guest Mode (No Sign-Up Required):** Try **Opening Repertoire** and **Player vs. Bot**, **Learn & Labs**, **Tournament Prep**, **Analysis Studio**, **OTB Scoresheet / PGN Import**, and local **Account & Settings** right away. Personal sections show a gentle lock badge with a **"Sign in to unlock"** option whenever you are ready.
+- **Free Account (Open Beta):** Unlocks your **Dashboard** and Adaptive Next Step, linked online game sync, personal **Mistake Queue** and **Blunder DNA**, **Studies**, **Games Ledger**, portable progress tracking across sessions, and consent-based **Coach Access** controls.
 
 ---
 
@@ -37,28 +37,26 @@ You can explore Vyuham immediately with zero sign-up, or create a free account t
 | Menu | What’s inside | Guest Mode? |
 | :--- | :--- | :--- |
 | **Dashboard** | Rating overview, strengths and weaknesses, Adaptive Next Step, and pinned opponents | Sign in required |
-| **Opening Repertoire** | Opening Tree & Gates, Pinned Repertoire, Memory Drills, and Practice vs. Bot | Yes |
-| **Mistake Queue** | Queue & Due Drills, Adaptive 1:3 Ramp, Threat Lab, Trap vs. Safe, Endurance 90s, and Blunder DNA & Heatmap | Sign in required |
-| **Learn & Labs** | Rating-calibrated tracks, Endgame Conversion Lab, Calculation & Prophylaxis Lab, and Board-Vision Lab | Yes |
-| **Tournament Prep** | Opponent Scout & Watchlist, warm-up lines, and Offline Readiness check | Yes |
+| **Openings** | Opening Tree & Gates, Pinned Repertoire, Memory Drills, and Player vs. Bot | Yes |
+| **Mistakes** | Queue & Due Drills, Adaptive 1:3 Ramp, Threat Lab, Trap vs. Safe, Endurance 90s, and Blunder DNA & Heatmap | Sign in required |
+| **Learn** | Rating-calibrated tracks, Endgame Conversion Lab, Calculation & Prophylaxis Lab, and Board-Vision Lab | Yes |
+| **Prep** | Opponent Scout & Watchlist, warm-up lines, and Offline Readiness check | Yes |
 | **Studies** | Annotated study lessons, chapter organization, and move-by-move Memory Drills | Sign in required |
-| **Analysis Studio** | Full analysis board, Top Lines, Coach explanations, Practice vs. Bot, and OTB Scoresheet / PGN Import | Yes |
-| **Games Ledger** | Searchable archive of your online, study, and over-the-board games | Sign in required |
-| **Account & Settings** | Profile, linked handles, learning preferences, portable JSON/PGN backup, and account reset | Yes |
+| **Studio** | Full analysis board, Top Lines, Coach explanations, Player vs. Bot, and OTB Scoresheet / PGN Import | Yes |
+| **Games** | Searchable archive of your online, study, and over-the-board games | Sign in required |
+| **Account & Settings** | Profile, linked handles, learning preferences, coach consent controls, portable JSON/PGN backup, and account reset | Yes |
 
-### Navigating on Desktop & Mobile
+> **Role-Scoped Navigation:** **Players** see the training menu (`Dashboard`, `Openings`, `Mistakes`, `Learn`, `Prep`, `Studies`, `Studio`, `Games`), while **Coaches** see a role-scoped coaching menu (`Dashboard`, `Roster`, `Mistakes`, `Repertoires`, `Prep`, `Lessons`, `Games`) plus consent controls in `Account & Settings`.
 
-On desktop, click any top-bar menu label to open its main view, or click the small arrow beside it to reveal its focused tools and drills.
+### Navigating on Desktop
+
+Click any top-bar menu label to open its main view, or click the small arrow beside it to reveal its focused tools and drills.
 
 ![Desktop menu showing quick access to Mistake Queue training modes](./images/11_desktop_submenu_open.png)
 
-On mobile, tap the **More sections** drawer to expand each menu accordion with comfortable touch targets and live due counts.
-
-![Mobile menu drawer with expandable sections and due badges](./images/12_mobile_drawer_accordion.png)
-
 ---
 
-## Core Walkthrough
+## Desktop Walkthrough
 
 ### Dashboard & Adaptive Next Step
 
@@ -72,20 +70,20 @@ Your morning briefing distills recent online and over-the-board games into one s
 
 ---
 
-### Opening Repertoire & Practice vs. Bot
+### Opening Repertoire & Player vs. Bot
 
 Build a tournament-ready repertoire through progressive mastery gates instead of memorizing endless sidelines.
 
 - **Opening Tree & Gates:** Seeded from your imported studies and trusted mainlines. Gate 1 covers core opening structure (first 10 plies), requiring **85% recall accuracy** plus **a clean game** before unlocking deeper variations and advanced theory.
 - **Memory Drills:** Spaced-repetition prompts test recall on your due lines and adjust review intervals as your accuracy improves.
-- **Practice vs. Bot:** Spar directly from any opening line against four calibrated, human-style personas:
+- **Player vs. Bot:** Play directly from any opening line against four calibrated, human-style opponents:
   - **Valluvar · 1100** — Steady beginner-friendly play focused on developing pieces.
   - **Aryabhata · 1500** — Practical club-level opposition with natural plans and threats.
   - **Ramanujan · 1900** — Sharp, resourceful play that tests calculation and accuracy.
   - **Chanakya · 2200** — Disciplined, positional resistance designed for serious tournament prep.
-  When a sparring game finishes, click **Review This Game** to jump straight into Analysis Studio with the full move list ready.
+  When a bot match finishes, Vyuham shows a compact summary with opening plies held and deviations, plus a **Review Full Game** button to open the complete game in Analysis Studio.
 
-![Opening Tree showing mastery gates, recall accuracy, and practice controls](./images/02_openings_gates.png)
+![Opening Tree showing mastery gates, recall accuracy, and Player vs. Bot controls](./images/02_openings_gates.png)
 
 #### Pinned Repertoire
 
@@ -101,13 +99,13 @@ Turn past mistakes into lasting instincts through targeted, structured practice 
 
 - **Queue & Due Drills:** Works exclusively from your own games and studies. Read the spoiler-free diagnosis, attempt the best move, use progressive hints if stuck, and step through the **1:3 Adaptive Motif Ramp** (your exact mistake followed by 3 matching reinforcement positions—prioritizing your own games before drawing from the rating-matched practice bank).
 - **Threat Lab (6-Step Anti-Hope-Chess Loop):** Lock in your first instinct, run a quick safety check for loose pieces, checks, and pins, identify your opponent’s main threat, and walk through candidate moves calmly before playing.
-- **Trap vs. Safe Micro-Drill:** Built for quick mobile sessions. Choose between a tempting trap and the safe move, then replay the refutation with a single tap.
+- **Trap vs. Safe Micro-Drill:** Built for rapid focus sessions. Choose between a tempting trap and the safe move, then replay the refutation cleanly.
 - **Endurance 90s:** Sharpen deeper multi-move calculation under a gentle 90-second countdown clock.
 - **Blunder DNA & Clickable 8×8 Blunder Heatmap:** See which root-cause families cause most of your losses alongside decision calibration metrics. Click any square on the **8×8 Blunder Heatmap** to filter your drill queue down to positions leaking material on that exact square.
 - **Zero-Due Continuation Loop:** When your queue hits zero, Vyuham greets you with an **All Due Mistakes Cleared** card offering three productive next steps:
   1. **Review Flagged / Low-Confidence Solved** positions that took hints or multiple tries.
   2. **Practice in the Transfer Bank** with a gentle rating step-up and adjacent motif focus.
-  3. **Practice vs. Bot** starting from your weakest opening or a recent tricky position.
+  3. **Player vs. Bot** starting from your weakest opening or a recent tricky position.
 
 ![Mistake Queue with spoiler-free diagnosis and 1:3 reinforcement progress](./images/03_mistakes_queue.png)
 
@@ -124,7 +122,7 @@ Structured lessons and practical labs adapt automatically to your playing streng
 - **Four Rating Tiers:** Content scales cleanly across **>1200** (Developing Club), **>1600** (Club Tournament), **>1900** (Expert), and **>2200** (Master). An optional Foundations track remains available in Settings for newer players under 1200.
 - **Endgame Conversion Lab:** Hands-on practice with essential technique and classic theoretical studies, including **Lucena**, **Philidor**, **Saavedra**, **Réti**, and **Troitsky/Kasparyan**.
 - **Calculation & Prophylaxis Lab:** Pulls instructive moments from your own games and studies whenever available. Stronger players (**>1600** / **>1900**) also unlock **Quiet Moves** filtering (focusing on non-checking, non-capturing candidate moves) and fast positional evaluation drills (`+-`, `+`, `=`, `-`, `-+`).
-- **Board-Vision Lab:** Spot undefended pieces, trace hidden battery rays, and run fast 30-second coordinate sprints pulled from real positions.
+- **Board-Vision Lab:** Spot undefended pieces and hidden battery rays inside real middlegame positions using simple click-to-select highlighting, and run fast 30-second coordinate sprints.
 
 ---
 
@@ -157,13 +155,13 @@ Keep your annotated lessons and personal repertoire cleanly organized, then rehe
 
 ### Analysis Studio & OTB Scoresheet Import
 
-- **Analysis Studio:** Review every move with **Top Lines**, accuracy summaries, blunder flags, clear **Coach Explanations**, and **Practice vs. Bot**. Deep links remember both your selected game and exact move so you can pick up or share a specific moment effortlessly.
-- **OTB Scoresheet & PGN Import:** Photograph a paper tournament scoresheet (or paste PGN/FEN) to bring over-the-board games into Analysis Studio. Every move is checked with color-coded chips:
+- **Analysis Studio:** Review every move with **Top Lines**, blunder flags, clear **Coach Explanations**, and **Player vs. Bot**. Newly loaded games display `—` for White and Black accuracy until you click **Analyze Game**, so you only ever see real post-analysis accuracy and move-error counts (automatically restored when revisiting an already-analyzed game).
+- **OTB Scoresheet & PGN Import:** Photograph a paper tournament scoresheet or paste a game record to bring over-the-board games into Analysis Studio. Every move is checked with color-coded chips:
   - **Green:** Legal and verified automatically.
-  - **Amber:** Minor shorthand suggestion to tap and confirm.
-  - **Red:** Illegal or unclear move with one-tap legal alternatives that instantly re-check the rest of the game.
+  - **Amber:** Minor shorthand suggestion to click and confirm.
+  - **Red:** Illegal or unclear move with one-click legal alternatives that instantly re-check the rest of the game.
 
-![Analysis Studio with Top Lines, Coach Explanation, and move quality summary](./images/08_analysis_studio.png)
+![Analysis Studio with Top Lines, Coach Explanation, and Player vs. Bot controls](./images/08_analysis_studio.png)
 
 ![OTB Scoresheet Import showing move validation chips and quick repair options](./images/09_import_ocr.png)
 
@@ -172,25 +170,14 @@ Keep your annotated lessons and personal repertoire cleanly organized, then rehe
 ### Games Ledger & Portable Backup
 
 - **Games Ledger:** One searchable archive uniting your online games, study chapters, and over-the-board games. Filter by source, time control, player name, or opening, and jump straight into Analysis Studio on any game.
-- **Portable Backup & Account Reset:** Inside **Account & Settings**, export your games, studies, drill intervals, and motif progress to a single portable **JSON** or **PGN** file and restore it anytime. Public display preferences export separately without any personal keys or tokens. If you ever choose **Clear Account Data**, your personal account details are removed while keeping your training history safely intact.
+- **Portable Backup & Account Reset:** Inside **Account & Settings**, export your games, studies, drill intervals, and motif progress to a single portable backup file and restore it anytime. Public display preferences export separately without any personal keys or tokens. If you ever choose **Clear Account Data**, your personal account details are removed while keeping your training history safely intact.
 
 ![Unified Games Ledger with source filters, opening tags, and quick review links](./images/10_games_ledger.png)
 
 ---
 
-## Coach Module (Preview — Consent-Based)
-
-> **Preview / Upcoming:** The Coach Module is planned as a read-only, consent-first companion workflow focused on player-owned access and effortless lesson preparation.
-
-- **Player-Owned Access:** Players stay in full control of their data and can grant or revoke coach access at any time.
-- **Consented Progress View:** Coaches can review a consenting student’s rating trend, active mastery gates, Blunder DNA, and recent drill consistency in one clean summary.
-- **Pre-Lesson Summary Exports:** Generate a concise brief of recent games, recurring tactical leaks, and open questions before every coaching session.
-- **Coach Notes Above Engine Lines:** Human coaching annotations appear prominently above automated engine suggestions so guidance stays practical, encouraging, and aligned with the lesson plan.
-
----
-
 ## Need Help / Feedback?
 
-**Vyuham Chess · Open Beta — Jan 2027**
+**Vyuham Chess · Open Beta — December 2026**
 
 Questions, bug reports, or ideas to improve training for players and coaches are welcome anytime. Use the feedback option in **Account & Settings** inside the app to share notes, attach context from a position, or suggest new features during the Open Beta.

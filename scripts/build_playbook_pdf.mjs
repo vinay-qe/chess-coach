@@ -14,6 +14,7 @@ const OUT_HTML = path.join(PLAYBOOK_DIR, "Vyuham_Chess_Playbook.html");
 
 async function loadPlaywright() {
   const candidates = [
+    path.join(ROOT_DIR, "frontend", "node_modules", "playwright", "index.mjs"),
     "playwright",
     "playwright-core",
     process.env.PLAYWRIGHT_DRIVER_PATH,
@@ -588,7 +589,7 @@ function buildDocumentHtml(bodyHtml) {
       <div class="cover-badge">Vyuham Chess · Player &amp; Coach Playbook</div>
       <h1 class="cover-title">Structured Chess<br /><span>Mastery</span> Playbook</h1>
       <p class="cover-subtitle">
-        A clear, step-by-step guide for players and coaches covering daily training, opening gates, sparring bots, blunder diagnosis, tournament prep, offline readiness, and portable backups.
+        A clear, desktop-focused guide for players and coaches covering daily training, opening gates, Player vs. Bot opponents, blunder diagnosis, tournament prep, offline readiness, and portable backups.
       </p>
 
       <div class="cover-grid">
@@ -611,21 +612,21 @@ function buildDocumentHtml(bodyHtml) {
         <ul>
           <li>• What Vyuham Does &amp; Offline Support</li>
           <li>• Guest Mode vs. Free Account</li>
-          <li>• Visual Guide &amp; Menu Map</li>
+          <li>• Visual Guide &amp; Menu Guide</li>
           <li>• Dashboard &amp; Adaptive Next Step</li>
-          <li>• Opening Repertoire &amp; Practice vs. Bot</li>
+          <li>• Opening Repertoire &amp; Player vs. Bot</li>
           <li>• Mistake Queue, Heatmap &amp; Drills</li>
-          <li>• Learn &amp; Labs (4 Tiers &amp; Famous Studies)</li>
-          <li>• Tournament Prep, Studies &amp; Studio</li>
+          <li>• Learn &amp; Labs (4 Tiers &amp; Classic Studies)</li>
+          <li>• Tournament Prep &amp; Offline Readiness</li>
+          <li>• Studies, Memory Drills &amp; Analysis Studio</li>
           <li>• Games Ledger &amp; Portable Backup</li>
-          <li>• Coach Module (Preview — Consent-Based)</li>
         </ul>
       </div>
     </div>
 
     <div class="cover-footer">
       <div><strong>Vyuham Chess</strong> · For Players &amp; Coaches</div>
-      <div>Open Beta — Jan 2027</div>
+      <div>Open Beta — December 2026</div>
     </div>
   </section>
 

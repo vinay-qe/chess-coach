@@ -17,6 +17,7 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 
 async function loadPlaywright() {
   const candidates = [
+    path.join(ROOT_DIR, "frontend", "node_modules", "playwright", "index.mjs"),
     "playwright",
     "playwright-core",
     process.env.PLAYWRIGHT_DRIVER_PATH,
@@ -834,7 +835,17 @@ async function seedContext(page, baseUrl, seed) {
     localStorage.setItem("chess_coach_workbench_games_v1", JSON.stringify(data.workbenchGames));
     localStorage.setItem("vyuham_configured_openings_v1", JSON.stringify(data.configuredOpenings));
     localStorage.setItem("aichess_opening_progress_v2", JSON.stringify(data.openingProgress));
+    localStorage.setItem(
+      "vyuham.accountSettings.v1",
+      JSON.stringify({
+        role: "player",
+        primaryPlatform: "lichess",
+        coaches: [],
+        showGate0Foundation: false,
+      }),
+    );
     localStorage.removeItem("aichess_solved_mistakes_v2");
+    localStorage.removeItem("vyuham_studio_game_analysis_v1");
   }, seed);
 }
 
@@ -985,32 +996,6 @@ async function main() {
     });
 
     await desktopCtx.close();
-
-    // Mobile 390x844
-    const mobileCtx = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      colorScheme: "dark",
-      isMobile: true,
-      hasTouch: true,
-    });
-    const mPage = await mobileCtx.newPage();
-    await mPage.route("https://lichess.org/**", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
-    );
-    await seedContext(mPage, baseUrl, seed);
-    await mPage.goto(`${baseUrl}/dashboard`, { waitUntil: "networkidle", timeout: 45_000 });
-    await mPage.waitForSelector('button[aria-label="More sections"]', { timeout: 15_000 });
-    await mPage.locator('button[aria-label="More sections"]').click();
-    await mPage.waitForSelector('[data-testid="mobile-nav-drawer"]', { timeout: 5_000 });
-    await mPage.waitForSelector('[data-testid="mobile-accordion-mistakes"]', { timeout: 5_000 });
-    await mPage.locator('[data-testid="mobile-accordion-mistakes"]').click();
-    await mPage.waitForTimeout(450);
-    const mobileTarget = path.join(OUT_DIR, "12_mobile_drawer_accordion.png");
-    await mPage.screenshot({ path: mobileTarget });
-    console.log(
-      `  saved 12_mobile_drawer_accordion.png (${Math.round(fs.statSync(mobileTarget).size / 1024)} KB)`,
-    );
-    await mobileCtx.close();
     await browser.close();
   } finally {
     if (serverProc && serverProc.pid) {

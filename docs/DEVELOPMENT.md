@@ -92,3 +92,55 @@ npm run build
 - **Frontend project:** Root Directory `frontend`, auto-deploys on push to `main`.
 - **Backend project:** Root Directory `backend`, auto-deploys on push to `main`.
 - **Supabase keep-alive:** `.github/workflows/keepalive.yml` pings Supabase every 3 days (requires repo secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY`).
+
+---
+
+## 6. Playbook Maintenance & Internal Reference
+
+Internal design tokens, routes, and build commands are kept here (outside the end-user PDF Playbook).
+
+### Design Tokens
+| Token | Hex | Usage |
+| --- | --- | --- |
+| Deep Navy | `#0F172A` | Primary canvas / background |
+| Slate Navy | `#1E293B` | Cards and panel surfaces |
+| Slate Border | `#334155` | Borders and dividers |
+| Royal Amber Gold | `#F59E0B` | Primary CTAs, active tabs, mastery highlights |
+| Crisp White | `#F8FAFC` | Primary headings and values |
+| Emerald | `#10B981` | Legal, verified, and mastered indicators |
+| Crimson Red | `#EF4444` | Blunders and illegal-move flags |
+
+### Complete Route & Query Reference
+| Route / Query | Purpose |
+| --- | --- |
+| `/dashboard` | Player morning briefing, ratings, Adaptive Next Step |
+| `/openings` | Opening Tree & Gates + Player vs. Bot |
+| `/openings?tab=pinned` | Pinned Repertoire view |
+| `/openings?mode=spar` | Dedicated Player vs. Bot match view |
+| `/mistakes` | Mistake Queue & 1:3 Adaptive Motif Ramp |
+| `/mistakes?mode=threat-lab` | Threat Lab (6-step loop) |
+| `/mistakes?view=dna` | Blunder DNA & 8×8 Blunder Heatmap |
+| `/learn` | Learn & Labs (rating tiers, Endgame Lab, Calculation Lab) |
+| `/learn/vision` | Board-Vision Lab (loose-piece sweep & 30s sprint) |
+| `/prep` | Opponent Scout & Watchlist |
+| `/prep?view=cache` | Offline Readiness Check |
+| `/studies` | Annotated Study Lessons |
+| `/studies?mode=drill` | Study Memory Drills |
+| `/studio` | Analysis Studio & post-analysis accuracy |
+| `/import` | OTB Scoresheet & PGN Import |
+| `/games` | Unified Games Ledger |
+| `/coach` | Coach Mode workspace (consent-gated) |
+| `/settings?tab=coach` | Coach Access & Consent / Student Invites |
+
+### Regenerating Playbook Screenshots & PDF
+```bash
+# 1. Ensure a fresh production build exists
+npm --prefix frontend run build
+
+# 2. Capture desktop playbook screenshots (1440×900) into docs/playbook/images/
+node scripts/capture_playbook_screenshots.mjs
+
+# 3. Rebuild docs/playbook/Vyuham_Chess_Playbook.pdf
+node scripts/build_playbook_pdf.mjs
+```
+
