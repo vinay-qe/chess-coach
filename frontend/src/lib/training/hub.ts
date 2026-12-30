@@ -807,15 +807,17 @@ export async function runLiveLichessSync(
             (ch) => !isBlankStudyChapter(ch),
           );
           if (nonBlankChapters.length > 0) {
-            persistStoredStudies([
-              {
-                ...imported,
-                chapters: nonBlankChapters,
-                local_id: imported.lichess_study_id || first.id,
-                imported_at: new Date().toISOString(),
-              },
-            ]);
+            const autoStudy: StoredStudy = {
+              ...imported,
+              chapters: nonBlankChapters,
+              local_id: imported.lichess_study_id || first.id,
+              imported_at: new Date().toISOString(),
+            };
+            persistStoredStudies([autoStudy]);
             snapshotUserLocalState();
+            void import("@/lib/training/cloudSync")
+              .then(({ persistStudyToCloud }) => persistStudyToCloud(autoStudy))
+              .catch(() => {});
           }
         }
       } catch {
@@ -2134,8 +2136,9 @@ export function clearUserSessionLocalCache(options?: {
 }): void {
   if (typeof window === "undefined") return;
   try {
-    if (!options?.skipSnapshot && options?.preserveForUserId) {
-      snapshotUserLocalState(options.preserveForUserId);
+    const preserveId = options?.preserveForUserId || getLastActiveUserId();
+    if (!options?.skipSnapshot && preserveId) {
+      snapshotUserLocalState(preserveId);
     }
     for (const key of USER_SESSION_LOCAL_KEYS) {
       window.localStorage.removeItem(key);

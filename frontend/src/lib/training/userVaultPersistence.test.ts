@@ -268,4 +268,27 @@ describe("Per-User Local Vault Persistence", () => {
       assert.equal(storage.getItem(key), null, `Active key ${key} must be cleared on switch to user-c`);
     }
   });
+
+  it("preserves last active user's studies in their own vault on clear without leaking to another user", () => {
+    const storage = new MemoryStorage();
+    const userAStudies = [
+      { local_id: "lichess:Mem2026", lichess_study_id: "Mem2026", name: "Howard Ridout Memorial" },
+    ];
+    storage.setItem(LAST_ACTIVE_USER_KEY, "user-a");
+    storage.setItem(STUDIES_VAULT_KEY, JSON.stringify(userAStudies));
+
+    const preserveId = getLastActiveUserId(storage);
+    assert.equal(preserveId, "user-a");
+    assert.equal(snapshotUserLocalStateWithKeys(TEST_KEYS, preserveId, storage), true);
+    clearActiveKeys(storage);
+    storage.removeItem(LAST_ACTIVE_USER_KEY);
+
+    assert.equal(storage.getItem(STUDIES_VAULT_KEY), null);
+    const restoredB = restoreUserLocalStateFromVault("user-b", storage);
+    assert.equal(restoredB.studiesRestored, 0);
+    assert.equal(storage.getItem(STUDIES_VAULT_KEY), null);
+    const restoredA = restoreUserLocalStateFromVault("user-a", storage);
+    assert.equal(restoredA.studiesRestored, 1);
+    assert.deepEqual(JSON.parse(storage.getItem(STUDIES_VAULT_KEY) ?? "[]"), userAStudies);
+  });
 });

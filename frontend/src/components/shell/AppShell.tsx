@@ -656,7 +656,7 @@ export function AppShell({
       setIsOnlineOverride(true);
       setSyncError(null);
       setLocalTick((t) => t + 1);
-      void replayPendingCloudMutations().then(() => {
+      void replayPendingCloudMutations(cachedUserId ?? undefined).then(() => {
         if (active) setLocalTick((t) => t + 1);
       });
       apiFetch<{ id: string; email: string | null }>("/me")
@@ -805,7 +805,7 @@ export function AppShell({
   }
 
   async function handleSignOut() {
-    const previousUserId = userId || cachedUserId;
+    const previousUserId = userId || cachedUserId || getLastActiveUserId();
     cachedBackendState = null;
     cachedBackendCheckedAt = 0;
     cachedProfileCheckedAt = 0;

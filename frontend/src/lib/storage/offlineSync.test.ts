@@ -89,4 +89,37 @@ describe("Offline FIFO Mutation Queue (TC-PWA-03)", () => {
     assert.equal(computeBackoffMs(3), 8000);
     assert.equal(computeBackoffMs(10), 60000);
   });
+
+  it("keeps failed study_upsert queued with lastError instead of marking it committed", async () => {
+    const queue: QueuedMutation<{ name: string; local_id: string }>[] = [
+      {
+        id: "m-study-1",
+        seq: 1,
+        kind: "study_upsert",
+        payload: { name: "Memorial Swiss", local_id: "lichess:AbCd1234" },
+        status: "queued",
+        createdAt: "2026-12-29T12:00:00Z",
+        attempts: 0,
+        dedupeKey: "AbCd1234",
+      },
+    ];
+
+    const now = Date.parse("2026-12-29T12:05:00Z");
+    const res = await replayFifoQueue(
+      queue,
+      async () => {
+        throw new Error('relation "public.studies" does not exist');
+      },
+      now,
+    );
+
+    assert.deepEqual(res.committedIds, []);
+    assert.equal(res.failedId, "m-study-1");
+    assert.equal(res.updated[0].status, "queued");
+    assert.equal(res.updated[0].attempts, 1);
+    assert.equal(
+      res.updated[0].lastError,
+      'relation "public.studies" does not exist',
+    );
+  });
 });

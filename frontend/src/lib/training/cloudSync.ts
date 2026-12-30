@@ -6,12 +6,23 @@ import { createClient } from "@/lib/supabase/client";
 import {
   extractPgnResult,
   filterNonBlankStudies,
+  isBlankStudyChapter,
   loadStoredStudies,
   persistStoredStudies,
+  type ImportedStudyData,
   type StoredStudy,
   type StudyChapterData,
   type StudyNode,
 } from "@/lib/chess/studies";
+import {
+  applyCloudStudyRefMetadata,
+  findMissingLichessStudyRefs,
+  mergeCloudStudyRefs,
+  readCloudStudyRefsFromMetadata,
+  removeCloudStudyRef,
+  upsertCloudStudyRef,
+  type CloudStudyRef,
+} from "@/lib/chess/studyCloudRefs";
 import {
   applyResultOverridesToStudies,
   loadStudyResultOverrides,
@@ -36,6 +47,7 @@ import { loadSavedWorkbenchGames } from "@/lib/chess/workbench";
 import {
   enqueueOfflineMutation,
   flushOfflineMutationQueue,
+  removeOfflineStudyMutation,
   type QueuedMutation,
 } from "@/lib/storage/offlineSync";
 
@@ -143,12 +155,18 @@ export async function persistOtbConfigToCloud(cfg: OtbRatingConfig): Promise<voi
   ]);
 }
 
-const studyPushChains = new Map<string, Promise<boolean>>();
+export interface StudyCloudSyncResult {
+  ok: boolean;
+  error?: string;
+}
+
+const studyPushChains = new Map<string, Promise<StudyCloudSyncResult>>();
+const STUDY_CHAPTER_CHUNK_SIZE = 10;
 
 async function executePushStudyToSupabase(
   userId: string,
   st: StoredStudy,
-): Promise<boolean> {
+): Promise<StudyCloudSyncResult> {
   try {
     const supabase = createClient();
     const studyKey = st.lichess_study_id || st.local_id;
@@ -170,38 +188,99 @@ async function executePushStudyToSupabase(
       .select("id")
       .maybeSingle();
 
-    if (studyErr || !studyRow?.id) return false;
-
-    await supabase.from("study_chapters").delete().eq("study_id", studyRow.id);
-    if (st.chapters.length > 0) {
-      const { error: chErr } = await supabase.from("study_chapters").insert(
-        st.chapters.map((ch) => ({
-          study_id: studyRow.id,
-          owner_id: userId,
-          lichess_chapter_id: ch.lichess_chapter_id ?? null,
-          position: ch.index,
-          name: ch.name,
-          orientation: ch.orientation,
-          initial_fen: ch.initial_fen,
-          eco: ch.eco ?? null,
-          opening: ch.opening ?? null,
-          pgn: ch.pgn,
-          tree_json: ch.nodes,
-        })),
-      );
-      if (chErr) return false;
+    if (studyErr || !studyRow?.id) {
+      return {
+        ok: false,
+        error: studyErr?.message || "Could not save study metadata to cloud",
+      };
     }
-    return true;
-  } catch {
-    return false;
+
+    // Snapshot existing chapter IDs BEFORE inserting so failed uploads never wipe old chapters.
+    const { data: existingRows, error: existingErr } = await supabase
+      .from("study_chapters")
+      .select("id")
+      .eq("study_id", studyRow.id);
+
+    if (existingErr) {
+      return {
+        ok: false,
+        error: existingErr.message || "Could not inspect existing cloud chapters",
+      };
+    }
+
+    const existingIds = Array.isArray(existingRows)
+      ? existingRows.map((r) => String(r.id)).filter(Boolean)
+      : [];
+
+    const insertedIds: string[] = [];
+    if (st.chapters.length > 0) {
+      const payloadRows = st.chapters.map((ch) => ({
+        study_id: studyRow.id,
+        owner_id: userId,
+        lichess_chapter_id: ch.lichess_chapter_id ?? null,
+        position: ch.index,
+        name: ch.name,
+        orientation: ch.orientation,
+        initial_fen: ch.initial_fen,
+        eco: ch.eco ?? null,
+        opening: ch.opening ?? null,
+        pgn: ch.pgn,
+        tree_json: ch.nodes,
+      }));
+
+      for (let i = 0; i < payloadRows.length; i += STUDY_CHAPTER_CHUNK_SIZE) {
+        const chunk = payloadRows.slice(i, i + STUDY_CHAPTER_CHUNK_SIZE);
+        const { data: insertedRows, error: chErr } = await supabase
+          .from("study_chapters")
+          .insert(chunk)
+          .select("id");
+
+        if (chErr) {
+          if (insertedIds.length > 0) {
+            await supabase
+              .from("study_chapters")
+              .delete()
+              .in("id", insertedIds);
+          }
+          return {
+            ok: false,
+            error: chErr.message || "Could not save study chapters to cloud",
+          };
+        }
+
+        if (Array.isArray(insertedRows)) {
+          for (const row of insertedRows) {
+            if (row?.id) insertedIds.push(String(row.id));
+          }
+        }
+      }
+    }
+
+    if (existingIds.length > 0) {
+      await supabase
+        .from("study_chapters")
+        .delete()
+        .in("id", existingIds);
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not save study to cloud",
+    };
   }
 }
 
-function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boolean> {
+function pushStudyToSupabase(
+  userId: string,
+  st: StoredStudy,
+): Promise<StudyCloudSyncResult> {
   const studyKey = `${userId}::${st.lichess_study_id || st.local_id}`;
-  const prev = studyPushChains.get(studyKey) ?? Promise.resolve(true);
+  const prev =
+    studyPushChains.get(studyKey) ?? Promise.resolve<StudyCloudSyncResult>({ ok: true });
   const next = prev
-    .catch(() => true)
+    .catch(() => ({ ok: true } as StudyCloudSyncResult))
     .then(() => executePushStudyToSupabase(userId, st));
   studyPushChains.set(studyKey, next);
   return next.finally(() => {
@@ -209,6 +288,26 @@ function pushStudyToSupabase(userId: string, st: StoredStudy): Promise<boolean> 
       studyPushChains.delete(studyKey);
     }
   });
+}
+
+async function persistStudyRefToUserMetadata(
+  user: User,
+  st: StoredStudy,
+): Promise<boolean> {
+  try {
+    const supabase = createClient();
+    const currentRefs = readCloudStudyRefsFromMetadata(user.user_metadata);
+    const nextRefs = upsertCloudStudyRef(currentRefs, st);
+    if (JSON.stringify(nextRefs) === JSON.stringify(currentRefs)) {
+      return true;
+    }
+    const { error } = await supabase.auth.updateUser({
+      data: { saved_study_refs: nextRefs },
+    });
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 function readCloudResultOverrides(user: User): StudyChapterResultMap {
@@ -244,27 +343,103 @@ export async function persistStudyResultOverridesToCloud(
   }
 }
 
-/** Persists a single updated study (e.g., after import or editing a chapter result) to Supabase and queues offline retry if needed. */
-export async function persistStudyToCloud(st: StoredStudy): Promise<void> {
+/**
+ * Persists a single updated study to both `user_metadata.saved_study_refs` (resilient
+ * even if `public.studies` is unmigrated) and Supabase `public.studies` / `public.study_chapters`.
+ * Queues a deduplicated offline retry with the exact error if cloud DB save fails.
+ */
+export async function persistStudyToCloud(
+  st: StoredStudy,
+): Promise<{ ok: boolean; error?: string; refBackedUp: boolean }> {
   snapshotUserLocalState();
+  const dedupeKey = st.lichess_study_id || st.local_id;
   const online = typeof navigator === "undefined" ? true : navigator.onLine;
   if (!online) {
-    enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: false });
-    return;
+    enqueueOfflineMutation({
+      kind: "study_upsert",
+      payload: st,
+      isOnline: false,
+      lastError: "Offline — queued for cloud sync",
+      dedupeKey,
+    });
+    return { ok: false, error: "Offline — queued for cloud sync", refBackedUp: false };
   }
   try {
     const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return;
+    if (!user) {
+      return { ok: false, error: "Sign in required for cloud sync", refBackedUp: false };
+    }
     snapshotUserLocalState(user.id);
-    const ok = await pushStudyToSupabase(user.id, st);
-    if (!ok) {
-      enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: online });
+    const [refBackedUp, pushRes] = await Promise.all([
+      persistStudyRefToUserMetadata(user, st),
+      pushStudyToSupabase(user.id, st),
+    ]);
+    if (!pushRes.ok) {
+      enqueueOfflineMutation({
+        kind: "study_upsert",
+        payload: st,
+        isOnline: online,
+        lastError: pushRes.error,
+        dedupeKey,
+      });
+    } else {
+      removeOfflineStudyMutation(dedupeKey);
+    }
+    return { ok: pushRes.ok, error: pushRes.error, refBackedUp };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not save study to cloud";
+    enqueueOfflineMutation({
+      kind: "study_upsert",
+      payload: st,
+      isOnline: online,
+      lastError: msg,
+      dedupeKey,
+    });
+    return { ok: false, error: msg, refBackedUp: false };
+  }
+}
+
+/** Explicitly deletes a study from offline queue, Supabase `public.studies`, and `user_metadata.saved_study_refs`. */
+export async function deleteStudyFromCloud(
+  userId: string,
+  removed: StoredStudy,
+): Promise<void> {
+  const cloudKey = removed.lichess_study_id || removed.local_id;
+  if (cloudKey) {
+    removeOfflineStudyMutation(cloudKey);
+  }
+  if (removed.local_id && removed.local_id !== cloudKey) {
+    removeOfflineStudyMutation(removed.local_id);
+  }
+  try {
+    const supabase = createClient();
+    if (userId && cloudKey) {
+      await supabase
+        .from("studies")
+        .delete()
+        .eq("owner_id", userId)
+        .eq("lichess_study_id", cloudKey);
+    }
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      const currentRefs = readCloudStudyRefsFromMetadata(user.user_metadata);
+      const nextRefs = removeCloudStudyRef(currentRefs, {
+        lichess_study_id: removed.lichess_study_id,
+        local_id: removed.local_id,
+      });
+      if (nextRefs.length !== currentRefs.length) {
+        await supabase.auth.updateUser({
+          data: { saved_study_refs: nextRefs },
+        });
+      }
     }
   } catch {
-    enqueueOfflineMutation({ kind: "study_upsert", payload: st, isOnline: online });
+    // non-fatal — local delete already completed
   }
 }
 
@@ -517,7 +692,8 @@ async function runSyncUserCloudState(user: User): Promise<{
     // non-fatal
   }
 
-  // 3. Studies & Chapters bidirectional sync
+  // 3. Studies & Chapters bidirectional sync (+ resilient Auth metadata ref recovery)
+  const cloudRefs: CloudStudyRef[] = readCloudStudyRefsFromMetadata(user.user_metadata);
   try {
     const { data: cloudStudyRows, error: studyErr } = await supabase
       .from("studies")
@@ -530,9 +706,10 @@ async function runSyncUserCloudState(user: User): Promise<{
     if (!studyErr && Array.isArray(cloudStudyRows)) {
       const studyIds = cloudStudyRows.map((s) => s.id as string);
       const chaptersByStudy = new Map<string, StudyChapterData[]>();
+      let chaptersQueryFailed = false;
 
       if (studyIds.length > 0) {
-        const { data: chapterRows } = await supabase
+        const { data: chapterRows, error: chapterErr } = await supabase
           .from("study_chapters")
           .select(
             "study_id, lichess_chapter_id, position, name, orientation, initial_fen, eco, opening, pgn, tree_json",
@@ -540,7 +717,9 @@ async function runSyncUserCloudState(user: User): Promise<{
           .in("study_id", studyIds)
           .order("position", { ascending: true });
 
-        if (Array.isArray(chapterRows)) {
+        if (chapterErr) {
+          chaptersQueryFailed = true;
+        } else if (Array.isArray(chapterRows)) {
           for (const row of chapterRows) {
             const nodes =
               row.tree_json && typeof row.tree_json === "object"
@@ -570,131 +749,213 @@ async function runSyncUserCloudState(user: User): Promise<{
         }
       }
 
-      // Re-read local studies AFTER the async network query so in-flight edits are never clobbered
-      const localStudies = loadStoredStudies();
-      mergedOverrides = mergeStudyResultMaps(mergedOverrides, loadStudyResultOverrides());
+      if (!chaptersQueryFailed) {
+        // Re-read local studies AFTER the async network query so in-flight edits are never clobbered
+        const localStudies = loadStoredStudies();
+        mergedOverrides = mergeStudyResultMaps(mergedOverrides, loadStudyResultOverrides());
 
-      const cloudStudies: StoredStudy[] = filterNonBlankStudies(
-        cloudStudyRows.map((row) => ({
-          local_id: row.lichess_study_id
-            ? `lichess:${row.lichess_study_id}`
-            : `cloud:${row.id}`,
-          source: (row.source === "pgn" ? "pgn" : "lichess") as "lichess" | "pgn",
-          lichess_study_id: row.lichess_study_id ?? null,
-          name: row.name,
-          author_username: row.author_username ?? null,
-          relation: (row.relation === "coach" || row.relation === "other"
-            ? row.relation
-            : "own") as "own" | "coach" | "other",
-          source_url: row.source_url ?? null,
-          chapters: chaptersByStudy.get(row.id as string) ?? [],
-          warnings: [],
-          imported_at: row.last_synced_at || row.created_at || new Date().toISOString(),
-        })),
-      );
+        const cloudStudies: StoredStudy[] = filterNonBlankStudies(
+          cloudStudyRows.map((row) => ({
+            local_id: row.lichess_study_id
+              ? `lichess:${row.lichess_study_id}`
+              : `cloud:${row.id}`,
+            source: (row.source === "pgn" ? "pgn" : "lichess") as "lichess" | "pgn",
+            lichess_study_id: row.lichess_study_id ?? null,
+            name: row.name,
+            author_username: row.author_username ?? null,
+            relation: (row.relation === "coach" || row.relation === "other"
+              ? row.relation
+              : "own") as "own" | "coach" | "other",
+            source_url: row.source_url ?? null,
+            chapters: chaptersByStudy.get(row.id as string) ?? [],
+            warnings: [],
+            imported_at: row.last_synced_at || row.created_at || new Date().toISOString(),
+          })),
+        );
 
-      // Merge cloud + local without losing either or dropping local result edits
-      const mergedMap = new Map<string, StoredStudy>();
-      for (const st of cloudStudies) {
-        mergedMap.set(st.lichess_study_id || st.local_id, st);
-      }
-      const localOnlyToPush: StoredStudy[] = [];
-      for (const st of localStudies) {
-        const key = st.lichess_study_id || st.local_id;
-        const cloudMatch = mergedMap.get(key);
-        if (!cloudMatch) {
-          mergedMap.set(key, st);
-          localOnlyToPush.push(st);
-          continue;
+        // Merge cloud + local without losing either or dropping local result edits
+        const mergedMap = new Map<string, StoredStudy>();
+        for (const st of cloudStudies) {
+          mergedMap.set(st.lichess_study_id || st.local_id, st);
         }
-
-        const localTs = Date.parse(st.imported_at || "") || 0;
-        const cloudTs = Date.parse(cloudMatch.imported_at || "") || 0;
-        const localIsNewer = localTs > cloudTs;
-        let chapterChanged = false;
-
-        const mergedChapters = cloudMatch.chapters.map((cloudCh) => {
-          const localCh = st.chapters.find(
-            (c) =>
-              (cloudCh.lichess_chapter_id &&
-                c.lichess_chapter_id === cloudCh.lichess_chapter_id) ||
-              c.index === cloudCh.index,
-          );
-          if (!localCh) return cloudCh;
-
-          const localRes = extractPgnResult(localCh.pgn);
-          const cloudRes = extractPgnResult(cloudCh.pgn);
-          const keepLocalPgn =
-            localCh.pgn !== cloudCh.pgn &&
-            (localIsNewer || (localRes !== "*" && cloudRes === "*"));
-
-          if (keepLocalPgn) {
-            chapterChanged = true;
-            return { ...cloudCh, pgn: localCh.pgn };
+        const localOnlyToPush: StoredStudy[] = [];
+        for (const st of localStudies) {
+          const key = st.lichess_study_id || st.local_id;
+          const cloudMatch = mergedMap.get(key);
+          if (!cloudMatch) {
+            mergedMap.set(key, st);
+            localOnlyToPush.push(st);
+            continue;
           }
-          return cloudCh;
-        });
 
-        const mergedStudy: StoredStudy = {
-          ...cloudMatch,
-          // Preserve local_id so active selection on /studies never breaks mid-session
-          local_id: st.local_id || cloudMatch.local_id,
-          is_repertoire:
-            typeof st.is_repertoire === "boolean"
-              ? st.is_repertoire
-              : cloudMatch.is_repertoire,
-          imported_at: localIsNewer ? st.imported_at : cloudMatch.imported_at,
-          chapters: mergedChapters,
-        };
+          const localTs = Date.parse(st.imported_at || "") || 0;
+          const cloudTs = Date.parse(cloudMatch.imported_at || "") || 0;
+          const localIsNewer = localTs > cloudTs;
+          let chapterChanged = false;
 
-        mergedMap.set(key, mergedStudy);
-        if (chapterChanged) {
+          const mergedChapters = cloudMatch.chapters.map((cloudCh) => {
+            const localCh = st.chapters.find(
+              (c) =>
+                (cloudCh.lichess_chapter_id &&
+                  c.lichess_chapter_id === cloudCh.lichess_chapter_id) ||
+                c.index === cloudCh.index,
+            );
+            if (!localCh) return cloudCh;
+
+            const localRes = extractPgnResult(localCh.pgn);
+            const cloudRes = extractPgnResult(cloudCh.pgn);
+            const keepLocalPgn =
+              localCh.pgn !== cloudCh.pgn &&
+              (localIsNewer || (localRes !== "*" && cloudRes === "*"));
+
+            if (keepLocalPgn) {
+              chapterChanged = true;
+              return { ...cloudCh, pgn: localCh.pgn };
+            }
+            return cloudCh;
+          });
+
+          const mergedStudy: StoredStudy = {
+            ...cloudMatch,
+            // Preserve local_id so active selection on /studies never breaks mid-session
+            local_id: st.local_id || cloudMatch.local_id,
+            is_repertoire:
+              typeof st.is_repertoire === "boolean"
+                ? st.is_repertoire
+                : cloudMatch.is_repertoire,
+            imported_at: localIsNewer ? st.imported_at : cloudMatch.imported_at,
+            chapters: mergedChapters,
+          };
+
+          mergedMap.set(key, mergedStudy);
+          if (chapterChanged) {
+            studiesHydrated = true;
+            localOnlyToPush.push(mergedStudy);
+          }
+        }
+
+        const rawMerged = applyCloudStudyRefMetadata(
+          Array.from(mergedMap.values()),
+          cloudRefs,
+        );
+        const finalMerged = applyResultOverridesToStudies(rawMerged, mergedOverrides);
+        studiesCount = finalMerged.length;
+        if (
+          studiesHydrated ||
+          cloudStudies.length > 0 ||
+          finalMerged.length !== localStudies.length
+        ) {
+          persistStoredStudies(finalMerged);
           studiesHydrated = true;
-          localOnlyToPush.push(mergedStudy);
+        }
+
+        // Push any studies whose effective PGNs (after overrides) differ from cloud
+        const pushedKeys = new Set(localOnlyToPush.map((s) => s.lichess_study_id || s.local_id));
+        for (const st of finalMerged) {
+          const key = st.lichess_study_id || st.local_id;
+          if (pushedKeys.has(key)) continue;
+          const cloudMatch = cloudStudies.find((c) => (c.lichess_study_id || c.local_id) === key);
+          if (!cloudMatch) continue;
+          const differs = st.chapters.some((ch) => {
+            const cCh = cloudMatch.chapters.find(
+              (x) =>
+                (ch.lichess_chapter_id && x.lichess_chapter_id === ch.lichess_chapter_id) ||
+                x.index === ch.index,
+            );
+            return cCh && cCh.pgn !== ch.pgn;
+          });
+          if (differs) {
+            localOnlyToPush.push(st);
+            pushedKeys.add(key);
+          }
+        }
+
+        if (!(isCoachUser && switched)) {
+          for (const st of localOnlyToPush) {
+            const finalSt =
+              finalMerged.find(
+                (f) => (f.lichess_study_id || f.local_id) === (st.lichess_study_id || st.local_id),
+              ) ?? st;
+            void pushStudyToSupabase(user.id, finalSt);
+          }
         }
       }
+    }
+  } catch {
+    // non-fatal
+  }
 
-      const rawMerged = Array.from(mergedMap.values());
-      const finalMerged = applyResultOverridesToStudies(rawMerged, mergedOverrides);
-      studiesCount = finalMerged.length;
-      if (
-        studiesHydrated ||
-        cloudStudies.length > 0 ||
-        finalMerged.length !== localStudies.length
-      ) {
-        persistStoredStudies(finalMerged);
-        studiesHydrated = true;
-      }
-
-      // Push any studies whose effective PGNs (after overrides) differ from cloud
-      const pushedKeys = new Set(localOnlyToPush.map((s) => s.lichess_study_id || s.local_id));
-      for (const st of finalMerged) {
-        const key = st.lichess_study_id || st.local_id;
-        if (pushedKeys.has(key)) continue;
-        const cloudMatch = cloudStudies.find((c) => (c.lichess_study_id || c.local_id) === key);
-        if (!cloudMatch) continue;
-        const differs = st.chapters.some((ch) => {
-          const cCh = cloudMatch.chapters.find(
-            (x) =>
-              (ch.lichess_chapter_id && x.lichess_chapter_id === ch.lichess_chapter_id) ||
-              x.index === ch.index,
+  // 3b. Resilient Lichess study recovery from Auth metadata refs (works even if public.studies is unmigrated)
+  try {
+    let currentStudies = applyCloudStudyRefMetadata(loadStoredStudies(), cloudRefs);
+    const missingRefs = findMissingLichessStudyRefs(cloudRefs, currentStudies).slice(0, 8);
+    if (missingRefs.length > 0 && (typeof navigator === "undefined" || navigator.onLine)) {
+      const recoveredStudies: StoredStudy[] = [];
+      for (const ref of missingRefs) {
+        if (!ref.lichess_study_id) continue;
+        try {
+          const imported = await apiFetch<ImportedStudyData>("/studies/lichess/fetch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              study_id_or_url: ref.lichess_study_id,
+              relation: ref.relation === "coach" ? "coach" : "own",
+            }),
+          });
+          const nonBlankChapters = imported.chapters.filter(
+            (ch) => !isBlankStudyChapter(ch),
           );
-          return cCh && cCh.pgn !== ch.pgn;
-        });
-        if (differs) {
-          localOnlyToPush.push(st);
-          pushedKeys.add(key);
+          if (nonBlankChapters.length === 0) continue;
+          const restoredStudy: StoredStudy = {
+            ...imported,
+            chapters: nonBlankChapters,
+            local_id: imported.lichess_study_id
+              ? `lichess:${imported.lichess_study_id}`
+              : `lichess:${ref.lichess_study_id}`,
+            imported_at: ref.updated_at || new Date().toISOString(),
+            ...(typeof ref.is_repertoire === "boolean"
+              ? { is_repertoire: ref.is_repertoire }
+              : {}),
+          };
+          recoveredStudies.push(restoredStudy);
+        } catch {
+          // Best-effort — keep remaining refs eligible for next sync
         }
       }
 
-      if (!(isCoachUser && switched)) {
-        for (const st of localOnlyToPush) {
-          const finalSt =
-            finalMerged.find(
-              (f) => (f.lichess_study_id || f.local_id) === (st.lichess_study_id || st.local_id),
-            ) ?? st;
-          void pushStudyToSupabase(user.id, finalSt);
+      if (recoveredStudies.length > 0) {
+        const latestLocal = loadStoredStudies();
+        const combinedMap = new Map<string, StoredStudy>();
+        for (const st of latestLocal) {
+          combinedMap.set(st.lichess_study_id || st.local_id, st);
         }
+        for (const st of recoveredStudies) {
+          const key = st.lichess_study_id || st.local_id;
+          if (!combinedMap.has(key)) {
+            combinedMap.set(key, st);
+          }
+        }
+        currentStudies = applyResultOverridesToStudies(
+          applyCloudStudyRefMetadata(Array.from(combinedMap.values()), cloudRefs),
+          mergedOverrides,
+        );
+        persistStoredStudies(currentStudies);
+        studiesHydrated = true;
+        for (const st of recoveredStudies) {
+          void pushStudyToSupabase(user.id, st);
+        }
+      }
+    }
+
+    studiesCount = currentStudies.length;
+
+    // Auto-backup already-imported studies into user_metadata.saved_study_refs
+    if (currentStudies.length > 0 && !(isCoachUser && switched)) {
+      const nextRefs = mergeCloudStudyRefs(cloudRefs, currentStudies);
+      if (JSON.stringify(nextRefs) !== JSON.stringify(cloudRefs)) {
+        void supabase.auth.updateUser({
+          data: { saved_study_refs: nextRefs },
+        });
       }
     }
   } catch {
@@ -952,6 +1213,20 @@ export async function replayPendingCloudMutations(
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { committed: 0, remaining: 0 };
   }
+  let resolvedUser: User | null = null;
+  let resolvedUserId = userId?.trim() || "";
+  try {
+    const {
+      data: { user },
+    } = await createClient().auth.getUser();
+    if (user) {
+      resolvedUser = user;
+      if (!resolvedUserId) resolvedUserId = user.id;
+    }
+  } catch {
+    // Keep provided userId if getUser fails transiently
+  }
+
   return flushOfflineMutationQueue(async (item: QueuedMutation) => {
     if (item.kind === "otb_game") {
       const p = item.payload as { pgn?: string };
@@ -964,8 +1239,18 @@ export async function replayPendingCloudMutations(
       }
       return;
     }
-    if (item.kind === "study_upsert" && userId) {
-      await pushStudyToSupabase(userId, item.payload as StoredStudy);
+    if (item.kind === "study_upsert") {
+      if (!resolvedUserId) {
+        throw new Error("Sign in required to sync study to cloud");
+      }
+      const st = item.payload as StoredStudy;
+      if (resolvedUser) {
+        void persistStudyRefToUserMetadata(resolvedUser, st);
+      }
+      const res = await pushStudyToSupabase(resolvedUserId, st);
+      if (!res.ok) {
+        throw new Error(res.error || "Cloud study sync failed");
+      }
     }
   });
 }

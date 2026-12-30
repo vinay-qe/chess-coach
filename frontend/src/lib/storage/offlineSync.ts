@@ -21,6 +21,7 @@ export interface QueuedMutation<T = unknown> {
   attempts: number;
   nextRetryAt?: string;
   lastError?: string;
+  dedupeKey?: string;
 }
 
 export const SYNC_QUEUE_EVENT = "vyuham:sync-queue";
@@ -188,22 +189,66 @@ export function removeOfflineMutationByPhotoBlobId(blobId: string): void {
   }
 }
 
+/** Removes any pending `study_upsert` mutation matching the given study key (`lichess_study_id || local_id`). */
+export function removeOfflineStudyMutation(studyKey: string): void {
+  const cleanKey = studyKey.trim();
+  if (!cleanKey) return;
+  const all = readQueueLocal();
+  const next = all.filter((m) => {
+    if (m.status === "committed" || m.kind !== "study_upsert") return true;
+    if (m.dedupeKey && m.dedupeKey === cleanKey) return false;
+    const payload = m.payload as {
+      lichess_study_id?: string | null;
+      local_id?: string | null;
+    } | null;
+    const pKey = payload?.lichess_study_id?.trim() || payload?.local_id?.trim() || "";
+    return pKey !== cleanKey;
+  });
+  if (next.length === all.length) return;
+  writeQueueLocal(next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SYNC_QUEUE_EVENT));
+  }
+}
+
 export function enqueueOfflineMutation<T>(params: {
   kind: QueuedMutation<T>["kind"];
   payload: T;
   isOnline: boolean;
+  lastError?: string;
+  dedupeKey?: string;
 }): QueuedMutation<T> {
+  const all = readQueueLocal();
+  const cleanDedupeKey = params.dedupeKey?.trim() || undefined;
+  const existingIdx = cleanDedupeKey
+    ? all.findIndex(
+        (m) =>
+          m.status !== "committed" &&
+          m.kind === params.kind &&
+          m.dedupeKey === cleanDedupeKey,
+      )
+    : -1;
+
   const record: QueuedMutation<T> = {
-    id: `mut-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    seq: nextSeq(),
+    id:
+      existingIdx >= 0
+        ? all[existingIdx].id
+        : `mut-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    seq: existingIdx >= 0 ? all[existingIdx].seq : nextSeq(),
     kind: params.kind,
     payload: params.payload,
     status: params.isOnline ? "queued" : "staged",
     createdAt: new Date().toISOString(),
-    attempts: 0,
+    attempts: existingIdx >= 0 ? all[existingIdx].attempts : 0,
+    ...(params.lastError ? { lastError: params.lastError } : {}),
+    ...(cleanDedupeKey ? { dedupeKey: cleanDedupeKey } : {}),
   };
-  const all = readQueueLocal();
-  writeQueueLocal([...all, record]);
+
+  const next =
+    existingIdx >= 0
+      ? all.map((m, idx) => (idx === existingIdx ? record : m))
+      : [...all, record];
+  writeQueueLocal(next);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(SYNC_QUEUE_EVENT));
   }

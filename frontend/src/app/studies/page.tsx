@@ -58,6 +58,7 @@ import {
   recordStudyChapterResultOverride,
 } from "@/lib/chess/studyResults";
 import {
+  deleteStudyFromCloud,
   persistStudyResultOverridesToCloud,
   persistStudyToCloud,
   syncUserCloudState,
@@ -576,12 +577,14 @@ export default function StudiesPage() {
         return 0;
       }
 
-      const existingIdx = studies.findIndex(
+      const freshStudies = loadStoredStudies();
+      const baseStudies = freshStudies.length > 0 ? freshStudies : studies;
+      const existingIdx = baseStudies.findIndex(
         (s) =>
           imported.lichess_study_id &&
           s.lichess_study_id === imported.lichess_study_id,
       );
-      const existingStudy = existingIdx >= 0 ? studies[existingIdx] : null;
+      const existingStudy = existingIdx >= 0 ? baseStudies[existingIdx] : null;
       const localId =
         existingStudy
           ? existingStudy.local_id
@@ -619,8 +622,8 @@ export default function StudiesPage() {
 
       const nextList =
         existingIdx >= 0
-          ? studies.map((s, idx) => (idx === existingIdx ? stored : s))
-          : [stored, ...studies];
+          ? baseStudies.map((s, idx) => (idx === existingIdx ? stored : s))
+          : [stored, ...baseStudies];
 
       setStudies(nextList);
       persistStoredStudies(nextList);
@@ -634,10 +637,18 @@ export default function StudiesPage() {
         chapterCount: nonBlankChapters.length,
       });
 
-      void persistStudyToCloud(stored);
+      void persistStudyToCloud(stored).then((res) => {
+        if (!res.ok && userId) {
+          showToast(
+            res.refBackedUp
+              ? "Study saved locally & queued for database sync"
+              : "Study saved locally — cloud sync queued",
+          );
+        }
+      });
       return nonBlankChapters.length;
     },
-    [selectStudyAndChapter, studies, userId],
+    [selectStudyAndChapter, showToast, studies, userId],
   );
 
   async function handleListUserStudies(targetUser?: string) {
@@ -875,13 +886,8 @@ export default function StudiesPage() {
     setStudies(next);
     persistStoredStudies(next);
     snapshotUserLocalState(userId, undefined, { overwriteAll: true });
-    const cloudKey = removed?.lichess_study_id || removed?.local_id;
-    if (userId && cloudKey) {
-      void createClient()
-        .from("studies")
-        .delete()
-        .eq("owner_id", userId)
-        .eq("lichess_study_id", cloudKey);
+    if (removed) {
+      void deleteStudyFromCloud(userId ?? "", removed);
     }
     window.dispatchEvent(new CustomEvent(MISTAKES_EVENT));
     window.dispatchEvent(new CustomEvent(OPENINGS_EVENT));
