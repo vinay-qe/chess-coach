@@ -522,7 +522,7 @@ export function EndgameConversionLab() {
           </span>
         </div>
 
-        <div className="flex w-full max-lg:max-h-[min(56dvh,520px)] max-lg:max-w-[min(100%,56dvh,520px)] items-stretch gap-2 lg:max-w-[min(100%,calc(100dvh-295px))]">
+        <div className="flex w-full items-stretch gap-2 max-md:max-w-[min(100%,56dvh,460px)] md:max-lg:max-w-[min(100%,56dvh,520px)] lg:max-w-[min(100%,calc(100dvh-295px))]">
           {activeModule.mode === "playout" && (
             <EvalBar
               score={evalScore}

@@ -1604,8 +1604,21 @@ function MistakeQueueContent() {
     ? taggedItems.findIndex((m) => m.id === current.id)
     : -1;
   const activeBoardForLeaf = activeBoardItem ?? current;
+  const isZeroDueEmptyView =
+    activeLayout === "queue" &&
+    isClient &&
+    (!hydrating || allItems.length > 0) &&
+    queueTab === "due" &&
+    !hasDrillSlice &&
+    sourceFilter === "all" &&
+    !cognitiveTag &&
+    dueItems.length === 0;
   const queueLeafLabel =
-    !isDnaMatrix && labMode === "quick" && activeBoardForLeaf
+    !isDnaMatrix &&
+    labMode === "quick" &&
+    !isZeroDueEmptyView &&
+    !(queueTab === "due" && dueItems.length === 0) &&
+    activeBoardForLeaf
       ? `${activeBoardForLeaf.eco} · ${formatFigurineSan(activeBoardForLeaf.playedSan)}`
       : undefined;
   const breadcrumbSegments = useMemo(
@@ -2041,14 +2054,7 @@ function MistakeQueueContent() {
               )}
             </div>
           );
-        })() : activeLayout === "queue" &&
-          isClient &&
-          (!hydrating || allItems.length > 0) &&
-          queueTab === "due" &&
-          !hasDrillSlice &&
-          sourceFilter === "all" &&
-          !cognitiveTag &&
-          dueItems.length === 0 ? (() => {
+        })() : isZeroDueEmptyView ? (() => {
             const syncCache = loadCachedLichessSync();
             const otbCfg = loadOtbConfig();
             const estRating = resolvePlayerEstimatedRating(syncCache, otbCfg);
@@ -2086,7 +2092,7 @@ function MistakeQueueContent() {
                   <p className="mx-auto hidden max-w-lg text-xs leading-relaxed text-[#94A3B8] sm:block">
                     {allItems.length > 0
                       ? "Every personal mistake in your due queue is handled. Keep your momentum going with targeted continuation drills:"
-                      : "Your personal due queue is clear. Warm up in the stepped-up Transfer Bank, spar a matched bot, or sync your games to build a personal queue."}
+                      : "Your personal due queue is clear. Warm up in the stepped-up Transfer Bank, play a matched bot, or sync your games to build a personal queue."}
                   </p>
                 </div>
 

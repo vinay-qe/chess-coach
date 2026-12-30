@@ -7,6 +7,8 @@ import {
   evaluateDeviationImpact,
   type DeviationImpactReason,
 } from "@/lib/training/repertoireGate";
+import { evaluateTerminalFen } from "@/lib/chess/terminalEval";
+export { evaluateTerminalFen };
 
 export const STOCKFISH_WORKER_PATH = "/stockfish/stockfish-19-lite-single.js";
 const UCI_TOP_LINES_OPTION = ["Multi", "PV"].join("");
@@ -205,7 +207,21 @@ export class StockfishWorkerEngine {
     if (!this.activeFen || !this.onUpdate) return;
     const lines = Array.from(this.activeLines.values()).sort((a, b) => a.rank - b.rank);
     const primary = lines[0];
-    if (!primary) return;
+    if (!primary) {
+      if (!isComplete) return;
+      const terminal = evaluateTerminalFen(this.activeFen);
+      this.onUpdate(
+        terminal ?? {
+          fen: this.activeFen,
+          depth: 0,
+          score: { cp: 0, source: "stockfish", depth: 0 },
+          lines: [],
+          bestMoveUci: bestMoveFallback,
+          isComplete: true,
+        },
+      );
+      return;
+    }
 
     this.onUpdate({
       fen: this.activeFen,
@@ -224,6 +240,15 @@ export class StockfishWorkerEngine {
       onUpdate: (res: StockfishEvalResult) => void;
     },
   ): void {
+    const terminal = evaluateTerminalFen(fen);
+    if (terminal) {
+      this.activeFen = null;
+      this.pendingStart = null;
+      this.worker?.postMessage("stop");
+      queueMicrotask(() => options.onUpdate(terminal));
+      return;
+    }
+
     const worker = this.ensureWorker();
     const depth = options.depth ?? 16;
     const parts = fen.trim().split(/\s+/);
@@ -251,19 +276,41 @@ export class StockfishWorkerEngine {
   }
 
   evaluateOnce(fen: string, depth = 12): Promise<StockfishEvalResult> {
+    const terminal = evaluateTerminalFen(fen);
+    if (terminal) {
+      return Promise.resolve(terminal);
+    }
     return new Promise((resolve) => {
       let latest: StockfishEvalResult | null = null;
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        finish(
+          latest
+            ? { ...latest, isComplete: true }
+            : {
+                fen,
+                depth: 0,
+                score: { cp: 0, source: "stockfish", depth: 0 },
+                lines: [],
+                isComplete: true,
+              },
+        );
+      }, 6000);
+
+      const finish = (res: StockfishEvalResult) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(res);
+      };
+
       this.evaluate(fen, {
         depth,
         onUpdate: (res) => {
           latest = res;
-          if (res.isComplete) resolve(res);
+          if (res.isComplete) finish(res);
         },
       });
-      // Safety fallback if engine returns bestmove without depth >= 4 (e.g. mate/stalemate)
-      window.setTimeout(() => {
-        if (latest && !latest.isComplete) resolve({ ...latest, isComplete: true });
-      }, 6000);
     });
   }
 

@@ -1642,24 +1642,38 @@ function StudioContent({
     const evalsByFen: Record<string, EvalScore> = {};
     const bestMoveByFen: Record<string, string> = {};
     setBatchProgress({ done: 0, total });
-    for (let i = 0; i < total; i++) {
-      if (batchAbortRef.current) break;
-      const fen = targetTimeline[i].fen;
-      let res = stockfishEvalCache.get(fen);
-      if (!res || res.depth < 12) {
-        res = await engineRef.current.evaluateOnce(fen, 12);
+    let wasAborted = false;
+    try {
+      for (let i = 0; i < total; i++) {
         if (batchAbortRef.current) break;
-        stockfishEvalCache.set(fen, res);
-        setSfEvalMap((prev) => ({ ...prev, [fen]: res! }));
+        const fen = targetTimeline[i].fen;
+        let res = stockfishEvalCache.get(fen);
+        if (!res || (!res.isComplete && res.depth < 12)) {
+          try {
+            res = await engineRef.current.evaluateOnce(fen, 12);
+          } catch {
+            res = {
+              fen,
+              depth: 0,
+              score: { cp: 0, source: "stockfish", depth: 0 },
+              lines: [],
+              isComplete: true,
+            };
+          }
+          if (batchAbortRef.current) break;
+          stockfishEvalCache.set(fen, res);
+          setSfEvalMap((prev) => ({ ...prev, [fen]: res! }));
+        }
+        evalsByFen[fen] = res.score;
+        if (res.bestMoveUci) {
+          bestMoveByFen[fen] = res.bestMoveUci;
+        }
+        setBatchProgress({ done: i + 1, total });
       }
-      evalsByFen[fen] = res.score;
-      if (res.bestMoveUci) {
-        bestMoveByFen[fen] = res.bestMoveUci;
-      }
-      setBatchProgress({ done: i + 1, total });
+      wasAborted = batchAbortRef.current;
+    } finally {
+      setBatchProgress(null);
     }
-    const wasAborted = batchAbortRef.current;
-    setBatchProgress(null);
     if (wasAborted) {
       const persisted = loadPersistedGameAnalysis(targetKey);
       setAnalysisByKey((prev) => ({
@@ -3253,7 +3267,7 @@ function StudioContent({
               <div
                 data-testid="studio-board-grid"
                 style={{ "--board-chrome": "13rem" } as CSSProperties}
-                className="mx-auto grid w-full max-w-full grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 max-xl:max-w-[min(100%,calc(56dvh+2.25rem),556px)] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
+                className="mx-auto grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 max-md:max-w-[min(100%,calc(56dvh+2rem),492px)] md:max-lg:max-w-[min(100%,calc(56dvh+2.25rem),556px)] sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-2.5 lg:max-xl:max-w-[min(100%,560px)] xl:max-w-[min(100%,calc(100cqh+2.375rem),calc(100dvh-var(--board-chrome,13rem)+2.375rem))]"
               >
                 <EvalBar
                   score={activeEval}
@@ -3262,7 +3276,7 @@ function StudioContent({
                 />
                 <div
                   data-testid="studio-board-wrap"
-                  className="relative aspect-square w-full min-w-0 overflow-hidden max-xl:max-h-[min(56dvh,520px)]"
+                  className="relative aspect-square w-full min-w-0 overflow-hidden"
                 >
                   <ChessgroundBoard
                     fen={currentSnap.fen}
