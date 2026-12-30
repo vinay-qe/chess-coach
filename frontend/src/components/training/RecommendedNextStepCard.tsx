@@ -52,8 +52,8 @@ export function RecommendedNextStepCard({
       }
     : isMotifEloOverride && topBottleneck
       ? {
-          label: `Motif Elo Priority · gap ${focus.gapScore}`,
-          title: `Motif Elo (${topBottleneck.motifElo}/${topBottleneck.tierTargetElo}) overrides ${topWeaknessLabel ?? weakestPhaseLabel}`,
+          label: "Priority Focus",
+          title: `Motif Elo (${topBottleneck.motifElo}/${topBottleneck.tierTargetElo}, gap ${focus.gapScore}) overrides ${topWeaknessLabel ?? weakestPhaseLabel}`,
           className: "border-sky-500/40 bg-sky-500/15 text-sky-300",
         }
       : null;
@@ -113,7 +113,7 @@ export function RecommendedNextStepCard({
               onClick={() => setTelemetryOpen((v) => !v)}
               className="hidden items-center gap-1 whitespace-nowrap rounded-lg border border-[#334155] bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24] sm:inline-flex"
             >
-              <span>{telemetryOpen ? "Hide Trace" : "ReAct Trace"}</span>
+              <span>{telemetryOpen ? "Hide details" : "Why this?"}</span>
               {plan.suppressedClutterCount > 0 && !telemetryOpen && (
                 <span className="rounded bg-[#1E293B] px-1 py-px font-mono text-[10px] text-[#94A3B8]">
                   +{plan.suppressedClutterCount}
@@ -181,7 +181,7 @@ export function RecommendedNextStepCard({
                 onClick={() => setTelemetryOpen((v) => !v)}
                 className="hidden min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-[#334155] bg-[#0F172A] px-3 py-2 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#F59E0B]/50 hover:text-[#FBBF24] sm:inline-flex"
               >
-                <span>{telemetryOpen ? "Hide Coach Trace" : "ReAct Trace"}</span>
+                <span>{telemetryOpen ? "Hide details" : "Why this?"}</span>
                 {plan.suppressedClutterCount > 0 && !telemetryOpen && (
                   <span className="rounded bg-[#1E293B] px-1 py-px font-mono text-[10px] text-[#94A3B8]">
                     +{plan.suppressedClutterCount}
@@ -238,7 +238,7 @@ export function RecommendedNextStepCard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#334155]/70 pb-2">
             <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FBBF24]">
-              Observe → Reason → Act → Adapt (Deterministic · Zero LLM)
+              How This Priority Was Picked
             </span>
             <span className="font-mono text-[10px] text-[#94A3B8]">
               Target Elo: {observation.baseline.targetElo} · Clock Tags:{" "}

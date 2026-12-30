@@ -19,6 +19,7 @@ import {
   runDeterministicReactCoach,
 } from "@/lib/training/adaptiveCoach";
 import { resolvePlayerEstimatedRating } from "@/lib/training/learnGating";
+import { partitionMistakeQueue } from "@/lib/training/mistakeQueueGating";
 import {
   THREAT_LAB_EVENT,
   loadThreatLabStats,
@@ -205,7 +206,7 @@ export default function DashboardPage() {
       syncData: loadCachedLichessSync(),
       syncHealth: loadSyncHealth(),
       otb: loadOtbConfig(),
-      mistakes: getMistakeQueue(),
+      mistakes: getMistakeQueue({ onlyMine: true, impactGatedOnly: true }),
       openings: loadOpeningMastery(),
       otbGames: loadSavedWorkbenchGames(),
       watchlist: cachedDashboardWatchlist ?? [],
@@ -553,8 +554,8 @@ export default function DashboardPage() {
     return mistakes;
   }, [mistakes, scope]);
 
-  const unresolvedMistakes = useMemo(
-    () => scopedMistakes.filter((m) => !m.solved),
+  const dueMistakes = useMemo(
+    () => partitionMistakeQueue(scopedMistakes).dueItems,
     [scopedMistakes],
   );
 
@@ -747,9 +748,10 @@ export default function DashboardPage() {
 
     const topOps = (syncData?.top_openings ?? []).filter((o) => o.games >= 2);
     const poolOps = topOps.length > 0 ? topOps : (syncData?.top_openings ?? []);
+    const strongOps = poolOps.filter((o) => o.win_rate >= 50);
     const bestOpening =
-      poolOps.length > 0
-        ? [...poolOps].sort(
+      strongOps.length > 0
+        ? [...strongOps].sort(
             (a, b) => b.win_rate - a.win_rate || b.games - a.games,
           )[0]
         : null;
@@ -793,16 +795,25 @@ export default function DashboardPage() {
       }),
     [mistakes, syncData, dnaFilters, referenceNowMs],
   );
+  const effectiveCoachingRating = useMemo(() => {
+    const candidates = [
+      resolvePlayerEstimatedRating(syncData, otb),
+      syncData?.classical?.rating ?? null,
+      syncData?.rapid?.rating ?? null,
+      syncData?.internal_tpr ?? null,
+    ].filter((r): r is number => typeof r === "number" && Number.isFinite(r) && r > 0);
+    return candidates.length > 0 ? Math.max(...candidates) : null;
+  }, [syncData, otb]);
   const reactCoachResult = useMemo(
     () =>
       runDeterministicReactCoach({
-        estimatedRating: resolvePlayerEstimatedRating(syncData, otb),
+        estimatedRating: effectiveCoachingRating,
         mistakes,
         syncedGames: syncData?.recent_games ?? [],
         openings,
         nowMs: referenceNowMs || undefined,
       }),
-    [syncData, otb, mistakes, openings, referenceNowMs],
+    [effectiveCoachingRating, syncData, mistakes, openings, referenceNowMs],
   );
   const syncStale = useMemo(
     () => ({
@@ -837,7 +848,7 @@ export default function DashboardPage() {
       phaseMetrics,
       blunderDna,
       blunderRateLabel,
-      flaggedMovesCount: unresolvedMistakes.length,
+      flaggedMovesCount: dueMistakes.length,
       openingsCount: openings.length,
       watchlistCount: watchlist.length,
     };
@@ -877,7 +888,7 @@ export default function DashboardPage() {
           chesscomRating={null}
           blunderRateLabel={blunderRateLabel}
           blunderRateTooltip={blunderRateSummary?.tooltip ?? null}
-          flaggedMovesCount={unresolvedMistakes.length}
+          flaggedMovesCount={dueMistakes.length}
           tierLabel="Open Beta"
           onEditOtb={() => {
             if (!editingOtb) {
@@ -1079,7 +1090,7 @@ export default function DashboardPage() {
              - Mobile (<md): Next Step -> Tabs -> Active tab cards
              - Portrait Tablet (md..lg): 2-col compact bento (Left: Next Step + Focus Actions + Radar | Right: Phase Accuracy + Strengths/Weaknesses + Watchlist)
              - Wide Desktop (xl+): 3-col layout */}
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start md:gap-3 xl:grid-cols-3 xl:gap-4">
+        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start md:gap-3 xl:grid-cols-3 xl:items-stretch xl:gap-4">
           {/* Mobile Bounded Viewport Sub-Tabs (Sprint 1: Focus / Insights / Feed) */}
           <div className="max-md:order-2 md:hidden">
             <SegmentedControl
@@ -1109,9 +1120,9 @@ export default function DashboardPage() {
 
             </div>
 
-            <div className={`max-md:order-3 md:col-start-1 xl:col-start-3 xl:row-start-3 ${mobileTab === "focus" ? "block" : "hidden md:block"}`}>
+            <div className={`max-md:order-3 md:col-start-1 xl:col-start-3 xl:row-start-3 xl:h-full ${mobileTab === "focus" ? "block" : "hidden md:block"}`}>
               {/* Column 3: Today's 3 Focus Actions */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4 h-full">
+              <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#334155] bg-[#0F172A]/75 p-4">
                 <h2 className="text-sm font-bold text-[#F8FAFC]">
                   Today&apos;s 3 Focus Actions
                 </h2>
@@ -1119,15 +1130,15 @@ export default function DashboardPage() {
                   <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
                     <p
                       title={
-                        unresolvedMistakes.length > 0
-                          ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
-                          : "1. All Blunders Cleared (Due Today)"
+                        dueMistakes.length > 0
+                          ? `1. Fix ${dueMistakes.length} Due Mistake${dueMistakes.length === 1 ? "" : "s"}`
+                          : "1. All Due Mistakes Cleared"
                       }
                       className="min-w-0 flex-1 truncate text-xs font-medium text-[#F8FAFC]"
                     >
-                      {unresolvedMistakes.length > 0
-                        ? `1. Fix ${unresolvedMistakes.length} Blunder${unresolvedMistakes.length === 1 ? "" : "s"} (Due Today)`
-                        : "1. All Blunders Cleared (Due Today)"}
+                      {dueMistakes.length > 0
+                        ? `1. Fix ${dueMistakes.length} Due Mistake${dueMistakes.length === 1 ? "" : "s"}`
+                        : "1. All Due Mistakes Cleared"}
                     </p>
                     <Link
                       href="/mistakes"
@@ -1160,19 +1171,21 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#334155]/80 bg-[#1E293B]/60 px-3 py-2.5">
-                    <p
-                      title={
-                        primaryOpponent
-                          ? `3. Prep vs @${primaryOpponent.opponentName}`
-                          : "3. Scout Upcoming Tournament Opponent"
-                      }
-                      className="min-w-0 flex-1 truncate text-xs font-medium text-[#E2E8F0]"
-                    >
-                      3.{" "}
-                      {primaryOpponent
-                        ? `Prep vs @${primaryOpponent.opponentName}`
-                        : "Scout Upcoming Tournament Opponent"}
-                    </p>
+                    {(() => {
+                      const rawName = primaryOpponent?.opponentName?.trim() ?? "";
+                      const isHandle = rawName !== "" && /^[^\s,@]+$/.test(rawName);
+                      const label = rawName
+                        ? `3. Prep vs ${isHandle ? "@" : ""}${rawName}`
+                        : "3. Scout Upcoming Tournament Opponent";
+                      return (
+                        <p
+                          title={label}
+                          className="min-w-0 flex-1 truncate text-xs font-medium text-[#E2E8F0]"
+                        >
+                          {label}
+                        </p>
+                      );
+                    })()}
                     <Link
                       href="/prep"
                       className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1 text-xs font-semibold text-[#F8FAFC] transition-colors hover:bg-[#334155]"
@@ -1184,13 +1197,9 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className={`max-md:order-4 xl:col-start-2 xl:row-start-4 ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
+            <div className={`max-md:order-4 xl:col-start-2 xl:row-start-4 xl:h-full ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
           {/* Card B: Tactical Blind-Spot Analysis Radar */}
-          <VyuhamCard
-            className={`p-3.5 sm:p-4 ${
-              "block"
-            }`}
-          >
+          <VyuhamCard className="block h-full p-3.5 sm:p-4">
             <div className="mb-2 flex items-center gap-2">
               <span className="text-[#F59E0B]" aria-hidden="true">⚠</span>
               <h2 className="text-sm font-bold text-[#F8FAFC]">
@@ -1209,13 +1218,9 @@ export default function DashboardPage() {
 
           {/* Right Bento Column (md..lg): Phase Accuracy + Compact Strengths/Weaknesses + Watchlist */}
           <div className="flex flex-col gap-3 max-md:contents md:col-start-2 md:row-start-1 xl:contents">
-            <div className={`max-md:order-3 xl:col-start-1 xl:row-start-4 ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
+            <div className={`max-md:order-3 xl:col-start-1 xl:row-start-4 xl:h-full ${mobileTab === "insights" ? "block" : "hidden md:block"}`}>
           {/* Card A: Phase Accuracy & Time Pressure */}
-          <VyuhamCard
-            className={`p-3.5 sm:p-4 ${
-              "block"
-            }`}
-          >
+          <VyuhamCard className="block h-full p-3.5 sm:p-4">
             <div className="mb-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-[#F59E0B]" aria-hidden="true">◎</span>
@@ -1301,8 +1306,8 @@ export default function DashboardPage() {
 
             <div className={`max-md:order-3 xl:contents ${mobileTab === "focus" ? "block" : "hidden md:block"}`}>
               <VyuhamCard className="p-3.5 sm:p-4 xl:contents">
-                <div className="xl:col-span-3 xl:col-start-1 xl:row-start-2 xl:rounded-2xl xl:border xl:border-[#334155] xl:bg-[#1E293B] xl:px-5 xl:py-3.5">
-            <div className="mb-3 flex items-start justify-between gap-2.5 sm:items-center">
+                <div className="xl:col-span-3 xl:col-start-1 xl:row-start-2 xl:px-0.5 xl:py-0">
+            <div className="mb-3 flex items-start justify-between gap-2.5 sm:items-center xl:mb-0">
               <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] ring-1 ring-[#F59E0B]/30">
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -1341,9 +1346,9 @@ export default function DashboardPage() {
 
                 </div>
                 <div className="grid gap-3 xl:contents">
-                  <div className="xl:col-start-1 xl:row-start-3">
+                  <div className="xl:col-start-1 xl:row-start-3 xl:h-full">
               {/* Column 1: Core Strengths */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+              <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/45 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
                 <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
                   Core Strengths
                 </h2>
@@ -1367,7 +1372,7 @@ export default function DashboardPage() {
                             {chessDiagnostics.bestOpening.name} ({chessDiagnostics.bestOpening.win_rate}% score · {chessDiagnostics.bestOpening.games}g)
                           </span>
                         </>
-                      ) : topMasteredOpening ? (
+                      ) : topMasteredOpening && topMasteredOpening.masteryPct > 0 ? (
                         <>
                           <span className="mr-1 inline-block rounded bg-[#F59E0B]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FBBF24]">
                             {topMasteredOpening.eco}
@@ -1377,7 +1382,7 @@ export default function DashboardPage() {
                           </span>
                         </>
                       ) : (
-                        "Sync games to calculate your strongest opening"
+                        "Building sample — no opening ≥50% yet"
                       )}
                     </span>
                   </li>
@@ -1400,16 +1405,16 @@ export default function DashboardPage() {
                   type="button"
                   data-testid="strengths-show-all-btn"
                   onClick={() => setShowAllStrengths((v) => !v)}
-                  className="mt-2.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 xl:hidden"
+                  className="mt-2.5 self-start text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 xl:hidden"
                 >
                   {showAllStrengths ? "Show less" : "Show all (4)"}
                 </button>
               </div>
 
                   </div>
-                  <div className="xl:col-start-2 xl:row-start-3">
+                  <div className="xl:col-start-2 xl:row-start-3 xl:h-full">
               {/* Column 2: Primary Weaknesses */}
-              <div className="min-w-0 overflow-hidden rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
+              <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-br from-amber-950/35 via-[#0F172A]/80 to-[#0F172A]/90 p-4">
                 <h2 className="min-w-0 text-sm font-bold text-[#F8FAFC]">
                   Primary Weaknesses
                 </h2>
@@ -1453,7 +1458,7 @@ export default function DashboardPage() {
                     <span className="mt-0.5 shrink-0 text-[#F59E0B]" aria-hidden="true">⚠</span>
                     <span className="min-w-0 flex-1 break-words">
                       <strong className="text-[#F8FAFC]">Active Mistake Queue:</strong>{" "}
-                      {unresolvedMistakes.length} unresolved drill{unresolvedMistakes.length === 1 ? "" : "s"}
+                      {dueMistakes.length} due drill{dueMistakes.length === 1 ? "" : "s"}
                       {chessDiagnostics.blunderRate !== null
                         ? ` (${chessDiagnostics.blunderRate.toFixed(1)} blunders/game${chessDiagnostics.blunderRateSampleSize ? ` · n=${chessDiagnostics.blunderRateSampleSize}` : ""})`
                         : ""}
@@ -1464,7 +1469,7 @@ export default function DashboardPage() {
                   type="button"
                   data-testid="weaknesses-show-all-btn"
                   onClick={() => setShowAllWeaknesses((v) => !v)}
-                  className="mt-2.5 text-[11px] font-semibold text-[#FBBF24] hover:text-[#FDE68A] xl:hidden"
+                  className="mt-2.5 self-start text-[11px] font-semibold text-[#FBBF24] hover:text-[#FDE68A] xl:hidden"
                 >
                   {showAllWeaknesses ? "Show less" : "Show all (4)"}
                 </button>
@@ -1475,13 +1480,9 @@ export default function DashboardPage() {
               </VyuhamCard>
             </div>
 
-            <div className={`max-md:order-5 xl:col-start-3 xl:row-start-4 ${mobileTab === "feed" ? "block" : "hidden md:block"}`}>
+            <div className={`max-md:order-5 xl:col-start-3 xl:row-start-4 xl:h-full ${mobileTab === "feed" ? "block" : "hidden md:block"}`}>
           {/* Card C: Pre-Round Tournament Watchlist (Live IndexedDB Watchlist) */}
-          <VyuhamCard
-            className={`flex flex-col justify-between p-3.5 sm:p-4 ${
-              "block"
-            }`}
-          >
+          <VyuhamCard className="flex h-full flex-col justify-between p-3.5 sm:p-4">
             <div>
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
@@ -1753,12 +1754,12 @@ export default function DashboardPage() {
                 <span>Due Mistake Drills</span>
                 <span
                   className={`font-mono font-semibold tabular-nums ${
-                    unresolvedMistakes.length > 0
+                    dueMistakes.length > 0
                       ? "text-[#FBBF24]"
                       : "text-[#64748B]"
                   }`}
                 >
-                  {unresolvedMistakes.length}
+                  {dueMistakes.length}
                 </span>
               </div>
             </div>
