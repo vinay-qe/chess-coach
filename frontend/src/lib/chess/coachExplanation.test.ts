@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Chess } from "chess.js";
 import {
+  buildSocraticDiagnosis,
   buildStudioCoachCard,
   detectPositionFeature,
   formatMistakeDiagnosis,
+  formatMoverEvalTransition,
   formatStudioCoachExplanation,
   getAdvantageRegime,
   isRedundantEngineComment,
@@ -210,4 +212,108 @@ test("buildStudioCoachCard keeps real human study notes intact without duplicati
     cardWithAppend.explanation,
     "This passive retreat gives up central control — d4 was stronger.",
   );
+});
+
+test("formatMoverEvalTransition normalizes White-POV engine evals to mover POV and passes through non-transitions", () => {
+  const black = formatMoverEvalTransition("-2.14 → -0.19", "black");
+  assert.equal(black.moverBefore, "+2.14");
+  assert.equal(black.moverAfter, "+0.19");
+  assert.equal(black.povLabel, "Black POV");
+  assert.equal(black.deltaLabel, "-1.95");
+  assert.equal(black.display, "+2.14 → +0.19 · Black POV (-1.95)");
+  assert.equal(black.compact, "+2.14 → +0.19 (-1.95 Black POV)");
+
+  const white = formatMoverEvalTransition("+1.80 → -0.45", "white");
+  assert.equal(white.display, "+1.80 → -0.45 · White POV (-2.25)");
+
+  const mate = formatMoverEvalTransition("+1.20 → +M3", "black");
+  assert.equal(mate.allowsMate, true);
+  assert.equal(mate.moverBefore, "-1.20");
+  assert.equal(mate.moverAfter, "-M3");
+  assert.match(mate.display, /Black POV \(mate in 3\)/);
+
+  const passthrough = formatMoverEvalTransition("Pending Engine Check", "black");
+  assert.equal(passthrough.display, "Pending Engine Check");
+  assert.equal(passthrough.povLabel, null);
+});
+
+test("detectPositionFeature identifies rim/stranded knight, dropped defender, and fork/double attack", () => {
+  // Ruy Lopez after Na5 (drops e5 defender or allows tactical strike)
+  const rimBefore = fenAfter(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"]);
+  const rimFeature = detectPositionFeature({
+    fen: rimBefore,
+    playedMove: "Na5",
+    sideToMove: "black",
+    evalTransition: "-0.30 → +0.90",
+  });
+  assert.ok(
+    rimFeature.kind === "dropped_defender" ||
+      rimFeature.kind === "rim_or_stranded" ||
+      rimFeature.kind === "hanging_piece" ||
+      rimFeature.kind === "fork_double_attack",
+    `Expected concrete tactical/positional detection, got ${rimFeature.kind}`,
+  );
+  assert.ok(rimFeature.targetSquare);
+
+  // Explicit rim knight with central pawns defended and knight sidelined on a5
+  const rimKnightFen = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/4P3/5N2/PPPPBPPP/RNBQ1RK1 b kq - 5 5";
+  const droppedOrRim = detectPositionFeature({
+    fen: rimKnightFen,
+    playedMove: "Na5",
+    sideToMove: "black",
+    evalTransition: "-0.40 → +0.80",
+  });
+  assert.ok(
+    droppedOrRim.kind === "rim_or_stranded" ||
+      droppedOrRim.kind === "dropped_defender" ||
+      droppedOrRim.kind === "fork_double_attack",
+    `Expected concrete detection for Na5, got ${droppedOrRim.kind}`,
+  );
+
+  // Real legal fork where Black plays e6 and leaves Nc7+ forking e8 & a8
+  const allowNc7Before = "r3k3/4p3/8/1N6/8/8/P7/4K3 b q - 0 1";
+  const allowNc7 = detectPositionFeature({
+    fen: allowNc7Before,
+    playedMove: "e6",
+    sideToMove: "black",
+    evalTransition: "+1.0 → +5.0",
+  });
+  assert.equal(allowNc7.kind, "fork_double_attack");
+  assert.equal(allowNc7.refutationMove, "Nc7+");
+  assert.equal(allowNc7.targetSquare, "c7");
+});
+
+test("buildSocraticDiagnosis returns non-spoiler question cue, concrete reveal, and accurate source tag", () => {
+  const beforeFen = "r3k3/4p3/8/1N6/8/8/P7/4K3 b q - 0 1";
+  const scanRes = buildSocraticDiagnosis({
+    sideToMove: "black",
+    playedMove: "19... e6??",
+    fen: beforeFen,
+    evalTransition: "-2.14 → -0.19",
+  });
+  assert.equal(scanRes.source, "tactical_scan");
+  assert.ok(scanRes.cue.endsWith("?"));
+  assert.match(scanRes.cue, /c7/i);
+  assert.doesNotMatch(scanRes.cue, /\bKd8\b|\bKf8\b/);
+  assert.match(scanRes.revealSummary, /Nc7\+/);
+  assert.match(scanRes.revealSummary, /Black POV/);
+
+  const pvRes = buildSocraticDiagnosis({
+    sideToMove: "black",
+    playedMove: "23... Rc5?",
+    fen: fenAfter(["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"]),
+    evalTransition: "+0.20 → +1.30",
+    refutationLineSan: ["d4", "exd4", "O-O"],
+  });
+  assert.equal(pvRes.source, "engine_pv");
+  assert.equal(pvRes.refutationLine, "d4 exd4 O-O");
+  assert.ok(pvRes.cue.endsWith("?"));
+
+  const fallbackRes = buildSocraticDiagnosis({
+    sideToMove: "white",
+    playedMove: "12. Bg5?",
+    evalTransition: "+0.50 → -0.80",
+  });
+  assert.equal(fallbackRes.source, "fallback");
+  assert.ok(fallbackRes.cue.endsWith("?"));
 });

@@ -11,7 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Chess, DEFAULT_POSITION, type Square } from "chess.js";
+import { Chess, DEFAULT_POSITION } from "chess.js";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Color, Key } from "@lichess-org/chessground/types";
 import { apiFetch } from "@/lib/api/client";
@@ -57,9 +57,17 @@ import {
   type SavedWorkbenchGame,
 } from "@/lib/chess/workbench";
 import {
-  buildStudioCoachCard,
   isRedundantEngineComment,
 } from "@/lib/chess/coachExplanation";
+import {
+  COACH_ENGINE_VERSION,
+  COACH_PROMPT_VERSION,
+  buildCoachCacheKey,
+  buildDeterministicStudioCoaching,
+  clearCachedCoachEntry,
+  generateByokStudioCoachExplanation,
+  type CoachExplanationSource,
+} from "@/lib/chess/studioCoachLlm";
 import { resolveOpeningInfo } from "@/lib/chess/openingResolver";
 import { MiddlegamePlanCard } from "@/components/training/MiddlegamePlanCard";
 import { resolveMiddlegamePlan } from "@/lib/chess/middlegamePlans";
@@ -182,137 +190,6 @@ function classifyMoveFromCommentsAndEval(
   }
 
   return { quality, cpLoss };
-}
-
-const PIECE_NAMES: Record<string, string> = {
-  p: "pawn",
-  n: "knight",
-  b: "bishop",
-  r: "rook",
-  q: "queen",
-  k: "king",
-};
-
-function describeMoveForCoach(params: {
-  prevFen?: string;
-  afterFen: string;
-  playedSan?: string;
-  quality?: MoveQuality;
-  cpLoss?: number | null;
-  bestMoveSan?: string;
-  bestLineSan?: string[];
-  refutationLineSan?: string[];
-  afterEval?: EvalScore;
-}): string {
-  const {
-    playedSan,
-    quality,
-    bestMoveSan,
-    bestLineSan,
-    refutationLineSan,
-    afterEval,
-  } = params;
-
-  if (quality === "brilliant") {
-    return bestLineSan && bestLineSan.length > 1
-      ? `Strong tactical find! Keeps full momentum with ${bestLineSan.slice(0, 3).join(" ")}.`
-      : "Brilliant move — strongest tactical find in a critical position.";
-  }
-  if (quality === "great") {
-    return bestMoveSan
-      ? `Accurate choice — ${bestMoveSan} keeps control of the position.`
-      : "Great move — matches the engine's top choice.";
-  }
-
-  const parts: string[] = [];
-
-  // 1. Explain what went wrong based on mate threat or opponent's immediate refutation
-  const reply = refutationLineSan?.[0];
-  if (typeof afterEval?.mate === "number" && quality === "blunder") {
-    parts.push(
-      `Allows a forced checkmate in ${Math.abs(afterEval.mate)}${reply ? ` starting with ${reply}` : ""}.`,
-    );
-  } else if (reply) {
-    if (reply.includes("#")) {
-      parts.push(`Walks into checkmate (${reply}).`);
-    } else if (reply.includes("+")) {
-      parts.push(
-        `Allows a forcing check (${reply})${refutationLineSan && refutationLineSan.length > 1 ? ` leading to ${refutationLineSan.slice(0, 3).join(" ")}` : ""}.`,
-      );
-    } else if (reply.includes("x")) {
-      // Identify what piece was captured on the target square if possible
-      let targetDesc = "";
-      try {
-        const afterBoard = new Chess(params.afterFen);
-        const sqMatch = reply.match(/([a-h][1-8])/);
-        if (sqMatch) {
-          const piece = afterBoard.get(sqMatch[1] as Square);
-          if (piece) {
-            targetDesc = ` on ${sqMatch[1]} (${PIECE_NAMES[piece.type] ?? "piece"})`;
-          }
-        }
-      } catch {
-        // ignore
-      }
-      parts.push(
-        `Leaves material vulnerable to ${reply}${targetDesc}${refutationLineSan && refutationLineSan.length > 1 ? ` (${refutationLineSan.slice(0, 3).join(" ")})` : ""}.`,
-      );
-    } else {
-      const isCastle = reply === "O-O" || reply === "O-O-O";
-      const isCenterPush = /^[cde][45]$/.test(reply);
-      const isPawnMove = /^[a-h][1-8]/.test(reply);
-      const isQueenMove = reply.startsWith("Q");
-      const pvTail =
-        refutationLineSan && refutationLineSan.length > 1
-          ? ` (${refutationLineSan.slice(0, 3).join(" ")})`
-          : "";
-
-      if (isCastle) {
-        parts.push(`Lets the opponent castle safely with ${reply}${pvTail}.`);
-      } else if (isCenterPush) {
-        parts.push(`Gives up central control — opponent can strike with ${reply}${pvTail}.`);
-      } else if (isQueenMove) {
-        parts.push(`Lets the opponent activate the queen with ${reply}${pvTail}.`);
-      } else if (isPawnMove) {
-        parts.push(
-          quality === "inaccuracy"
-            ? `Slightly passive — opponent gains space with ${reply}${pvTail}.`
-            : `Weakens your structure — opponent can push ${reply}${pvTail}.`,
-        );
-      } else {
-        parts.push(
-          quality === "inaccuracy"
-            ? `Allows the opponent to improve piece activity with ${reply}${pvTail}.`
-            : `Lets the opponent seize active play with ${reply}${pvTail}.`,
-        );
-      }
-    }
-  } else if (playedSan) {
-    parts.push(`${playedSan} concedes an advantage to the opponent.`);
-  }
-
-  // 2. Suggest the better alternative
-  if (bestMoveSan && bestMoveSan !== playedSan) {
-    const whyBetter = bestMoveSan.includes("#")
-      ? "delivers checkmate"
-      : bestMoveSan.includes("+")
-        ? "keeps the initiative with check"
-        : bestMoveSan.includes("x")
-          ? "wins/recovers key material"
-          : bestMoveSan === "O-O" || bestMoveSan === "O-O-O"
-            ? "gets your king to safety"
-            : "keeps a stronger structure and activity";
-    const lineSuffix =
-      bestLineSan && bestLineSan.length > 1
-        ? ` (${bestLineSan.slice(0, 3).join(" ")})`
-        : "";
-    parts.push(`Better was ${bestMoveSan}, which ${whyBetter}${lineSuffix}.`);
-  }
-
-  return (
-    parts.join(" ") ||
-    "Evaluation shifted here — click Analyze Game for best-move & refutation details."
-  );
 }
 
 function estimateFenEval(fen: string): EvalScore {
@@ -1551,6 +1428,17 @@ function StudioContent({
   const [sfEvalMap, setSfEvalMap] = useState<Record<string, StockfishEvalResult>>(
     {},
   );
+  const [llmCoachByKey, setLlmCoachByKey] = useState<
+    Record<
+      string,
+      {
+        explanation: string;
+        source: CoachExplanationSource;
+        errorCode?: string;
+      }
+    >
+  >({});
+  const [llmCoachLoadingKey, setLlmCoachLoadingKey] = useState<string | null>(null);
   const [sfError, setSfError] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{
     done: number;
@@ -2571,11 +2459,27 @@ function StudioContent({
             ? `Game loaded (${totalPlies} plies). Step forward with → or click any move in the scoresheet for move-by-move coaching.`
             : "Play a move, load a game from Ledger, or paste a FEN/PGN below to receive engine-backed coaching.",
         bestLine: null as string | null,
+        source: "fallback" as CoachExplanationSource,
+        cacheKey: "",
+        errorCode: undefined as string | undefined,
+        evalBeforeAfter: undefined as string | undefined,
+        prevFen: undefined as string | undefined,
+        afterFen: enrichedTimeline[0]?.fen ?? "",
+        playedSan: "",
+        sideToMove: "white" as "white" | "black",
+        quality: undefined as MoveQuality | undefined,
+        bestMoveSan: undefined as string | undefined,
+        bestLineSan: [] as string[],
+        refutationLineSan: [] as string[],
+        targetSquares: [] as string[],
+        motifLabel: undefined as string | undefined,
+        deterministicExplanation: "",
       };
     }
     const activeSnap = enrichedTimeline[currentPly] ?? currentSnap;
     const prevSnap = enrichedTimeline[currentPly - 1];
     const isWhite = startTurnIsBlack ? currentPly % 2 === 0 : currentPly % 2 === 1;
+    const sideToMove: "white" | "black" = isWhite ? "white" : "black";
     const moveOffset = startTurnIsBlack ? currentPly : currentPly - 1;
     const moveNum = startFullMove + Math.floor(moveOffset / 2);
     const plyTag = `${moveNum}${isWhite ? "." : "…"} ${activeSnap.san ?? ""}`.trim();
@@ -2584,12 +2488,18 @@ function StudioContent({
       : undefined;
     const afterSf =
       sfEvalMap[activeSnap.fen] ?? stockfishEvalCache.get(activeSnap.fen);
+    const evalBeforeScore = prevSf?.score ?? prevSnap?.evalScore ?? null;
+    const evalAfterScore = afterSf?.score ?? activeSnap.evalScore ?? null;
+    const evalBeforeAfter =
+      evalBeforeScore && evalAfterScore
+        ? `${formatEvalLabel(evalBeforeScore)} → ${formatEvalLabel(evalAfterScore)}`
+        : undefined;
     const classified = classifyMoveQuality({
       san: activeSnap.san ?? "",
-      side: isWhite ? "white" : "black",
+      side: sideToMove,
       ply: currentPly,
-      evalBefore: prevSf?.score ?? prevSnap?.evalScore ?? null,
-      evalAfter: afterSf?.score ?? activeSnap.evalScore ?? null,
+      evalBefore: evalBeforeScore,
+      evalAfter: evalAfterScore,
       bestSan: prevSf?.lines[0]?.pvSan[0] ?? null,
       bestLineSan: prevSf?.lines[0]?.pvSan ?? null,
       nag:
@@ -2607,42 +2517,146 @@ function StudioContent({
       comment: activeSnap.comment ?? null,
     });
     const bestMove = prevSf?.lines[0]?.pvSan[0];
-    const pv = prevSf?.lines[0]?.pvSan.slice(0, 3) ?? [];
+    const pv = prevSf?.lines[0]?.pvSan.slice(0, 4) ?? [];
+    const refutationLineSan = afterSf?.lines[0]?.pvSan.slice(0, 4) ?? [];
     const cpLoss = activeSnap.cpLoss ?? classified.cpLoss;
     const effectiveQuality = activeSnap.quality ?? classified.quality;
     const usableComment =
       activeSnap.comment && !isRedundantEngineComment(activeSnap.comment, bestMove)
         ? activeSnap.comment
         : undefined;
-    const card = buildStudioCoachCard({
-      sideToMove: isWhite ? "white" : "black",
-      playedMove: activeSnap.san ?? "",
-      bestMove,
-      evalSwingPawns: cpLoss === null ? null : cpLoss / 100,
-      pv,
-      quality: effectiveQuality,
-      coachNote:
-        usableComment ??
-        describeMoveForCoach({
-          prevFen: prevSnap?.fen,
-          afterFen: activeSnap.fen,
-          playedSan: activeSnap.san,
-          quality: activeSnap.quality,
-          cpLoss,
-          refutationLineSan: afterSf?.lines[0]?.pvSan.slice(0, 1),
-          afterEval: activeSnap.evalScore,
-        }),
+    const cacheKey = buildCoachCacheKey({
+      fen: activeSnap.fen,
+      moveSan: activeSnap.san ?? "",
+      engineVersion: COACH_ENGINE_VERSION,
+      promptVersion: COACH_PROMPT_VERSION,
     });
+    const deterministic = buildDeterministicStudioCoaching({
+      prevFen: prevSnap?.fen,
+      afterFen: activeSnap.fen,
+      playedSan: activeSnap.san ?? "",
+      sideToMove,
+      quality: effectiveQuality,
+      cpLoss,
+      bestMoveSan: bestMove,
+      bestLineSan: pv,
+      refutationLineSan,
+      afterEval: evalAfterScore ?? undefined,
+      usableComment,
+    });
+    const llmOverride = llmCoachByKey[cacheKey];
+    const resolvedSource: CoachExplanationSource =
+      llmOverride?.source === "llm" ? "llm" : deterministic.source;
+    const resolvedExplanation =
+      llmOverride?.source === "llm" ? llmOverride.explanation : deterministic.explanation;
     return {
-      badgeLabel: card.badgeLabel,
+      badgeLabel: deterministic.badgeLabel,
       plyTag,
       badgeClass: classified.badgeClass,
       glyph: classified.glyph,
       cpLoss,
-      explanation: card.explanation,
-      bestLine: card.bestLine,
+      explanation: resolvedExplanation,
+      bestLine: deterministic.bestLine,
+      source: resolvedSource,
+      cacheKey,
+      errorCode: llmOverride?.errorCode,
+      evalBeforeAfter,
+      prevFen: prevSnap?.fen,
+      afterFen: activeSnap.fen,
+      playedSan: activeSnap.san ?? "",
+      sideToMove,
+      quality: effectiveQuality,
+      bestMoveSan: bestMove,
+      bestLineSan: pv,
+      refutationLineSan,
+      targetSquares: deterministic.targetSquares,
+      motifLabel: deterministic.motifLabel,
+      deterministicExplanation: deterministic.explanation,
     };
-  }, [currentPly, currentSnap, enrichedTimeline, sfEvalMap]);
+  }, [currentPly, currentSnap, enrichedTimeline, llmCoachByKey, sfEvalMap]);
+
+  useEffect(() => {
+    if (currentPly <= 0 || !activeCoachClassification.cacheKey) return;
+    console.debug("[Vyuham Coach]", {
+      explanation_source: activeCoachClassification.source,
+      error_code: activeCoachClassification.errorCode ?? null,
+      cache_key: activeCoachClassification.cacheKey,
+      ply: currentPly,
+    });
+  }, [
+    activeCoachClassification.cacheKey,
+    activeCoachClassification.errorCode,
+    activeCoachClassification.source,
+    currentPly,
+  ]);
+
+  const handleRegenerateCoachExplanation = useCallback(async () => {
+    if (currentPly <= 0 || !activeCoachClassification.cacheKey) return;
+    const key = activeCoachClassification.cacheKey;
+    clearCachedCoachEntry(key);
+    setLlmCoachByKey((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+    // Re-evaluate prev & after positions with Stockfish when engine is available
+    if (engineRef.current) {
+      const targets = [
+        activeCoachClassification.prevFen,
+        activeCoachClassification.afterFen,
+      ].filter((f): f is string => Boolean(f));
+      for (const fen of targets) {
+        try {
+          const res = await engineRef.current.evaluateOnce(fen, 12);
+          stockfishEvalCache.set(fen, res);
+          setSfEvalMap((prev) => ({ ...prev, [fen]: res }));
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
+    const byok = loadByokSettings();
+    if (!byok.apiKey.trim()) {
+      showToast("Refreshed engine coaching (add BYOK key in Agent Drawer for LLM notes).");
+      return;
+    }
+
+    setLlmCoachLoadingKey(key);
+    try {
+      const llmRes = await generateByokStudioCoachExplanation({
+        cacheKey: key,
+        fen: activeCoachClassification.afterFen,
+        prevFen: activeCoachClassification.prevFen,
+        playedSan: activeCoachClassification.playedSan,
+        sideToMove: activeCoachClassification.sideToMove,
+        quality: activeCoachClassification.quality,
+        evalBeforeAfter: activeCoachClassification.evalBeforeAfter,
+        bestMoveSan: activeCoachClassification.bestMoveSan,
+        bestLineSan: activeCoachClassification.bestLineSan,
+        refutationLineSan: activeCoachClassification.refutationLineSan,
+        motifLabel: activeCoachClassification.motifLabel,
+        targetSquares: activeCoachClassification.targetSquares,
+        deterministicFallback: activeCoachClassification.deterministicExplanation,
+        forceRegenerate: true,
+      });
+      setLlmCoachByKey((prev) => ({
+        ...prev,
+        [key]: {
+          explanation: llmRes.explanation,
+          source: llmRes.source,
+          errorCode: llmRes.errorCode,
+        },
+      }));
+      if (!llmRes.ok && llmRes.errorCode) {
+        showToast(`LLM fallback (${llmRes.errorCode}) — showing engine coaching.`);
+      }
+    } finally {
+      setLlmCoachLoadingKey((prev) => (prev === key ? null : prev));
+    }
+  }, [activeCoachClassification, currentPly, showToast]);
 
   return (
     <AppShell
@@ -4365,27 +4379,32 @@ function StudioContent({
 
             {/* Card 1: AI Coach Explanation */}
             <div
+              data-testid="studio-coach-card"
+              data-explanation-source={activeCoachClassification.source}
               className={`shrink-0 rounded-2xl border border-[#334155] bg-[#1E293B] p-2.5 shadow-2xs ${
                 mobileInspectorTab === "coach" ? "block" : "hidden xl:block"
               }`}
             >
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <h2 className="min-w-0 truncate text-sm font-bold text-[#F8FAFC]">
-                  AI Coach Explanation
+              <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
+                <h2
+                  title="AI Coach Explanation"
+                  className="min-w-0 flex-1 truncate text-sm font-bold text-[#F8FAFC]"
+                >
+                  AI Coach
                 </h2>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
                   {activeCoachClassification.plyTag && (
                     <span
                       data-testid="studio-coach-ply-badge"
                       title={`Ply ${currentPly} of ${Math.max(0, enrichedTimeline.length - 1)}`}
-                      className="inline-flex items-center rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#CBD5E1] ring-1 ring-[#334155]"
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#0F172A] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#CBD5E1] ring-1 ring-[#334155]"
                     >
                       {activeCoachClassification.plyTag}
                     </span>
                   )}
                   <span
                     data-testid="studio-coach-badge"
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${activeCoachClassification.badgeClass}`}
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${activeCoachClassification.badgeClass}`}
                   >
                     {activeCoachClassification.badgeLabel}
                   </span>
@@ -4406,6 +4425,38 @@ function StudioContent({
                     ? "Tap a move in Moves for coaching."
                     : "Play a move or load PGN for coaching."}
                 </p>
+              )}
+
+              {currentPly > 0 && (
+                <div className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[10px]">
+                  <span
+                    data-testid="studio-coach-source-badge"
+                    title={`Key: ${activeCoachClassification.cacheKey}${activeCoachClassification.errorCode ? ` · Error: ${activeCoachClassification.errorCode}` : ""}`}
+                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-[#334155] bg-[#0F172A]/80 px-2 py-0.5 font-semibold text-[#94A3B8]"
+                  >
+                    {activeCoachClassification.source === "llm"
+                      ? "AI · LLM"
+                      : activeCoachClassification.source === "engine_pv"
+                        ? "Engine PV"
+                        : activeCoachClassification.source === "tactical_scan"
+                          ? "Tactical Scan"
+                          : "Fallback"}
+                    {activeCoachClassification.errorCode
+                      ? ` · ${activeCoachClassification.errorCode}`
+                      : ""}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="studio-coach-regenerate-btn"
+                    disabled={llmCoachLoadingKey === activeCoachClassification.cacheKey}
+                    onClick={() => void handleRegenerateCoachExplanation()}
+                    className="shrink-0 whitespace-nowrap font-semibold text-[#FBBF24] transition-colors hover:text-[#F59E0B] disabled:opacity-50"
+                  >
+                    {llmCoachLoadingKey === activeCoachClassification.cacheKey
+                      ? "Regenerating…"
+                      : "Regenerate"}
+                  </button>
+                </div>
               )}
 
               {activeCoachClassification.bestLine && (

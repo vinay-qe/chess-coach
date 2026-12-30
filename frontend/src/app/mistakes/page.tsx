@@ -23,7 +23,10 @@ import {
   VyuhamCard,
 } from "@/components/ui/vyuham/VyuhamPrimitives";
 import { StockfishWorkerEngine } from "@/lib/chess/stockfishWorker";
-import { formatMistakeDiagnosis } from "@/lib/chess/coachExplanation";
+import {
+  buildSocraticDiagnosis,
+  formatMoverEvalTransition,
+} from "@/lib/chess/coachExplanation";
 import { extractBlunderSquare } from "@/lib/chess/blunderHeatmap";
 import {
   getMaiaBotPersona,
@@ -193,6 +196,7 @@ function MistakeQueueContent() {
     solutionLastMove?: [Key, Key];
   } | null>(null);
   const [hintStep, setHintStep] = useState<0 | 1 | 2>(0);
+  const [revealedMistakeId, setRevealedMistakeId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [deficitOpenOverride, setDeficitOpenOverride] = useState<boolean | null>(null);
   const setDeficitOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
@@ -2554,9 +2558,13 @@ function MistakeQueueContent() {
                   (item.tacticalMotif === "opening_deviation"
                     ? "Opening Deviation"
                     : item.tacticalMotif);
+                const moverEval = formatMoverEvalTransition(
+                  item.evalBeforeAfter,
+                  item.sideToMove,
+                );
                 const summaryParts = [
                   formatFigurineSan(item.playedSan),
-                  ...(item.evalBeforeAfter ? [item.evalBeforeAfter] : []),
+                  ...(moverEval.compact ? [moverEval.compact] : []),
                   ...(familyOrCause ? [familyOrCause] : []),
                 ];
                 return (
@@ -2709,11 +2717,27 @@ function MistakeQueueContent() {
                       </span>
                     );
                   })()}
-                  {(activeBoardItem ?? current).evalBeforeAfter && (
-                    <span className="font-mono text-[11px] text-[#94A3B8]">
-                      ({(activeBoardItem ?? current).evalBeforeAfter})
-                    </span>
-                  )}
+                  {(() => {
+                    const activeItem = activeBoardItem ?? current;
+                    if (!activeItem.evalBeforeAfter) return null;
+                    const moverEval = formatMoverEvalTransition(
+                      activeItem.evalBeforeAfter,
+                      activeItem.sideToMove,
+                    );
+                    const rawHint =
+                      moverEval.povLabel && activeItem.sideToMove === "black"
+                        ? `Engine (White POV): ${activeItem.evalBeforeAfter}`
+                        : undefined;
+                    return (
+                      <span
+                        data-testid="active-mistake-eval"
+                        title={rawHint}
+                        className="font-mono text-[11px] text-[#94A3B8]"
+                      >
+                        ({moverEval.display})
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
@@ -2777,100 +2801,176 @@ function MistakeQueueContent() {
                 )}
               </VyuhamCard>
 
-              {/* Socratic Diagnosis ("Why It Failed") — zero spoilers before solved/Hint 2 */}
-              <div
-                role="status"
-                aria-live="polite"
-                data-testid="socratic-diagnosis-card"
-                className={`rounded-2xl border p-2.5 text-xs leading-snug ${
-                  status === "solved"
-                    ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
-                    : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
-                }`}
-              >
-                <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                  {status === "solved"
-                    ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : (activeBoardItem ?? current).bestSan)}`
-                    : "Socratic Diagnosis · Why It Failed"}
-                </p>
-                {status === "solved" ? (
-                  <p className="whitespace-pre-line text-[#E2E8F0]">
-                    {(activeBoardItem ?? current).coachExplanation}
-                  </p>
-                ) : hintStep === 1 ? (
-                  <p>
-                    {resolvedBest
-                      ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()} — find its strongest move instead of ${formatFigurineSan((activeBoardItem ?? current).playedSan)}. Click Hint again to reveal the target square.`
-                      : `Hint 1/2: Look for a stronger tactical resource than ${formatFigurineSan((activeBoardItem ?? current).playedSan)}.`}
-                  </p>
-                ) : hintStep === 2 ? (
-                  <p>
-                    {resolvedBest ? (
-                      <>
-                        Hint 2/2: Follow the blue arrow from{" "}
-                        <span className="font-mono font-bold text-[#FBBF24]">
-                          {resolvedBest.from}
-                        </span>{" "}
-                        to{" "}
-                        <span className="font-mono font-bold text-[#FBBF24]">
-                          {resolvedBest.to}
-                        </span>{" "}
-                        (
-                        <span className="font-mono font-bold text-[#FBBF24]">
-                          {formatFigurineSan(resolvedBest.san)}
-                        </span>
-                        ) instead of {formatFigurineSan((activeBoardItem ?? current).playedSan)}.
-                      </>
-                    ) : (
-                      `Hint 2/2: Avoid ${formatFigurineSan((activeBoardItem ?? current).playedSan)} and click Show Solution to inspect the answer.`
-                    )}
-                  </p>
-                ) : status === "in_progress" ? (
-                  <p>
-                    Good move! Continuing the {activeSolutionSequence.length}-ply forcing line (ply{" "}
-                    <span className="font-mono font-bold text-[#FBBF24]">
-                      {activePlyIndex}/{activeSolutionSequence.length}
-                    </span>
-                    ) — {activePlyIndex % 2 === 1 ? "opponent replying…" : "play your next move!"}
-                  </p>
-                ) : status === "miss" ? (
-                  <p>
-                    Not the strongest reply — avoid the red arrow (
-                    {formatFigurineSan((activeBoardItem ?? current).playedSan)}) and try again, or
-                    request a hint.
-                  </p>
-                ) : (
-                  <p>
-                    {formatMistakeDiagnosis({
-                      sideToMove: (activeBoardItem ?? current).sideToMove,
-                      playedMove: formatFigurineSan((activeBoardItem ?? current).playedSan),
-                      playedUci: (activeBoardItem ?? current).playedUci,
-                      fen: (activeBoardItem ?? current).fen,
-                      evalTransition: (activeBoardItem ?? current).evalBeforeAfter,
-                      motif: (activeBoardItem ?? current).tacticalMotif,
-                      cognitiveCause: (activeBoardItem ?? current).cognitiveCause,
-                      severity: (activeBoardItem ?? current).severity,
-                      family: activeClassification?.mistakeFamily,
-                    })}
-                  </p>
-                )}
-
-                {status === "solved" &&
-                  (activeBoardItem ?? current).topLinesSan &&
-                  (activeBoardItem ?? current).topLinesSan!.length > 0 && (
-                    <div
-                      data-testid="mistake-top-lines"
-                      className="mt-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-2.5 py-1.5 text-[11px] text-[#CBD5E1]"
-                    >
-                      <span className="font-semibold text-[#FBBF24]">
-                        Top Lines:{" "}
-                      </span>
-                      <span className="font-mono">
-                        {(activeBoardItem ?? current).topLinesSan!.join(" · ")}
+              {/* Socratic Diagnosis ("Why It Failed") — question cue + collapsible reveal, zero best-move spoilers */}
+              {(() => {
+                const activeItem = activeBoardItem ?? current;
+                const refutationTokens = activeItem.topLinesSan?.[0]
+                  ? activeItem.topLinesSan[0]
+                      .split(/\s+/)
+                      .map((t) => t.replace(/^\d+\.{1,3}/, "").trim())
+                      .filter(Boolean)
+                  : undefined;
+                const socratic = buildSocraticDiagnosis({
+                  sideToMove: activeItem.sideToMove,
+                  playedMove: formatFigurineSan(activeItem.playedSan),
+                  playedUci: activeItem.playedUci,
+                  fen: activeItem.fen,
+                  evalTransition: activeItem.evalBeforeAfter,
+                  motif: activeItem.tacticalMotif,
+                  cognitiveCause: activeItem.cognitiveCause,
+                  severity: activeItem.severity,
+                  family: activeClassification?.mistakeFamily,
+                  microFix: activeClassification?.microFix,
+                  refutationLineSan: refutationTokens,
+                });
+                const isRevealed = revealedMistakeId === activeItem.id;
+                const sourceLabel =
+                  socratic.source === "engine_pv"
+                    ? "Engine PV"
+                    : socratic.source === "tactical_scan"
+                      ? "Tactical Scan"
+                      : "Fallback";
+                return (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="socratic-diagnosis-card"
+                    data-explanation-source={socratic.source}
+                    className={`rounded-2xl border p-2.5 text-xs leading-snug ${
+                      status === "solved"
+                        ? "border-emerald-500/40 bg-emerald-950/35 text-emerald-100"
+                        : "border-[#F59E0B]/40 bg-amber-950/25 text-[#E2E8F0]"
+                    }`}
+                  >
+                    <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
+                      <p
+                        title={
+                          status === "solved"
+                            ? undefined
+                            : "Socratic Diagnosis · Why It Failed"
+                        }
+                        className="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wider text-[#F8FAFC]"
+                      >
+                        {status === "solved"
+                          ? `✓ Resolved — Best Move: ${formatFigurineSan(resolvedBest ? resolvedBest.san : activeItem.bestSan)}`
+                          : "Socratic Diagnosis"}
+                      </p>
+                      <span
+                        data-testid="socratic-source-badge"
+                        className="shrink-0 whitespace-nowrap rounded-full border border-[#475569]/70 bg-[#0F172A]/80 px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1]"
+                      >
+                        {sourceLabel}
                       </span>
                     </div>
-                  )}
-              </div>
+                    {status === "solved" ? (
+                      <p className="whitespace-pre-line text-[#E2E8F0]">
+                        {activeItem.coachExplanation}
+                      </p>
+                    ) : hintStep === 1 ? (
+                      <p>
+                        {resolvedBest
+                          ? `Hint 1/2: Look closely at your piece on ${resolvedBest.from.toUpperCase()} — find its strongest move instead of ${formatFigurineSan(activeItem.playedSan)}. Click Hint again to reveal the target square.`
+                          : `Hint 1/2: Look for a stronger tactical resource than ${formatFigurineSan(activeItem.playedSan)}.`}
+                      </p>
+                    ) : hintStep === 2 ? (
+                      <p>
+                        {resolvedBest ? (
+                          <>
+                            Hint 2/2: Follow the blue arrow from{" "}
+                            <span className="font-mono font-bold text-[#FBBF24]">
+                              {resolvedBest.from}
+                            </span>{" "}
+                            to{" "}
+                            <span className="font-mono font-bold text-[#FBBF24]">
+                              {resolvedBest.to}
+                            </span>{" "}
+                            (
+                            <span className="font-mono font-bold text-[#FBBF24]">
+                              {formatFigurineSan(resolvedBest.san)}
+                            </span>
+                            ) instead of {formatFigurineSan(activeItem.playedSan)}.
+                          </>
+                        ) : (
+                          `Hint 2/2: Avoid ${formatFigurineSan(activeItem.playedSan)} and click Show Solution to inspect the answer.`
+                        )}
+                      </p>
+                    ) : status === "in_progress" ? (
+                      <p>
+                        Good move! Continuing the {activeSolutionSequence.length}-ply forcing line (ply{" "}
+                        <span className="font-mono font-bold text-[#FBBF24]">
+                          {activePlyIndex}/{activeSolutionSequence.length}
+                        </span>
+                        ) — {activePlyIndex % 2 === 1 ? "opponent replying…" : "play your next move!"}
+                      </p>
+                    ) : status === "miss" ? (
+                      <p>
+                        Not the strongest reply — avoid the red arrow (
+                        {formatFigurineSan(activeItem.playedSan)}) and try again, or
+                        request a hint.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <p data-testid="socratic-cue" className="text-[#F8FAFC]">
+                          {socratic.cue}
+                        </p>
+                        <button
+                          type="button"
+                          data-testid="socratic-reveal-toggle"
+                          aria-expanded={isRevealed}
+                          onClick={() =>
+                            setRevealedMistakeId((prev) =>
+                              prev === activeItem.id ? null : activeItem.id,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#F59E0B]/40 bg-[#0F172A]/75 px-2.5 py-1 text-[11px] font-semibold text-[#FBBF24] transition-colors hover:border-[#F59E0B] hover:bg-[#0F172A]"
+                        >
+                          {isRevealed ? "Hide details ▴" : "Reveal why it fails ▾"}
+                        </button>
+                        {isRevealed && (
+                          <div
+                            data-testid="socratic-reveal-panel"
+                            className="space-y-1 rounded-xl border border-[#334155] bg-[#0F172A]/85 px-2.5 py-2 text-[11px] text-[#E2E8F0]"
+                          >
+                            <p>{socratic.revealSummary}</p>
+                            {socratic.refutationLine && (
+                              <p className="font-mono text-[#FBBF24]">
+                                <span className="font-sans font-semibold text-[#94A3B8]">
+                                  Refutation:{" "}
+                                </span>
+                                {socratic.refutationLine}
+                              </p>
+                            )}
+                            {activeClassification?.microFix && (
+                              <p className="text-[#CBD5E1]">
+                                <span className="font-semibold text-[#FBBF24]">
+                                  Why the Micro-Fix applies:{" "}
+                                </span>
+                                {activeClassification.microFix}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {status === "solved" &&
+                      activeItem.topLinesSan &&
+                      activeItem.topLinesSan.length > 0 && (
+                        <div
+                          data-testid="mistake-top-lines"
+                          className="mt-2 rounded-xl border border-[#334155] bg-[#0F172A]/75 px-2.5 py-1.5 text-[11px] text-[#CBD5E1]"
+                        >
+                          <span className="font-semibold text-[#FBBF24]">
+                            Top Lines:{" "}
+                          </span>
+                          <span className="font-mono">
+                            {activeItem.topLinesSan.join(" · ")}
+                          </span>
+                        </div>
+                      )}
+                  </div>
+                );
+              })()}
 
               </>
               )}
