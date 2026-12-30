@@ -118,8 +118,8 @@ describe("buildDossierMarkdown", () => {
     });
     assert.match(md, /Standard 1542 \/ Rapid 1627 \/ Blitz 1461/);
     assert.match(md, /## Hall Notes\nBoard 4, Round 2 — keep clock buffer\./);
-    assert.match(md, /## Rating-Band Fallback Sparring Plan/);
-    assert.match(md, /Maia 1500/);
+    assert.match(md, /## Rating-Band Fallback Practice Plan/);
+    assert.match(md, /Aryabhata · 1500/);
     assert.match(md, /_Unverified — 0 games parsed\._/);
   });
 
@@ -139,7 +139,7 @@ describe("buildDossierMarkdown", () => {
       as_black: [{ eco: "B20", name: "Sicilian Defense", games: 6, weighted_share_pct: 50, win_rate: 70 }],
       style_notes: [],
     });
-    assert.doesNotMatch(md, /Rating-Band Fallback Sparring Plan/);
+    assert.doesNotMatch(md, /Rating-Band Fallback Practice Plan/);
     assert.match(md, /C50 Italian Game/);
     assert.match(md, /B20 Sicilian Defense/);
   });

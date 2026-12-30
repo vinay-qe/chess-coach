@@ -783,8 +783,8 @@ export function actRecommendations(
 
   candidates.push({
     id: "task-sparring",
-    title: `Spar ${botPersona.label}`,
-    subtitle: "Convert weak positions, then click Review This Game",
+    title: `Player vs. ${botPersona.label}`,
+    subtitle: "Convert weak positions, then click Review Full Game",
     badge: "Bot",
     href: `/openings?mode=spar&elo=${botPersona.elo}`,
   });

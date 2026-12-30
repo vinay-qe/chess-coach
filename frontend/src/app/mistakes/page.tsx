@@ -2165,14 +2165,14 @@ function MistakeQueueContent() {
                       </h2>
                       <p className="line-clamp-1 text-[11px] leading-relaxed text-[#94A3B8] sm:line-clamp-none">
                         {recentBlunder
-                          ? `Spar directly from your recent ${recentBlunder.opening} blunder position.`
+                          ? `Play directly from your recent ${recentBlunder.opening} blunder position.`
                           : weakestOp
-                            ? `Spar from your weakest opening: ${weakestOp.eco} ${weakestOp.name}.`
-                            : `Spar against ${botPersona.label} (${botPersona.style}).`}
+                            ? `Play from your weakest opening: ${weakestOp.eco} ${weakestOp.name}.`
+                            : `Play against ${botPersona.label} (${botPersona.style}).`}
                       </p>
                     </div>
                     <span className="mt-3 text-xs font-bold text-[#FBBF24]">
-                      Launch Sparring →
+                      Player vs. Bot →
                     </span>
                   </Link>
                 </div>

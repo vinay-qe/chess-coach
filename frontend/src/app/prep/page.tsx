@@ -30,6 +30,7 @@ import {
   loadOpeningMastery,
   type OpeningMasteryNode,
 } from "@/lib/training/hub";
+import { getMaiaBotPersona } from "@/lib/chess/maiaSparring";
 
 interface ScoutRatings {
   rapid: number | null;
@@ -264,6 +265,14 @@ export default function OpponentPrepPage() {
 
   useEffect(() => {
     let active = true;
+    const isCacheView =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("view") === "cache";
+    if (isCacheView) {
+      window.setTimeout(() => {
+        if (active) setOfflinePopoverOpen(true);
+      }, 0);
+    }
     void getAllScoutWatchlistEntries()
       .then((entries) => {
         writeCachedPrepWatchlist(entries);
@@ -1377,7 +1386,7 @@ export default function OpponentPrepPage() {
                           {fallbackPlan.bandLabel}
                         </StatusPill>
                         <StatusPill tone="slate" className="px-2 py-0.5 text-[10px]">
-                          Maia {fallbackPlan.maiaElo}
+                          {getMaiaBotPersona(fallbackPlan.maiaElo).label}
                         </StatusPill>
                       </div>
                       <button
@@ -1601,15 +1610,15 @@ export default function OpponentPrepPage() {
                   Pre-Round Toolkit
                 </p>
                 <p className="mt-1.5 text-[11.5px] leading-snug text-[#94A3B8]">
-                  Select a pinned opponent or scout a pairing to unlock targeted Maia sparring, Markdown dossier export, hall notes, and federation lookups.
+                  Select a pinned opponent or scout a pairing to unlock targeted Player vs. Bot practice, Markdown dossier export, hall notes, and federation lookups.
                 </p>
               </VyuhamCard>
             ) : (
               <>
-                {/* Card 1: Warm-Up, Sparring & Export */}
+                {/* Card 1: Warm-Up, Player vs. Bot & Export */}
                 <VyuhamCard data-testid="prep-actions-card" className="min-w-0 space-y-2 p-3.5">
                   <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#FBBF24]">
-                    Warm-Up &amp; Sparring
+                    Warm-Up &amp; Player vs. Bot
                   </p>
 
                   {primaryWarmupLine ? (
@@ -1639,7 +1648,7 @@ export default function OpponentPrepPage() {
                           href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
                           className="flex min-h-[36px] w-full items-center justify-center rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-center text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
                         >
-                          Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
+                          Player vs. {getMaiaBotPersona(fallbackPlan.maiaElo).label} in Studio →
                         </Link>
                       )}
                     </>
@@ -1649,13 +1658,13 @@ export default function OpponentPrepPage() {
                         href={`/studio?spar=1&elo=${fallbackPlan.maiaElo}`}
                         className="flex min-h-[38px] w-full items-center justify-center rounded-xl bg-[#F59E0B] px-3 py-2 text-center text-xs font-bold text-[#0F172A] transition-colors hover:bg-[#D97706]"
                       >
-                        ⚡ Spar vs. Maia {fallbackPlan.maiaElo} in Studio →
+                        ⚡ Player vs. {getMaiaBotPersona(fallbackPlan.maiaElo).label} in Studio →
                       </Link>
                       <Link
                         href={`/openings?mode=spar&elo=${fallbackPlan.maiaElo}`}
                         className="flex min-h-[36px] w-full items-center justify-center rounded-xl border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-center text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#F59E0B] hover:text-[#FBBF24]"
                       >
-                        Spar My Repertoire (Maia {fallbackPlan.maiaElo}) →
+                        Play My Repertoire ({getMaiaBotPersona(fallbackPlan.maiaElo).label}) →
                       </Link>
                     </>
                   ) : null}

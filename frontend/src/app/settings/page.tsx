@@ -798,7 +798,7 @@ export default function SettingsPage() {
                   data-testid="settings-open-beta-callout"
                   className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-100"
                 >
-                  <strong className="font-semibold text-emerald-300">Open Beta</strong> — All registered accounts include full, unlimited access to Stockfish 19, Maia (1100–2200), training labs, and any BYOK AI model with no subscription required.
+                  <strong className="font-semibold text-emerald-300">Open Beta</strong> — All registered accounts include full, unlimited access to Stockfish 19, Player vs. Bot opponents (1100–2200), training labs, and any BYOK AI model with no subscription required.
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -1443,7 +1443,7 @@ export default function SettingsPage() {
                       1. Training &amp; Games Backup (JSON / PGN)
                     </h3>
                     <p className="mt-0.5 text-[11px] text-[#94A3B8]">
-                      Includes studies, OTB/bot sparring games, synced games, SM-2 opening progress, Motif Elo, solved metadata, Blunder DNA logs, and lab progress. API keys and auth tokens are never included.
+                      Includes studies, OTB/bot games, synced games, SM-2 opening progress, Motif Elo, solved metadata, Blunder DNA logs, and lab progress. API keys and auth tokens are never included.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1476,7 +1476,7 @@ export default function SettingsPage() {
                         if (!pgn.trim()) {
                           setNotice({
                             tone: "info",
-                            text: "No saved OTB, sparring, synced, or study games found to export yet.",
+                            text: "No saved OTB, bot, synced, or study games found to export yet.",
                           });
                           return;
                         }

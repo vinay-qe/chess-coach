@@ -1,3 +1,5 @@
+import { getMaiaBotPersona } from "../chess/maiaSparring.ts";
+
 export interface ScoutRatingsInput {
   classical: number | null;
   rapid: number | null;
@@ -109,9 +111,10 @@ export function buildRatingBandFallbackPlan(
       `Standard (${ratings.classical}) sits ${ratings.classical - ratings.blitz} points above Blitz (${ratings.blitz}), pointing to stronger calculated play than fast intuition. Keep steady practical pressure and stay attentive in time trouble.`;
   }
 
+  const personaLabel = getMaiaBotPersona(maiaElo).label;
   const prepChecklist = [
     "Stick to your own highest-confidence White and Black core lines — avoid guessing unverified opponent sidelines.",
-    `Calibrate pre-round sparring around Maia ${maiaElo} with a pre-move checks, captures, and threats scan.`,
+    `Calibrate pre-round practice around ${personaLabel} with a pre-move checks, captures, and threats scan.`,
     "Aim for healthy piece activity and clean endgame conversion when stepping out of opening theory.",
   ];
 
@@ -244,11 +247,12 @@ export function buildDossierMarkdown(report: DossierMarkdownInput): string {
   }
 
   if (report.total_games_sampled === 0) {
+    const personaLabel = getMaiaBotPersona(plan.maiaElo).label;
     lines.push(
       "",
-      "## Rating-Band Fallback Sparring Plan",
+      "## Rating-Band Fallback Practice Plan",
       `- **Band:** ${plan.bandLabel}`,
-      `- **Suggested Sparring Tier:** Maia ${plan.maiaElo}`,
+      `- **Suggested Bot Tier:** ${personaLabel}`,
       `- **Assessment:** ${plan.ratingSpreadNote}`,
       ...plan.prepChecklist.map((item) => `- ${item}`),
     );
